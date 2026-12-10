@@ -19,6 +19,22 @@
 #include <openssl/kdf.h>
 #include <openssl/rand.h>
 
+/* OpenSSL 3.2 added the Argon2 KDF parameters. Older 3.x headers do not
+ * declare them; keep the build portable and let EVP_KDF_fetch() report
+ * ARGON2ID as unsupported at runtime. */
+#ifndef OSSL_KDF_PARAM_ARGON2_AD
+#define OSSL_KDF_PARAM_ARGON2_AD "ad"
+#endif
+#ifndef OSSL_KDF_PARAM_ARGON2_LANES
+#define OSSL_KDF_PARAM_ARGON2_LANES "lanes"
+#endif
+#ifndef OSSL_KDF_PARAM_ARGON2_MEMCOST
+#define OSSL_KDF_PARAM_ARGON2_MEMCOST "memcost"
+#endif
+#ifndef OSSL_KDF_PARAM_ARGON2_VERSION
+#define OSSL_KDF_PARAM_ARGON2_VERSION "version"
+#endif
+
 jnet_status jnet_crypto_openssl_register(void);
 
 static const char *kem_name(jnet_alg alg)
