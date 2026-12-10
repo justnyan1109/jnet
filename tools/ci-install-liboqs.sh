@@ -14,6 +14,7 @@ cmake -S "${src}" -B "${build}" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_SHARED_LIBS=OFF \
     -DOQS_BUILD_ONLY_LIB=ON \
+    -DOQS_MINIMAL_BUILD="KEM_ml_kem_768;SIG_ml_dsa_65" \
     -DOQS_USE_OPENSSL=OFF
 cmake --build "${build}" -j"$(nproc)"
 sudo cmake --install "${build}"
