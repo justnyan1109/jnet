@@ -24,7 +24,10 @@ jobs:
         with:
           submodules: recursive
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libssl-dev pkg-config
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build libssl-dev pkg-config
       - name: Install liboqs
         run: ./tools/ci-install-liboqs.sh
       - name: Configure
@@ -135,7 +138,7 @@ jobs:
           if-no-files-found: error
 
   macos-arm64:
-    runs-on: macos-14
+    runs-on: macos-latest
     env:
       JNET_CRYPTO: composed
     steps:
