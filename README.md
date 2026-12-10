@@ -230,7 +230,7 @@ size_t count = jnet_node_map_snapshot(node, map, 64);
 
 | Программа | Назначение |
 |---|---|
-| `jnet` | единая команда-запускалка |
+| `jnet` | CLI с подкомандами `tun`, `stack`, `access`, `ctl`, `run` |
 | `jnet-tun` | обычный TUN-узел |
 | `jnet-stack` | userspace TCP/IP + SOCKS5 без root |
 | `jnetctl` | клиент локального API |

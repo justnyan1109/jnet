@@ -565,6 +565,7 @@ if(JNET_BUILD_TOOLS)
 
     add_executable(jnet-cli EXCLUDE_FROM_ALL tools/jnet.c)
     set_target_properties(jnet-cli PROPERTIES OUTPUT_NAME jnet)
+    target_compile_definitions(jnet-cli PRIVATE JNET_VERSION="${PROJECT_VERSION}")
     if(NOT MSVC)
         target_compile_options(jnet-cli PRIVATE
             -Wall -Wextra -Wpedantic -Wshadow

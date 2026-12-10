@@ -2,7 +2,7 @@
 
 Пользовательское руководство: [`../docs/guide/`](../docs/guide/).
 
-## Unified launcher
+## Command-line interface
 
 ```sh
 jnet tun --config examples/jnet-tun.json
@@ -17,9 +17,9 @@ jnet version
 `jnet access` — тот же `jnet-tun`, но с локальной панелью на `/` (если в
 конфиге включён `api.http`).
 
-`jnet` — тонкий launcher: он находит `jnet-tun`, `jnet-stack`, `jnetctl` и
-т.д. рядом с собой (или в `PATH`) и передаёт им аргументы. Сами event-loop'ы
-остаются в отдельных tool'ах.
+`jnet` — CLI с подкомандами: он находит `jnet-tun`, `jnet-stack`,
+`jnetctl` и т.д. рядом с собой (или в `PATH`) и передаёт им аргументы.
+Сами event-loop'ы остаются в отдельных исполняемых файлах.
 
 ## jnet-node demo
 

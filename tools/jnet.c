@@ -1,8 +1,8 @@
 /*
- * jnet: unified launcher for the jnet tools.
+ * jnet: command-line interface for the jnet tools.
  *
- * This is intentionally a thin process launcher: jnet-tun/jnet-stack keep
- * owning their event loops, while users get one command and one JSON config.
+ * This is a thin dispatcher: jnet-tun/jnet-stack keep owning their event
+ * loops, while users get one command and one JSON config.
  */
 
 #include <stdio.h>
@@ -19,6 +19,10 @@
 
 #define JNET_PATH_MAX 4096
 #define JNET_MAX_ARGS 256
+
+#ifndef JNET_VERSION
+#define JNET_VERSION "0.1.0"
+#endif
 
 static void usage(const char *prog)
 {
@@ -142,7 +146,7 @@ int main(int argc, char **argv)
     if (strcmp(command, "version") == 0 ||
         strcmp(command, "--version") == 0 ||
         strcmp(command, "-V") == 0) {
-        printf("jnet 0.1.0-dev\n");
+        printf("jnet %s\n", JNET_VERSION);
         return 0;
     }
     if (strcmp(command, "help") == 0 ||
