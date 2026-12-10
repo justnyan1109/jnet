@@ -141,61 +141,6 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
 
-  macos-arm64:
-    runs-on: macos-latest
-    continue-on-error: true
-    env:
-      JNET_CRYPTO: composed
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - name: Install dependencies
-        run: brew install ninja openssl@3 pkg-config
-      - name: Install liboqs
-        run: ./tools/ci-install-liboqs.sh
-      - name: Configure
-        run: >
-          cmake -S . -B build -G Ninja
-          -DCMAKE_BUILD_TYPE=Release
-          -DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)
-          -DJNET_BUILD_NETSTACK=ON
-          -DJNET_CRYPTO_OPENSSL=ON
-          -DJNET_CRYPTO_LIBOQS=ON
-          -DJNET_WARNINGS_AS_ERRORS=ON
-      - name: Build library and tests
-        run: cmake --build build -j4
-      - name: Build tools
-        run: >
-          cmake --build build -j4 --target
-          jnet-tun jnetctl jnet-mesh jnet-node jnet-socks
-      - name: Test
-        run: ctest --test-dir build --output-on-failure -j4
-      - name: Package
-        run: |
-          set -eu
-          VERSION="${{ inputs.tag }}"
-          [ -n "$VERSION" ] || VERSION="${GITHUB_REF_NAME}"
-          VERSION="${VERSION#v}"
-          NAME="jnet-${VERSION}-macos-arm64"
-          mkdir -p "dist/${NAME}"
-          cp build/jnet build/jnetctl build/jnet-mesh build/jnet-node \
-             build/jnet-socks "dist/${NAME}/"
-          cp -r examples docs LICENSE COPYING README.md CHANGELOG.md "dist/${NAME}/"
-          mkdir -p "dist/${NAME}/licenses"
-          cp third_party/lwip/COPYING "dist/${NAME}/licenses/lwip.txt"
-          cp third_party/ironwood/LICENSE "dist/${NAME}/licenses/ironwood.txt"
-          cp third_party/wintun/COPYING "dist/${NAME}/licenses/wintun.txt"
-          cp third_party/wintun/prebuilt-binaries-license.txt \
-             "dist/${NAME}/licenses/wintun-binaries.txt"
-          cp /tmp/liboqs/LICENSE.txt "dist/${NAME}/licenses/liboqs.txt" 2>/dev/null || true
-          tar -C dist -czf "dist/${NAME}.tar.gz" "${NAME}"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: jnet-macos-arm64
-          path: dist/*.tar.gz
-          if-no-files-found: error
-
   publish:
     needs: [linux-x86_64, windows-x86_64]
     runs-on: ubuntu-latest

@@ -266,8 +266,7 @@ size_t count = jnet_node_map_snapshot(node, map, 64);
 Готовые архивы публикуются в GitHub Releases:
 
 - Linux x86_64;
-- Windows x86_64;
-- macOS arm64.
+- Windows x86_64.
 
 В каждом архиве — `jnet`, `jnet-stack`, `jnetctl`, `jnet-mesh`,
 `jnet-node`, `jnet-socks`, примеры, документация и лицензии. Windows-архив
