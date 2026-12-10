@@ -163,7 +163,7 @@ jobs:
       - name: Build tools
         run: >
           cmake --build build -j4 --target
-          jnet-tun jnet-stack jnetctl jnet-mesh jnet-node jnet-socks
+          jnet-tun jnetctl jnet-mesh jnet-node jnet-socks
       - name: Test
         run: ctest --test-dir build --output-on-failure -j4
       - name: Package
@@ -174,8 +174,8 @@ jobs:
           VERSION="${VERSION#v}"
           NAME="jnet-${VERSION}-macos-arm64"
           mkdir -p "dist/${NAME}"
-          cp build/jnet build/jnet-stack build/jnetctl \
-             build/jnet-mesh build/jnet-node build/jnet-socks "dist/${NAME}/"
+          cp build/jnet build/jnetctl build/jnet-mesh build/jnet-node \
+             build/jnet-socks "dist/${NAME}/"
           cp -r examples docs LICENSE COPYING README.md CHANGELOG.md "dist/${NAME}/"
           mkdir -p "dist/${NAME}/licenses"
           cp third_party/lwip/COPYING "dist/${NAME}/licenses/lwip.txt"
