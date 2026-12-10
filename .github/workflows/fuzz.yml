@@ -2,6 +2,8 @@ name: fuzz-build
 
 on:
   push:
+    branches:
+      - "**"
   pull_request:
 
 jobs:
