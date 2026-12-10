@@ -71,6 +71,10 @@ cmake --build build-fuzz
 
 CI: `.github/workflows/fuzz.yml`.
 
+На Linux CI собирает минимальный liboqs (`ML-KEM-768` + `ML-DSA-65`) и
+проверяет гибридный режим. Windows/macOS job'ы используют классический
+совместимый режим, если системный OpenSSL ещё не умеет PQ.
+
 ## Структура
 
 ```text

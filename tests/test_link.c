@@ -1,6 +1,7 @@
 #include <jnet/jnet.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define CHECK(cond)                                                           \
@@ -60,6 +61,18 @@ static int test_link(void)
     CHECK(jnet_crypto_init() == JNET_OK);
     CHECK(jnet_identity_generate(&init_id, &idcfg) == JNET_OK);
     CHECK(jnet_identity_generate(&resp_id, &idcfg) == JNET_OK);
+    {
+        const char *mode = getenv("JNET_CRYPTO");
+
+        if (mode == NULL || strcmp(mode, "classic") != 0) {
+            jnet_link_config defaults = jnet_link_config_default(&init_id, 1);
+
+            CHECK(defaults.kem_alg ==
+                      JNET_ALG_KEM_HYBRID_X25519_MLKEM768 ||
+                  defaults.kem_alg ==
+                      JNET_ALG_KEM_X25519_MLKEM768_COMPOSED);
+        }
+    }
     if (establish(&init_id, &resp_id, &init, &resp) != 0) {
         return 1;
     }
