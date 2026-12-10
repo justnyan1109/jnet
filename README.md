@@ -262,6 +262,18 @@ size_t count = jnet_node_map_snapshot(node, map, 64);
 - Windows TUN требует Wintun и прав администратора;
 - федеративный мессенджер — отдельный проект `junq-messenger`.
 
+## Релизы
+
+Готовые архивы публикуются в GitHub Releases:
+
+- Linux x86_64;
+- Windows x86_64;
+- macOS arm64.
+
+В каждом архиве — `jnet`, `jnet-tun`, `jnet-stack`, `jnetctl`, `jnet-mesh`,
+`jnet-node`, `jnet-socks`, примеры, документация и лицензии. Windows-архив
+не содержит `wintun.dll`: её нужно скачать с wintun.net.
+
 ## Лицензия
 
 jnet распространяется по GNU Lesser General Public License v3.0 or later.
