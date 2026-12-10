@@ -1,0 +1,48 @@
+# Build output
+build/
+build-*/
+out/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+compile_commands.json
+*.ninja
+.ninja_deps
+.ninja_log
+
+# Compiler/linker artifacts
+*.o
+*.obj
+*.a
+*.lib
+*.dll
+!third_party/wintun/bin/**/*.dll
+*.dylib
+*.so
+*.exe
+*.pdb
+*.ilk
+*.exp
+*.map
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local notes and secrets
+.env
+*.local
+
+# OpenCode harness local state
+.opencode/

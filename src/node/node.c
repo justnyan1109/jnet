@@ -1,0 +1,4500 @@
+#include "jnet/node.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "jnet/address.h"
+#include "jnet/tcp.h"
+#include "jnet/tcp_client.h"
+#include "jnet/profile.h"
+#include "jnet/trace.h"
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <windows.h>
+#else
+#include <time.h>
+#endif
+
+typedef struct node_link {
+    int used;
+    int up;
+    int has_peer;
+    jnet_link_id id;
+    jnet_node_id peer;
+    jnet_tcp_conn *conn;
+    jnet_tcp_client *client;
+    char host[256];
+    uint16_t port;
+    jnet_node *owner;
+    /*
+     * Bounded per-link TX queue. The TCP connector has its own output buffer
+     * and returns JNET_ERR_AGAIN when it is full; route frames are queued here
+     * (plaintext, re-framed on retry) instead of being dropped.
+     */
+    uint8_t *txq;
+    size_t txq_len;
+    size_t txq_cap;
+    uint64_t bytes_sent;
+    uint64_t bytes_received;
+    jnet_time_ms last_rx_ms;
+    uint32_t rtt_ms;
+    jnet_time_ms last_ping_ms;
+    jnet_time_ms ping_sent_ms;
+    uint64_t ping_nonce;
+    int ping_pending;
+    uint8_t peer_sig_pk[JNET_SIG_MAX_PUBLIC_KEY];
+    size_t peer_sig_pk_len;
+    uint8_t peer_pq_pk[JNET_SIG_MAX_PUBLIC_KEY];
+    size_t peer_pq_pk_len;
+    int blocked;
+} node_link;
+
+#define NODE_FRAG_MAGIC0 0x4Au /* 'J' */
+#define NODE_FRAG_MAGIC1 0x53u /* 'S' */
+#define NODE_FRAG_MAGIC2 0x45u /* 'E' */
+#define NODE_FRAG_MAGIC3 0x53u /* 'S' */
+#define NODE_FRAG_VERSION 1u
+#define NODE_FRAG_HEADER 12u
+#define NODE_FRAG_CHUNK 65200u
+#define NODE_FRAG_MAX_CHUNKS 32u
+/* Largest reassembled E2E frame: an IP packet plus session framing/tag. */
+#define NODE_FRAG_MAX_TOTAL (JNET_SESSION_MAX_PAYLOAD + 512u)
+#define NODE_FRAG_KIND_CTRL 1u
+#define NODE_FRAG_KIND_DATA 2u
+#define NODE_CHANNEL_MAGIC0 0x4Au /* 'J' */
+#define NODE_CHANNEL_MAGIC1 0x43u /* 'C' */
+#define NODE_CHANNEL_MAGIC2 0x48u /* 'H' */
+#define NODE_CHANNEL_MAGIC3 0x31u /* '1' */
+#define NODE_CHANNEL_HEADER 6u
+#define NODE_PATH_MAGIC0 0x4Au /* 'J' */
+#define NODE_PATH_MAGIC1 0x50u /* 'P' */
+#define NODE_PATH_MAGIC2 0x54u /* 'T' */
+#define NODE_PATH_MAGIC3 0x48u /* 'H' */
+#define NODE_PATH_HEADER 64u
+#define NODE_TRACK_MAGIC0 0x4Au /* 'J' */
+#define NODE_TRACK_MAGIC1 0x4Eu /* 'N' */
+#define NODE_TRACK_MAGIC2 0x54u /* 'T' */
+#define NODE_TRACK_MAGIC3 0x44u /* 'D' */
+#define NODE_RECEIPT_MAGIC0 0x4Au /* 'J' */
+#define NODE_RECEIPT_MAGIC1 0x4Eu /* 'N' */
+#define NODE_RECEIPT_MAGIC2 0x52u /* 'R' */
+#define NODE_RECEIPT_MAGIC3 0x31u /* '1' */
+#define NODE_MAX_DELIVERY 32u
+#define NODE_DELIVERY_TIMEOUT_MS 5000u
+#define NODE_MAX_ASSEMBLIES 16u
+#define NODE_MAX_SESSIONS 16u
+#define NODE_MAX_E2E 128u
+#define NODE_E2E_FLUSH_BUDGET 32u
+#define NODE_E2E_TTL_MS 15000u
+#define NODE_CTRL_RETRY_MIN_MS 5u
+#define NODE_CTRL_RETRY_MAX_MS 1000u
+#define NODE_MAX_BLOCKED 16u
+#define NODE_MAX_REVOKED 32u
+#define NODE_REV_MAGIC0 'J'
+#define NODE_REV_MAGIC1 'R'
+#define NODE_REV_MAGIC2 'E'
+#define NODE_REV_MAGIC3 'V'
+#define NODE_REV_VERSION 1u
+#define NODE_REV_HDR 8u
+#define NODE_REV_SIG_LEN 64u /* Ed25519 */
+#define NODE_MAX_KEYS 16u
+#define NODE_KEY_TTL_MS 300000u
+#define NODE_KEY_BROADCAST_MS 60000u
+#define NODE_KEY_HDR 10u
+#define NODE_KEY_CHUNK_HDR 12u
+#define NODE_KEY_CHUNK 1024u
+#define NODE_MAX_KEY_FRAGS 4u
+#define NODE_KEY_FRAG_TTL_MS 10000u
+#define NODE_ASSEMBLY_TTL_MS 5000u
+#define NODE_SESSION_HANDSHAKE_TIMEOUT_MS 10000u
+#define NODE_TXQ_BYTES (256u * 1024u)
+#define NODE_TXQ_HDR 4u
+
+/* Node-level ping/pong for per-peer RTT. Route frames never start with this
+ * 4-byte magic (Ironwood uses 0xA7, the tree backend uses a small type). */
+#define NODE_CTRL_MAGIC0 'J'
+#define NODE_CTRL_MAGIC1 'N'
+#define NODE_CTRL_MAGIC2 'C'
+#define NODE_CTRL_MAGIC3 'T'
+#define NODE_CTRL_PING 1u
+#define NODE_CTRL_PONG 2u
+#define NODE_CTRL_LEN 13u /* magic(4) + type(1) + nonce(8) */
+
+typedef struct node_frag {
+    int active;
+    uint16_t xid;
+    uint16_t total;
+    uint16_t received;
+    uint16_t count;
+    uint16_t off[NODE_FRAG_MAX_CHUNKS];
+    uint8_t data[NODE_FRAG_MAX_TOTAL];
+} node_frag;
+
+typedef struct node_assembly {
+    int used;
+    uint8_t kind;
+    jnet_node_id peer;
+    jnet_time_ms expires;
+    node_frag frag;
+} node_assembly;
+
+typedef struct node_session {
+    int used;
+    int initiator;
+    int established;
+    jnet_node_id peer;
+    jnet_session *sess;
+    jnet_time_ms deadline;
+    unsigned recv_fail;
+    int pending_valid;
+    uint16_t pending_xid;
+    size_t pending_len;
+    uint8_t pending[JNET_SESSION_MAX_HANDSHAKE];
+    int retry_active;
+    jnet_time_ms retry_ms;
+    unsigned retry_delay_ms;
+    size_t retry_len;
+    uint8_t retry[JNET_SESSION_MAX_HANDSHAKE];
+} node_session;
+
+typedef struct node_e2e {
+    int used;
+    jnet_node_id dst;
+    uint8_t *data;
+    size_t len;
+    jnet_time_ms expires;
+} node_e2e;
+
+typedef struct node_key {
+    int used;
+    int pending; /* received from this node, still needs gossip */
+    jnet_node_id id;
+    jnet_node_id source;
+    uint8_t sig_pk[JNET_SIG_MAX_PUBLIC_KEY];
+    size_t sig_pk_len;
+    uint8_t pq_pk[JNET_SIG_MAX_PUBLIC_KEY];
+    size_t pq_pk_len;
+    jnet_time_ms expires;
+} node_key;
+
+typedef struct node_revocation {
+    jnet_node_id id;
+    jnet_node_id source;
+    int has_source;
+    int pending; /* newly learned; forward on the next tick */
+    uint8_t sig[NODE_REV_SIG_LEN];
+} node_revocation;
+
+typedef struct node_key_frag {
+    int used;
+    jnet_node_id src;
+    uint16_t xid;
+    uint16_t total;
+    uint16_t received;
+    uint16_t seen;
+    jnet_time_ms expires;
+    uint8_t data[NODE_KEY_HDR + 2u * JNET_SIG_MAX_PUBLIC_KEY];
+} node_key_frag;
+
+#define NODE_STREAM_TX_BYTES 65536u
+#define NODE_STREAM_RX_BYTES 65536u
+#define NODE_STREAM_WINDOW_BYTES (JNET_NODE_STREAM_SEGMENT * 8u)
+#define NODE_STREAM_RETRY_MS 250u
+#define NODE_STREAM_OPEN_RETRY_MS 1000u
+#define NODE_STREAM_FRAME_HEADER 20u
+#define NODE_STREAM_MAGIC0 0x4Au /* 'J' */
+#define NODE_STREAM_MAGIC1 0x53u /* 'S' */
+#define NODE_STREAM_MAGIC2 0x54u /* 'T' */
+#define NODE_STREAM_MAGIC3 0x31u /* '1' */
+#define NODE_STREAM_OPEN 1u
+#define NODE_STREAM_OPEN_ACK 2u
+#define NODE_STREAM_DATA 3u
+#define NODE_STREAM_ACK 4u
+#define NODE_STREAM_FIN 5u
+#define NODE_STREAM_FIN_ACK 6u
+#define NODE_STREAM_RST 7u
+
+struct jnet_node_stream {
+    jnet_node *node;
+    jnet_node_id peer;
+    uint32_t id;
+    jnet_node_stream_state state;
+    int accepted;
+    int remote_closed;
+    int fin_sent;
+    uint32_t tx_base_seq;
+    size_t tx_sent_len;
+    uint32_t rx_seq;
+    uint8_t tx[NODE_STREAM_TX_BYTES];
+    size_t tx_len;
+    uint8_t rx[NODE_STREAM_RX_BYTES];
+    size_t rx_len;
+    jnet_time_ms last_tx_ms;
+    jnet_time_ms last_rx_ms;
+};
+
+typedef struct node_delayed {
+    int used;
+    jnet_node_id dst;
+    jnet_channel channel;
+    size_t len;
+    uint8_t *data;
+    jnet_time_ms due_ms;
+} node_delayed;
+
+typedef struct node_delivery {
+    int used;
+    jnet_node_id dst;
+    uint64_t id;
+    jnet_time_ms expires;
+    jnet_node_delivery_cb cb;
+    void *ctx;
+} node_delivery;
+
+typedef struct node_receipt {
+    int used;
+    jnet_node_id origin;
+    uint64_t id;
+} node_receipt;
+
+typedef struct node_map_meta {
+    int used;
+    jnet_node_id id;
+    uint32_t flags;
+} node_map_meta;
+
+struct jnet_node {
+    jnet_node_config cfg;
+    jnet_node_id self;
+    jnet_route *route;
+    jnet_tcp_listener *listener;
+    uint16_t bound_port;
+    uint16_t max_links;
+    size_t peer_count;
+    jnet_time_ms now_ms;
+    int tick_seen;
+    int dispatching;
+    uint16_t xid;
+    node_link links[JNET_NODE_MAX_LINKS];
+    node_assembly assemblies[NODE_MAX_ASSEMBLIES];
+    node_session sessions[NODE_MAX_SESSIONS];
+    node_e2e e2e[NODE_MAX_E2E];
+    size_t e2e_head;
+    size_t e2e_tail;
+    size_t e2e_count;
+    jnet_node_stream *streams[JNET_NODE_MAX_STREAMS];
+    uint32_t next_stream_id;
+    node_delayed delayed[JNET_NODE_MAX_DELAYED];
+    node_delivery deliveries[NODE_MAX_DELIVERY];
+    node_receipt receipts[NODE_MAX_DELIVERY];
+    node_map_meta map_meta[JNET_NODE_MAX_LINKS];
+    uint64_t next_delivery_id;
+    jnet_time_ms last_cover_ms;
+    jnet_map_entry map_prev[JNET_NODE_MAX_LINKS];
+    size_t map_prev_count;
+    int map_prev_valid;
+    jnet_time_ms last_map_ms;
+    jnet_node_id blocked[NODE_MAX_BLOCKED];
+    size_t blocked_count;
+    node_revocation revoked[NODE_MAX_REVOKED];
+    size_t revoked_count;
+    node_key keys[NODE_MAX_KEYS];
+    node_key_frag key_frags[NODE_MAX_KEY_FRAGS];
+    uint16_t key_xid;
+    jnet_time_ms last_key_ms;
+    int key_gossip_all;
+    /* Control responses are built inside the route deliver callback, where
+     * re-entrant dispatch is rejected, so they are sent from the next tick. */
+    uint8_t ctl_resp[2048];
+    size_t ctl_resp_len;
+    jnet_node_id ctl_resp_dst;
+    int ctl_resp_pending;
+    int ctl_resp_e2e;
+};
+
+static jnet_time_ms node_clock_ms(void)
+{
+#ifdef _WIN32
+    return (jnet_time_ms)GetTickCount64();
+#else
+    struct timespec ts;
+
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        return 0;
+    }
+    return (jnet_time_ms)ts.tv_sec * 1000u +
+           (jnet_time_ms)(ts.tv_nsec / 1000000);
+#endif
+}
+
+static jnet_time_ms node_now(const jnet_node *node)
+{
+    return node->tick_seen ? node->now_ms : node_clock_ms();
+}
+
+static node_link *node_link_by_id(jnet_node *node, jnet_link_id id)
+{
+    size_t i;
+
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        if (node->links[i].used && node->links[i].id == id) {
+            return &node->links[i];
+        }
+    }
+    return NULL;
+}
+
+static node_link *node_link_alloc(jnet_node *node)
+{
+    size_t i;
+
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        if (!node->links[i].used) {
+            memset(&node->links[i], 0, sizeof(node->links[i]));
+            node->links[i].used = 1;
+            node->links[i].owner = node;
+            return &node->links[i];
+        }
+    }
+    return NULL;
+}
+
+static void node_link_txq_clear(node_link *link);
+
+static void node_link_release(node_link *link)
+{
+    if (link != NULL) {
+        node_link_txq_clear(link);
+        memset(link, 0, sizeof(*link));
+    }
+}
+
+static jnet_link_id node_alloc_link_id(jnet_node *node)
+{
+    jnet_link_id id;
+
+    /* Reuse retired IDs so the route model's bounded link table does not grow
+     * with connection churn. Link IDs are local to this node. */
+    for (id = 1; id <= (jnet_link_id)node->max_links; ++id) {
+        size_t i;
+        int in_use = 0;
+
+        for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+            if (node->links[i].used && node->links[i].id == id) {
+                in_use = 1;
+                break;
+            }
+        }
+        if (!in_use) {
+            return id;
+        }
+    }
+    return JNET_LINK_NONE;
+}
+
+static jnet_status node_dispatch(jnet_node *node,
+                                 const jnet_route_event *event)
+{
+    jnet_status status;
+
+    if (node->dispatching) {
+        return JNET_ERR_AGAIN;
+    }
+    node->dispatching = 1;
+    status = jnet_route_dispatch(node->route, event);
+    node->dispatching = 0;
+    return status;
+}
+
+static jnet_status node_send_raw(jnet_node *node, const jnet_node_id *dst,
+                                 const uint8_t *data, size_t len);
+
+static jnet_status node_link_send_now(node_link *link, const uint8_t *data,
+                                      size_t len)
+{
+    jnet_status status;
+
+    if (link->conn != NULL) {
+        status = jnet_tcp_conn_send(link->conn, data, len);
+    } else if (link->client != NULL) {
+        status = jnet_tcp_client_send(link->client, data, len);
+    } else {
+        return JNET_ERR_INVALID;
+    }
+    if (status == JNET_OK && data != NULL) {
+        link->bytes_sent += len;
+    }
+    return status;
+}
+
+static uint64_t node_read_u64(const uint8_t *p)
+{
+    return ((uint64_t)p[0] << 56) | ((uint64_t)p[1] << 48) |
+           ((uint64_t)p[2] << 40) | ((uint64_t)p[3] << 32) |
+           ((uint64_t)p[4] << 24) | ((uint64_t)p[5] << 16) |
+           ((uint64_t)p[6] << 8) | (uint64_t)p[7];
+}
+
+static void node_write_u64(uint8_t *p, uint64_t value)
+{
+    p[0] = (uint8_t)(value >> 56);
+    p[1] = (uint8_t)(value >> 48);
+    p[2] = (uint8_t)(value >> 40);
+    p[3] = (uint8_t)(value >> 32);
+    p[4] = (uint8_t)(value >> 24);
+    p[5] = (uint8_t)(value >> 16);
+    p[6] = (uint8_t)(value >> 8);
+    p[7] = (uint8_t)value;
+}
+
+static int node_is_ctrl(const uint8_t *data, size_t len)
+{
+    return data != NULL && len == NODE_CTRL_LEN &&
+           data[0] == NODE_CTRL_MAGIC0 && data[1] == NODE_CTRL_MAGIC1 &&
+           data[2] == NODE_CTRL_MAGIC2 && data[3] == NODE_CTRL_MAGIC3;
+}
+
+static int node_send_ctrl(node_link *link, uint8_t type, uint64_t nonce)
+{
+    uint8_t frame[NODE_CTRL_LEN];
+
+    frame[0] = NODE_CTRL_MAGIC0;
+    frame[1] = NODE_CTRL_MAGIC1;
+    frame[2] = NODE_CTRL_MAGIC2;
+    frame[3] = NODE_CTRL_MAGIC3;
+    frame[4] = type;
+    node_write_u64(frame + 5, nonce);
+    return node_link_send_now(link, frame, sizeof(frame)) == JNET_OK;
+}
+
+static void node_link_txq_clear(node_link *link)
+{
+    if (link->txq != NULL) {
+        free(link->txq);
+        link->txq = NULL;
+    }
+    link->txq_len = 0;
+    link->txq_cap = 0;
+}
+
+static int node_link_txq_push(node_link *link, const uint8_t *data, size_t len)
+{
+    size_t need;
+
+    if (len > 0xffffffffu) {
+        return 0;
+    }
+    if (link->txq == NULL) {
+        link->txq = (uint8_t *)malloc(NODE_TXQ_BYTES);
+        if (link->txq == NULL) {
+            return 0;
+        }
+        link->txq_cap = NODE_TXQ_BYTES;
+        link->txq_len = 0;
+    }
+    need = NODE_TXQ_HDR + len;
+    if (link->txq_len + need > link->txq_cap) {
+        return 0; /* bounded per-link queue: drop on overflow */
+    }
+    link->txq[link->txq_len + 0] = (uint8_t)(len & 0xffu);
+    link->txq[link->txq_len + 1] = (uint8_t)((len >> 8) & 0xffu);
+    link->txq[link->txq_len + 2] = (uint8_t)((len >> 16) & 0xffu);
+    link->txq[link->txq_len + 3] = (uint8_t)((len >> 24) & 0xffu);
+    if (len != 0) {
+        memcpy(link->txq + link->txq_len + NODE_TXQ_HDR, data, len);
+    }
+    link->txq_len += need;
+    return 1;
+}
+
+static void node_link_txq_drain(node_link *link)
+{
+    size_t pos = 0;
+
+    if (link->txq_len == 0 || !link->up) {
+        return;
+    }
+    while (pos + NODE_TXQ_HDR <= link->txq_len) {
+        uint32_t len = (uint32_t)link->txq[pos] |
+                       ((uint32_t)link->txq[pos + 1] << 8) |
+                       ((uint32_t)link->txq[pos + 2] << 16) |
+                       ((uint32_t)link->txq[pos + 3] << 24);
+        jnet_status status;
+
+        if ((size_t)len > link->txq_len - pos - NODE_TXQ_HDR) {
+            pos = link->txq_len; /* corrupt entry: discard the queue */
+            break;
+        }
+        status = node_link_send_now(link, link->txq + pos + NODE_TXQ_HDR,
+                                    (size_t)len);
+        if (status == JNET_ERR_AGAIN) {
+            break;
+        }
+        if (status != JNET_OK) {
+            pos = link->txq_len; /* link failed: drop the rest */
+            break;
+        }
+        pos += NODE_TXQ_HDR + (size_t)len;
+    }
+    if (pos != 0) {
+        memmove(link->txq, link->txq + pos, link->txq_len - pos);
+        link->txq_len -= pos;
+    }
+}
+
+static jnet_status node_send_cb(void *ctx, jnet_link_id link,
+                                const uint8_t *data, size_t len)
+{
+    jnet_node *node = (jnet_node *)ctx;
+    node_link *transport = node_link_by_id(node, link);
+
+    if (transport == NULL || !transport->up) {
+        return JNET_ERR_AGAIN;
+    }
+    /* Keep FIFO order: once queued, new frames go behind the backlog. */
+    if (transport->txq_len != 0) {
+        return node_link_txq_push(transport, data, len) ? JNET_OK
+                                                        : JNET_ERR_AGAIN;
+    }
+    if (node_link_send_now(transport, data, len) != JNET_OK) {
+        return node_link_txq_push(transport, data, len) ? JNET_OK
+                                                        : JNET_ERR_AGAIN;
+    }
+    return JNET_OK;
+}
+
+static void node_handle_payload(jnet_node *node, const jnet_node_id *src,
+                                const uint8_t *data, size_t len,
+                                jnet_time_ms now);
+
+static int node_is_ctl_request(const uint8_t *data, size_t len);
+static int node_ctl_authorized(const jnet_node *node, const uint8_t *data,
+                               size_t len);
+static void node_ctl_stats(jnet_node *node, const jnet_node_id *src,
+                           int via_session);
+
+static uint16_t node_get_u16(const uint8_t *p)
+{
+    return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
+}
+
+static void node_put_u16(uint8_t *p, uint16_t value)
+{
+    p[0] = (uint8_t)(value >> 8);
+    p[1] = (uint8_t)value;
+}
+
+static size_t node_build_key_record(const uint8_t *sig, size_t sig_len,
+                                    const uint8_t *pq, size_t pq_len,
+                                    uint8_t *out, size_t cap)
+{
+    size_t need = NODE_KEY_HDR + sig_len + pq_len;
+
+    if (out == NULL || cap < need || sig_len > 0xFFFFu || pq_len > 0xFFFFu) {
+        return 0;
+    }
+    memcpy(out, "JKEY", 4);
+    out[4] = 1u;
+    out[5] = 0u; /* whole record */
+    node_put_u16(out + 6, (uint16_t)sig_len);
+    node_put_u16(out + 8, (uint16_t)pq_len);
+    if (sig_len != 0) {
+        memcpy(out + NODE_KEY_HDR, sig, sig_len);
+    }
+    if (pq_len != 0) {
+        memcpy(out + NODE_KEY_HDR + sig_len, pq, pq_len);
+    }
+    return need;
+}
+
+static int node_is_key_record(const uint8_t *data, size_t len)
+{
+    return data != NULL && len >= NODE_KEY_HDR &&
+           memcmp(data, "JKEY", 4) == 0 && data[4] == 1u &&
+           (data[5] == 0u || data[5] == 1u);
+}
+
+static int node_parse_key_record(const uint8_t *data, size_t len,
+                                 const uint8_t **sig, size_t *sig_len,
+                                 const uint8_t **pq, size_t *pq_len)
+{
+    size_t sl;
+    size_t pl;
+
+    if (!node_is_key_record(data, len) || data[5] != 0u) {
+        return 0;
+    }
+    sl = node_get_u16(data + 6);
+    pl = node_get_u16(data + 8);
+    if (sl > JNET_SIG_MAX_PUBLIC_KEY || pl > JNET_SIG_MAX_PUBLIC_KEY ||
+        NODE_KEY_HDR + sl + pl != len) {
+        return 0;
+    }
+    *sig = data + NODE_KEY_HDR;
+    *sig_len = sl;
+    *pq = data + NODE_KEY_HDR + sl;
+    *pq_len = pl;
+    return 1;
+}
+
+static int node_parse_key_chunk(const uint8_t *data, size_t len, uint16_t *xid,
+                                uint16_t *total, uint16_t *offset,
+                                const uint8_t **chunk, size_t *chunk_len)
+{
+    if (!node_is_key_record(data, len) || data[5] != 1u ||
+        len < NODE_KEY_CHUNK_HDR) {
+        return 0;
+    }
+    *xid = node_get_u16(data + 6);
+    *total = node_get_u16(data + 8);
+    *offset = node_get_u16(data + 10);
+    *chunk = data + NODE_KEY_CHUNK_HDR;
+    *chunk_len = len - NODE_KEY_CHUNK_HDR;
+    if (*total > NODE_KEY_HDR + 2u * JNET_SIG_MAX_PUBLIC_KEY ||
+        (size_t)*offset > *total ||
+        *chunk_len > (size_t)*total - *offset) {
+        return 0;
+    }
+    return 1;
+}
+
+static int node_key_store(jnet_node *node, const uint8_t *sig, size_t sig_len,
+                          const uint8_t *pq, size_t pq_len,
+                          const jnet_node_id *source, jnet_time_ms now);
+
+static int node_key_assembled(jnet_node *node, const jnet_node_id *src,
+                              const uint8_t *record, size_t len,
+                              jnet_time_ms now)
+{
+    const uint8_t *sig;
+    const uint8_t *pq;
+    size_t sig_len;
+    size_t pq_len;
+
+    if (!node_parse_key_record(record, len, &sig, &sig_len, &pq, &pq_len)) {
+        return 0;
+    }
+    return node_key_store(node, sig, sig_len, pq, pq_len, src, now);
+}
+
+static void node_key_chunk(jnet_node *node, const jnet_node_id *src,
+                           const uint8_t *data, size_t len, jnet_time_ms now)
+{
+    uint16_t xid;
+    uint16_t total;
+    uint16_t offset;
+    const uint8_t *chunk;
+    size_t chunk_len;
+    size_t i;
+    node_key_frag *frag = NULL;
+
+    if (src == NULL ||
+        !node_parse_key_chunk(data, len, &xid, &total, &offset, &chunk,
+                              &chunk_len)) {
+        return;
+    }
+    for (i = 0; i < NODE_MAX_KEY_FRAGS; ++i) {
+        node_key_frag *f = &node->key_frags[i];
+
+        if (f->used && jnet_node_id_equal(&f->src, src) && f->xid == xid) {
+            frag = f;
+            break;
+        }
+    }
+    if (frag == NULL) {
+        for (i = 0; i < NODE_MAX_KEY_FRAGS; ++i) {
+            if (!node->key_frags[i].used) {
+                frag = &node->key_frags[i];
+                break;
+            }
+        }
+    }
+    if (frag == NULL) {
+        return;
+    }
+    if (!frag->used || frag->total != total) {
+        memset(frag, 0, sizeof(*frag));
+        frag->used = 1;
+        frag->src = *src;
+        frag->xid = xid;
+        frag->total = total;
+        frag->expires = now + NODE_KEY_FRAG_TTL_MS;
+    }
+    i = (size_t)offset / NODE_KEY_CHUNK;
+    if (i >= 16u || (frag->seen & (1u << i)) != 0) {
+        return;
+    }
+    memcpy(frag->data + offset, chunk, chunk_len);
+    frag->seen = (uint16_t)(frag->seen | (1u << i));
+    frag->received = (uint16_t)(frag->received + chunk_len);
+    if (frag->received == frag->total) {
+        (void)node_key_assembled(node, src, frag->data, frag->total, now);
+        memset(frag, 0, sizeof(*frag));
+    }
+}
+
+/*
+ * Store a self-certifying (sig_pk, pq_pk) pair. node_id is the hash of both
+ * keys, so the pair is verified by recomputing it; a bad pair is discarded.
+ * Returns 1 when a new entry was added (and should be gossiped).
+ */
+static int node_key_store(jnet_node *node, const uint8_t *sig, size_t sig_len,
+                          const uint8_t *pq, size_t pq_len,
+                          const jnet_node_id *source, jnet_time_ms now)
+{
+    jnet_identity tmp;
+    size_t i;
+    size_t slot = NODE_MAX_KEYS;
+
+    memset(&tmp, 0, sizeof(tmp));
+    if (sig_len > sizeof(tmp.sig_pk) || pq_len > sizeof(tmp.pq_pk)) {
+        return 0;
+    }
+    if (sig_len != 0) {
+        memcpy(tmp.sig_pk, sig, sig_len);
+    }
+    tmp.sig_pk_len = sig_len;
+    if (pq_len != 0) {
+        memcpy(tmp.pq_pk, pq, pq_len);
+    }
+    tmp.pq_pk_len = pq_len;
+    if (jnet_identity_recompute_id(&tmp) != JNET_OK ||
+        jnet_node_id_equal(&tmp.id, &node->self) ||
+        jnet_node_peer_blocked(node, &tmp.id)) {
+        return 0;
+    }
+    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+        node_key *key = &node->keys[i];
+
+        if (key->used && jnet_node_id_equal(&key->id, &tmp.id)) {
+            key->expires = now + NODE_KEY_TTL_MS;
+            return 0;
+        }
+    }
+    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+        if (!node->keys[i].used) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot == NODE_MAX_KEYS) {
+        jnet_time_ms oldest = node->keys[0].expires;
+
+        slot = 0;
+        for (i = 1; i < NODE_MAX_KEYS; ++i) {
+            if (node->keys[i].expires < oldest) {
+                oldest = node->keys[i].expires;
+                slot = i;
+            }
+        }
+    }
+    {
+        node_key *key = &node->keys[slot];
+
+        memset(key, 0, sizeof(*key));
+        key->used = 1;
+        key->pending = 1;
+        key->id = tmp.id;
+        if (source != NULL) {
+            key->source = *source;
+        }
+        if (sig_len != 0) {
+            memcpy(key->sig_pk, sig, sig_len);
+        }
+        key->sig_pk_len = sig_len;
+        if (pq_len != 0) {
+            memcpy(key->pq_pk, pq, pq_len);
+        }
+        key->pq_pk_len = pq_len;
+        key->expires = now + NODE_KEY_TTL_MS;
+        JNET_TRACE_ID_AT(now, "key", &key->id);
+    }
+    return 1;
+}
+
+static void node_send_key(jnet_node *node, const jnet_node_id *peer,
+                          const uint8_t *sig, size_t sig_len,
+                          const uint8_t *pq, size_t pq_len)
+{
+    uint8_t record[NODE_KEY_HDR + 2u * JNET_SIG_MAX_PUBLIC_KEY];
+    size_t len = node_build_key_record(sig, sig_len, pq, pq_len, record,
+                                       sizeof(record));
+    uint16_t xid;
+    size_t offset;
+
+    if (len == 0 || len > 0xFFFFu) {
+        return;
+    }
+    xid = (uint16_t)(node->key_xid + 1u);
+    if (xid == 0) {
+        xid = 1;
+    }
+    node->key_xid = xid;
+    for (offset = 0; offset < len; offset += NODE_KEY_CHUNK) {
+        uint8_t frame[NODE_KEY_CHUNK_HDR + NODE_KEY_CHUNK];
+        size_t chunk = len - offset;
+
+        if (chunk > NODE_KEY_CHUNK) {
+            chunk = NODE_KEY_CHUNK;
+        }
+        memcpy(frame, "JKEY", 4);
+        frame[4] = 1u;
+        frame[5] = 1u;
+        node_put_u16(frame + 6, xid);
+        node_put_u16(frame + 8, (uint16_t)len);
+        node_put_u16(frame + 10, (uint16_t)offset);
+        memcpy(frame + NODE_KEY_CHUNK_HDR, record + offset, chunk);
+        (void)node_send_raw(node, peer, frame, NODE_KEY_CHUNK_HDR + chunk);
+    }
+}
+
+static jnet_status node_send_raw(jnet_node *node, const jnet_node_id *dst,
+                                 const uint8_t *data, size_t len);
+
+/*
+ * Self-signed revocation advisory. A node may permanently retire its own
+ * node_id by signing "jnet-revoke-v1" || node_id with its Ed25519 identity
+ * key. Peers verify the signature with the key they already authenticated
+ * (link handshake or key directory) and treat the id like a local block.
+ * This is best-effort and in-memory only; it is not a transparency log and
+ * cannot help when an attacker has exclusive control of the key.
+ */
+static void node_rev_message(const jnet_node_id *id, uint8_t out[14 + 32])
+{
+    static const char domain[] = "jnet-revoke-v1";
+
+    memcpy(out, domain, 14);
+    memcpy(out + 14, id->bytes, JNET_NODE_ID_SIZE);
+}
+
+static size_t node_build_revocation(const jnet_node_id *id,
+                                    const uint8_t *sig, size_t sig_len,
+                                    uint8_t *out, size_t cap)
+{
+    size_t need = NODE_REV_HDR + JNET_NODE_ID_SIZE + sig_len;
+
+    if (out == NULL || sig == NULL || sig_len != NODE_REV_SIG_LEN ||
+        cap < need) {
+        return 0;
+    }
+    out[0] = NODE_REV_MAGIC0;
+    out[1] = NODE_REV_MAGIC1;
+    out[2] = NODE_REV_MAGIC2;
+    out[3] = NODE_REV_MAGIC3;
+    out[4] = NODE_REV_VERSION;
+    out[5] = 0u;
+    node_put_u16(out + 6, (uint16_t)sig_len);
+    memcpy(out + NODE_REV_HDR, id->bytes, JNET_NODE_ID_SIZE);
+    memcpy(out + NODE_REV_HDR + JNET_NODE_ID_SIZE, sig, sig_len);
+    return need;
+}
+
+static int node_parse_revocation(const uint8_t *data, size_t len,
+                                  const jnet_node_id **id,
+                                  const uint8_t **sig, size_t *sig_len)
+{
+    size_t sl;
+
+    if (data == NULL || len < NODE_REV_HDR + JNET_NODE_ID_SIZE ||
+        data[0] != NODE_REV_MAGIC0 || data[1] != NODE_REV_MAGIC1 ||
+        data[2] != NODE_REV_MAGIC2 || data[3] != NODE_REV_MAGIC3 ||
+        data[4] != NODE_REV_VERSION || data[5] != 0u) {
+        return 0;
+    }
+    sl = node_get_u16(data + 6);
+    if (sl != NODE_REV_SIG_LEN ||
+        NODE_REV_HDR + JNET_NODE_ID_SIZE + sl != len) {
+        return 0;
+    }
+    *id = (const jnet_node_id *)(const void *)(data + NODE_REV_HDR);
+    *sig = data + NODE_REV_HDR + JNET_NODE_ID_SIZE;
+    *sig_len = sl;
+    return 1;
+}
+
+static const node_key *node_find_key_entry(const jnet_node *node,
+                                           const jnet_node_id *id)
+{
+    size_t i;
+
+    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+        const node_key *key = &node->keys[i];
+
+        if (key->used && jnet_node_id_equal(&key->id, id)) {
+            return key;
+        }
+    }
+    return NULL;
+}
+
+static int node_find_sig_pk(const jnet_node *node, const jnet_node_id *id,
+                            uint8_t *sig_pk, size_t *sig_pk_len)
+{
+    size_t i;
+
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        const node_link *link = &node->links[i];
+
+        if (link->used && link->has_peer &&
+            jnet_node_id_equal(&link->peer, id) &&
+            link->peer_sig_pk_len == 32u) {
+            memcpy(sig_pk, link->peer_sig_pk, 32);
+            *sig_pk_len = 32;
+            return 1;
+        }
+    }
+    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+        const node_key *key = &node->keys[i];
+
+        if (key->used && jnet_node_id_equal(&key->id, id) &&
+            key->sig_pk_len == 32u) {
+            memcpy(sig_pk, key->sig_pk, 32);
+            *sig_pk_len = 32;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int node_verify_revocation(const jnet_node *node,
+                                  const jnet_node_id *id,
+                                  const uint8_t *sig, size_t sig_len)
+{
+    uint8_t sig_pk[32];
+    uint8_t message[14 + 32];
+    size_t sig_pk_len = 0;
+
+    if (!node_find_sig_pk(node, id, sig_pk, &sig_pk_len)) {
+        return 0;
+    }
+    node_rev_message(id, message);
+    return jnet_crypto_verify(JNET_ALG_SIG_ED25519,
+                              sig_pk, sig_pk_len,
+                              message, sizeof(message),
+                              sig, sig_len) == JNET_OK;
+}
+
+static node_revocation *node_revocation_find(jnet_node *node,
+                                             const jnet_node_id *id)
+{
+    size_t i;
+
+    for (i = 0; i < node->revoked_count; ++i) {
+        if (jnet_node_id_equal(&node->revoked[i].id, id)) {
+            return &node->revoked[i];
+        }
+    }
+    return NULL;
+}
+
+static node_revocation *node_revocation_add(jnet_node *node,
+                                            const jnet_node_id *id,
+                                            const uint8_t *sig,
+                                            const jnet_node_id *source)
+{
+    node_revocation *rev;
+
+    rev = node_revocation_find(node, id);
+    if (rev != NULL || node->revoked_count >= NODE_MAX_REVOKED) {
+        return NULL;
+    }
+    rev = &node->revoked[node->revoked_count++];
+    rev->id = *id;
+    rev->pending = 1;
+    rev->has_source = source != NULL;
+    if (source != NULL) {
+        rev->source = *source;
+    }
+    memcpy(rev->sig, sig, NODE_REV_SIG_LEN);
+    return rev;
+}
+
+static int node_send_revocation_to(jnet_node *node,
+                                   const jnet_node_id *dst,
+                                   const node_revocation *rev)
+{
+    uint8_t frame[NODE_REV_HDR + JNET_NODE_ID_SIZE + NODE_REV_SIG_LEN];
+    size_t len = node_build_revocation(&rev->id, rev->sig, NODE_REV_SIG_LEN,
+                                       frame, sizeof(frame));
+
+    return len != 0 && node_send_raw(node, dst, frame, len) == JNET_OK;
+}
+
+static int node_broadcast_revocation(jnet_node *node,
+                                     const node_revocation *rev,
+                                     const jnet_node_id *skip)
+{
+    size_t i;
+    int sent = 0;
+
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        const node_link *link = &node->links[i];
+
+        if (!link->used || !link->up || !link->has_peer) {
+            continue;
+        }
+        if (skip != NULL && jnet_node_id_equal(&link->peer, skip)) {
+            continue;
+        }
+        if (node_send_revocation_to(node, &link->peer, rev)) {
+            ++sent;
+        }
+    }
+    return sent;
+}
+
+static int node_handle_revocation(jnet_node *node, const jnet_node_id *src,
+                                  const uint8_t *data, size_t len)
+{
+    const jnet_node_id *id;
+    const uint8_t *sig;
+    size_t sig_len;
+    node_revocation *rev;
+    size_t i;
+
+    if (!node_parse_revocation(data, len, &id, &sig, &sig_len)) {
+        return 0;
+    }
+    if (jnet_node_id_equal(id, &node->self) ||
+        !node_verify_revocation(node, id, sig, sig_len)) {
+        return 1; /* reserved frame: never deliver to the application */
+    }
+    rev = node_revocation_add(node, id, sig, src);
+    if (rev != NULL) {
+        for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+            node_link *link = &node->links[i];
+
+            if (link->used && link->has_peer &&
+                jnet_node_id_equal(&link->peer, id)) {
+                link->blocked = 1;
+            }
+        }
+        /* Forwarding is deferred: the deliver callback is not re-entrant. */
+    }
+    return 1;
+}
+
+static void node_gossip_tick(jnet_node *node, jnet_time_ms now)
+{
+    size_t i;
+    size_t j;
+
+    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+        if (node->keys[i].used && now >= node->keys[i].expires) {
+            memset(&node->keys[i], 0, sizeof(node->keys[i]));
+        }
+    }
+    for (i = 0; i < NODE_MAX_KEY_FRAGS; ++i) {
+        if (node->key_frags[i].used && now >= node->key_frags[i].expires) {
+            memset(&node->key_frags[i], 0, sizeof(node->key_frags[i]));
+        }
+    }
+    if (node->last_key_ms == 0 ||
+        (now >= node->last_key_ms &&
+         now - node->last_key_ms >= NODE_KEY_BROADCAST_MS)) {
+        node->last_key_ms = now;
+        node->key_gossip_all = 1;
+    }
+    for (j = 0; j < JNET_NODE_MAX_LINKS; ++j) {
+        node_link *link = &node->links[j];
+
+        if (!link->used || !link->up) {
+            continue;
+        }
+        if (node->key_gossip_all) {
+            const jnet_identity *self = node->cfg.identity;
+
+            if (self != NULL) {
+                node_send_key(node, &link->peer, self->sig_pk, self->sig_pk_len,
+                              self->pq_pk, self->pq_pk_len);
+            }
+            for (i = 0; i < NODE_MAX_KEYS; ++i) {
+                node_key *key = &node->keys[i];
+
+                if (!key->used || jnet_node_id_equal(&key->id, &link->peer)) {
+                    continue;
+                }
+                node_send_key(node, &link->peer, key->sig_pk,
+                              key->sig_pk_len, key->pq_pk, key->pq_pk_len);
+            }
+        } else {
+            for (i = 0; i < NODE_MAX_KEYS; ++i) {
+                node_key *key = &node->keys[i];
+
+                if (!key->used || !key->pending ||
+                    jnet_node_id_equal(&key->id, &link->peer) ||
+                    jnet_node_id_equal(&key->source, &link->peer)) {
+                    continue;
+                }
+                node_send_key(node, &link->peer, key->sig_pk,
+                              key->sig_pk_len, key->pq_pk, key->pq_pk_len);
+            }
+        }
+    }
+    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+        node->keys[i].pending = 0;
+    }
+    node->key_gossip_all = 0;
+    for (i = 0; i < node->revoked_count; ++i) {
+        node_revocation *rev = &node->revoked[i];
+
+        if (!rev->pending) {
+            continue;
+        }
+        if (node_broadcast_revocation(node, rev,
+                                      rev->has_source ? &rev->source
+                                                      : NULL) > 0) {
+            rev->pending = 0;
+        }
+    }
+}
+
+static int node_handle_app(jnet_node *node, const jnet_node_id *src,
+                           const jnet_node_id *dst, const uint8_t *data,
+                           size_t len, int via_session)
+{
+    (void)dst;
+    if (src != NULL && node_is_ctl_request(data, len)) {
+        if (node_ctl_authorized(node, data, len)) {
+            node_ctl_stats(node, src, via_session);
+        }
+        return 1;
+    }
+    if (node_is_key_record(data, len)) {
+        if (data[5] == 1u) {
+            node_key_chunk(node, src, data, len, node_now(node));
+        } else {
+            const uint8_t *sig;
+            const uint8_t *pq;
+            size_t sig_len;
+            size_t pq_len;
+
+            if (node_parse_key_record(data, len, &sig, &sig_len, &pq,
+                                      &pq_len)) {
+                (void)node_key_store(node, sig, sig_len, pq, pq_len, src,
+                                     node_now(node));
+            }
+        }
+        return 1;
+    }
+    if (node_handle_revocation(node, src, data, len)) {
+        return 1;
+    }
+    return 0;
+}
+
+static void node_hex_id(const jnet_node_id *id,
+                        char out[JNET_NODE_ID_SIZE * 2u + 1u])
+{
+    static const char digits[] = "0123456789abcdef";
+    size_t i;
+
+    for (i = 0; i < JNET_NODE_ID_SIZE; ++i) {
+        out[i * 2u] = digits[id->bytes[i] >> 4];
+        out[i * 2u + 1u] = digits[id->bytes[i] & 0x0Fu];
+    }
+    out[JNET_NODE_ID_SIZE * 2u] = '\0';
+}
+
+/*
+ * Overlay control request: "JCTL" + version + type. Only requests (type 1)
+ * are intercepted; responses (0x81) are normal payloads so the CLI receives
+ * them through on_message. Stats are not secret, but any node that can send
+ * a payload can query them, so this is an ops aid, not an authorization
+ * boundary.
+ */
+#define NODE_CTL_HDR 7u
+
+static int node_is_ctl_request(const uint8_t *data, size_t len)
+{
+    return data != NULL && len >= NODE_CTL_HDR && data[0] == 'J' &&
+           data[1] == 'C' && data[2] == 'T' && data[3] == 'L' &&
+           data[4] == 1u && data[5] == 1u;
+}
+
+static int node_ct_equal(const uint8_t *a, const uint8_t *b, size_t len)
+{
+    uint8_t diff = 0;
+    size_t i;
+
+    for (i = 0; i < len; ++i) {
+        diff |= (uint8_t)(a[i] ^ b[i]);
+    }
+    return diff == 0;
+}
+
+static int node_ctl_authorized(const jnet_node *node, const uint8_t *data,
+                               size_t len)
+{
+    const char *token = node->cfg.control_token;
+    size_t token_len;
+
+    if (token == NULL) {
+        return 0; /* channel disabled by default */
+    }
+    token_len = strlen(token);
+    if (token_len == 0 || token_len > 255u ||
+        len != NODE_CTL_HDR + token_len || data[6] != token_len) {
+        return 0;
+    }
+    return node_ct_equal(data + NODE_CTL_HDR, (const uint8_t *)token,
+                         token_len);
+}
+
+static void node_ctl_stats(jnet_node *node, const jnet_node_id *src,
+                           int via_session)
+{
+    uint8_t *resp = node->ctl_resp;
+    size_t cap = sizeof(node->ctl_resp);
+    size_t pos = 0;
+    size_t peers = jnet_node_peer_stats_count(node);
+    size_t i;
+    char hex[JNET_NODE_ID_SIZE * 2u + 1u];
+    int wrote;
+
+    resp[pos++] = 'J';
+    resp[pos++] = 'C';
+    resp[pos++] = 'T';
+    resp[pos++] = 'L';
+    resp[pos++] = 1u;
+    resp[pos++] = 0x81u;
+    node_hex_id(&node->self, hex);
+    wrote = snprintf((char *)resp + pos, cap - pos,
+                     "node=%s\npeers=%zu\n", hex, peers);
+    if (wrote <= 0 || (size_t)wrote >= cap - pos) {
+        return;
+    }
+    pos += (size_t)wrote;
+    for (i = 0; i < peers; ++i) {
+        jnet_node_peer_stats st;
+
+        if (jnet_node_peer_stats_get(node, i, &st) != JNET_OK) {
+            continue;
+        }
+        node_hex_id(&st.id, hex);
+        wrote = snprintf((char *)resp + pos, cap - pos,
+                         "peer %s up=%d rtt=%u tx=%llu rx=%llu epoch=%u\n",
+                         hex, st.up, (unsigned)st.rtt_ms,
+                         (unsigned long long)st.bytes_sent,
+                         (unsigned long long)st.bytes_received,
+                         (unsigned)st.epoch);
+        if (wrote <= 0 || (size_t)wrote >= cap - pos) {
+            break;
+        }
+        pos += (size_t)wrote;
+    }
+    node->ctl_resp_dst = *src;
+    node->ctl_resp_len = pos;
+    node->ctl_resp_pending = 1;
+    node->ctl_resp_e2e = via_session;
+}
+
+static int node_stream_input(jnet_node *node, const jnet_node_id *peer,
+                             const uint8_t *data, size_t len);
+static void node_stream_tick(jnet_node *node, jnet_time_ms now);
+static void node_stream_destroy(jnet_node_stream *stream);
+static int node_path_input(jnet_node *node, const jnet_node_id *peer,
+                           const uint8_t *data, size_t len);
+static int node_track_input(jnet_node *node, const jnet_node_id *peer,
+                            const uint8_t *data, size_t len);
+
+static int node_channel_payload(jnet_node *node, const jnet_node_id *peer,
+                                jnet_channel channel, const uint8_t *data,
+                                size_t len)
+{
+    if (channel == JNET_NODE_CHANNEL_COVER) {
+        return 1;
+    }
+    if (channel == JNET_NODE_CHANNEL_PATH) {
+        (void)node_path_input(node, peer, data, len);
+        return 1;
+    }
+    if (channel == JNET_NODE_CHANNEL_RECEIPT) {
+        (void)node_track_input(node, peer, data, len);
+        return 1;
+    }
+    if (channel == JNET_NODE_CHANNEL_STREAM) {
+        (void)node_stream_input(node, peer, data, len);
+        return 1;
+    }
+    if (node->cfg.on_channel_message != NULL && peer != NULL) {
+        node->cfg.on_channel_message(node->cfg.ctx, peer, channel, data, len);
+    }
+    return 1;
+}
+
+static int node_channel_dispatch(jnet_node *node, const jnet_node_id *peer,
+                                 const uint8_t *data, size_t len)
+{
+    jnet_channel channel;
+
+    if (len < NODE_CHANNEL_HEADER || data == NULL ||
+        data[0] != NODE_CHANNEL_MAGIC0 ||
+        data[1] != NODE_CHANNEL_MAGIC1 ||
+        data[2] != NODE_CHANNEL_MAGIC2 ||
+        data[3] != NODE_CHANNEL_MAGIC3) {
+        return 0;
+    }
+    channel = (jnet_channel)(((uint16_t)data[4] << 8) | data[5]);
+    return node_channel_payload(node, peer, channel,
+                                data + NODE_CHANNEL_HEADER,
+                                len - NODE_CHANNEL_HEADER);
+}
+
+static void node_deliver_cb(void *ctx, const jnet_node_id *src,
+                            const jnet_node_id *dst, const uint8_t *data,
+                            size_t len)
+{
+    jnet_node *node = (jnet_node *)ctx;
+
+    (void)dst;
+    if (src != NULL && jnet_node_peer_blocked(node, src)) {
+        return;
+    }
+    if (node_channel_dispatch(node, src, data, len)) {
+        return;
+    }
+    if (node_handle_app(node, src, dst, data, len, 0)) {
+        return;
+    }
+    if (!node->cfg.disable_sessions && src != NULL && len >= NODE_FRAG_HEADER &&
+        data[0] == NODE_FRAG_MAGIC0 && data[1] == NODE_FRAG_MAGIC1 &&
+        data[2] == NODE_FRAG_MAGIC2 && data[3] == NODE_FRAG_MAGIC3) {
+        node_handle_payload(node, src, data, len, node_now(node));
+        return;
+    }
+    if (node->cfg.on_message != NULL) {
+        node->cfg.on_message(node->cfg.ctx, src, dst, data, len);
+    }
+}
+
+static void node_lookup_cb(void *ctx, const jnet_node_id *dst,
+                           uint64_t request_id, jnet_status status,
+                           const jnet_node_id *path, size_t path_len)
+{
+    jnet_node *node = (jnet_node *)ctx;
+
+    if (node->cfg.on_lookup_done != NULL) {
+        node->cfg.on_lookup_done(node->cfg.ctx, dst, request_id, status, path,
+                                 path_len);
+    }
+}
+
+static uint16_t node_u16(const uint8_t *p)
+{
+    return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
+}
+
+static uint16_t node_next_xid(jnet_node *node)
+{
+    for (;;) {
+        ++node->xid;
+        if (node->xid != 0) {
+            return node->xid;
+        }
+    }
+}
+
+static node_session *node_session_find(jnet_node *node,
+                                       const jnet_node_id *peer)
+{
+    size_t i;
+
+    for (i = 0; i < NODE_MAX_SESSIONS; ++i) {
+        if (node->sessions[i].used &&
+            jnet_node_id_equal(&node->sessions[i].peer, peer)) {
+            return &node->sessions[i];
+        }
+    }
+    return NULL;
+}
+
+static void node_session_release(jnet_node *node, node_session *session,
+                                 int notify)
+{
+    if (session == NULL || !session->used) {
+        return;
+    }
+    if (notify && session->established && node->cfg.on_session != NULL) {
+        node->cfg.on_session(node->cfg.ctx, &session->peer, 0);
+    }
+    if (session->sess != NULL) {
+        jnet_session_destroy(session->sess);
+    }
+    memset(session, 0, sizeof(*session));
+}
+
+static node_session *node_session_alloc(jnet_node *node,
+                                        const jnet_node_id *peer,
+                                        int initiator, jnet_time_ms now)
+{
+    node_session *session = node_session_find(node, peer);
+    jnet_session_config config;
+    jnet_session *sess = NULL;
+    size_t i;
+
+    if (session != NULL) {
+        jnet_session_state state = jnet_session_get_state(session->sess);
+        if (state == JNET_SESSION_ERROR || state == JNET_SESSION_CLOSED) {
+            node_session_release(node, session, session->established);
+            session = NULL;
+        } else {
+            return session;
+        }
+    }
+    for (i = 0; i < NODE_MAX_SESSIONS; ++i) {
+        if (!node->sessions[i].used) {
+            session = &node->sessions[i];
+            break;
+        }
+    }
+    if (session == NULL) {
+        return NULL;
+    }
+    memset(session, 0, sizeof(*session));
+    config = jnet_session_config_default(node->cfg.identity, initiator);
+    if (node->cfg.handshake_timeout_ms != 0) {
+        config.handshake_timeout_ms = node->cfg.handshake_timeout_ms;
+    }
+    if (jnet_session_create(&config, &sess) != JNET_OK) {
+        return NULL;
+    }
+    session->used = 1;
+    session->initiator = initiator;
+    session->peer = *peer;
+    session->sess = sess;
+    session->deadline =
+        now + (config.handshake_timeout_ms != 0
+                   ? config.handshake_timeout_ms
+                   : NODE_SESSION_HANDSHAKE_TIMEOUT_MS);
+    return session;
+}
+
+/* Session frames are larger than one route payload (ML-KEM/ML-DSA handshake
+ * is ~6.5 KiB), so fragment them into fixed chunks and reassemble per peer. */
+static jnet_status node_send_fragmented(jnet_node *node,
+                                        const jnet_node_id *peer,
+                                        uint8_t kind, uint16_t xid,
+                                        const uint8_t *data, size_t len)
+{
+    uint8_t packet[NODE_FRAG_HEADER + NODE_FRAG_CHUNK];
+    size_t offset = 0;
+    size_t frags = 0;
+    uint64_t t0 = JNET_PROF_T0();
+
+    if (data == NULL || len == 0 || len > NODE_FRAG_MAX_TOTAL) {
+        return JNET_ERR_INVALID;
+    }
+    while (offset < len) {
+        size_t chunk = len - offset;
+        jnet_status status;
+
+        if (chunk > NODE_FRAG_CHUNK) {
+            chunk = NODE_FRAG_CHUNK;
+        }
+        ++frags;
+        packet[0] = NODE_FRAG_MAGIC0;
+        packet[1] = NODE_FRAG_MAGIC1;
+        packet[2] = NODE_FRAG_MAGIC2;
+        packet[3] = NODE_FRAG_MAGIC3;
+        packet[4] = NODE_FRAG_VERSION;
+        packet[5] = kind;
+        packet[6] = (uint8_t)(xid >> 8);
+        packet[7] = (uint8_t)xid;
+        packet[8] = (uint8_t)((uint16_t)len >> 8);
+        packet[9] = (uint8_t)(uint16_t)len;
+        packet[10] = (uint8_t)((uint16_t)offset >> 8);
+        packet[11] = (uint8_t)(uint16_t)offset;
+        memcpy(packet + NODE_FRAG_HEADER, data + offset, chunk);
+        status = node_send_raw(node, peer, packet,
+                               NODE_FRAG_HEADER + chunk);
+        if (status != JNET_OK) {
+            JNET_PROF_TIME(JNET_PROF_FRAG_SEND, t0);
+            JNET_PROF_ADD(JNET_PROF_FRAG_SEND, frags, len);
+            return status;
+        }
+        offset += chunk;
+    }
+    JNET_PROF_TIME(JNET_PROF_FRAG_SEND, t0);
+    JNET_PROF_ADD(JNET_PROF_FRAG_SEND, frags, len);
+    return JNET_OK;
+}
+
+static jnet_status node_session_flush_ctrl(jnet_node *node,
+                                           node_session *session)
+{
+    jnet_status status;
+
+    if (!session->pending_valid) {
+        return JNET_OK;
+    }
+    status = node_send_fragmented(node, &session->peer, NODE_FRAG_KIND_CTRL,
+                                  session->pending_xid, session->pending,
+                                  session->pending_len);
+    if (status == JNET_OK) {
+        size_t sent_len = session->pending_len;
+
+        session->pending_valid = 0;
+        session->pending_len = 0;
+        if (!session->established && sent_len != 0) {
+            /* Remember the last handshake frame so the tick handler can
+             * retransmit it with a fresh xid until the peer responds. */
+            memcpy(session->retry, session->pending, sent_len);
+            session->retry_len = sent_len;
+            session->retry_ms = node_now(node);
+            session->retry_delay_ms = NODE_CTRL_RETRY_MIN_MS;
+            session->retry_active = 1;
+        }
+    }
+    return status;
+}
+
+static jnet_status node_session_queue_ctrl(jnet_node *node,
+                                           node_session *session,
+                                           const uint8_t *data, size_t len)
+{
+    if (data == NULL || len == 0 || len > sizeof(session->pending)) {
+        return JNET_ERR_INVALID;
+    }
+    if (session->pending_valid) {
+        (void)node_session_flush_ctrl(node, session);
+        if (session->pending_valid) {
+            return JNET_ERR_AGAIN;
+        }
+    }
+    memcpy(session->pending, data, len);
+    session->pending_len = len;
+    session->pending_xid = node_next_xid(node);
+    session->pending_valid = 1;
+    /* Sending may fail while the route is still converging; the tick handler
+     * retries. Queueing itself succeeded. */
+    (void)node_session_flush_ctrl(node, session);
+    return JNET_OK;
+}
+
+static void node_session_mark_established(jnet_node *node,
+                                          node_session *session)
+{
+    if (!session->established &&
+        jnet_session_get_state(session->sess) == JNET_SESSION_ESTABLISHED) {
+        session->established = 1;
+        session->retry_active = 0;
+        JNET_TRACE_ID_AT(node_now(node), "session", &session->peer);
+        if (node->cfg.on_session != NULL) {
+            node->cfg.on_session(node->cfg.ctx, &session->peer, 1);
+        }
+    }
+}
+
+static void node_session_handle_ctrl(jnet_node *node,
+                                     const jnet_node_id *peer,
+                                     const uint8_t *data, size_t len,
+                                     jnet_time_ms now)
+{
+    node_session *session = node_session_find(node, peer);
+    uint8_t out[JNET_SESSION_MAX_HANDSHAKE];
+    size_t out_len = sizeof(out);
+    int is_hello = len >= 8 && data[0] == 1 &&
+                   data[1] == JNET_SESSION_VERSION;
+    jnet_status status;
+
+    /*
+     * A HELLO on an established session means the peer lost or reset its side
+     * (or our receive direction is stuck). Re-negotiate instead of ignoring it
+     * forever: without this a one-way key mismatch never recovers.
+     */
+    if (session != NULL && is_hello && session->established) {
+        node_session_release(node, session, 1);
+        session = NULL;
+    }
+    /* Simultaneous open: the lower node ID keeps the initiator role. */
+    if (session != NULL && is_hello &&
+        jnet_session_get_state(session->sess) == JNET_SESSION_HELLO_SENT) {
+        if (memcmp(node->self.bytes, peer->bytes, JNET_NODE_ID_SIZE) < 0) {
+            return;
+        }
+        node_session_release(node, session, session->established);
+        session = NULL;
+    }
+    if (session != NULL && is_hello && !session->established) {
+        /*
+         * Duplicate HELLO (our retransmit uses a fresh xid so reassembly does
+         * not suppress it). It must not tear down an in-progress handshake;
+         * our own ctrl retry will answer the peer.
+         */
+        return;
+    }
+    if (session == NULL) {
+        if (!is_hello) {
+            return;
+        }
+        session = node_session_alloc(node, peer, 0, now);
+        if (session == NULL) {
+            return;
+        }
+    }
+    status = jnet_session_receive(session->sess, data, len, out, &out_len);
+    if (status != JNET_OK) {
+        /*
+         * A stray or retransmitted handshake frame must not tear down a
+         * session that is already established. Both peers send their final
+         * handshake message, so the loser sees a duplicate here; releasing
+         * forced a full re-handshake and left the first SOCKS CONNECT waiting
+         * for the 10 s handshake timeout.
+         */
+        if (!session->established) {
+            node_session_release(node, session, 0);
+        }
+        return;
+    }
+    {
+        const jnet_node_id *authenticated = jnet_session_peer_id(session->sess);
+        if (authenticated != NULL && !jnet_node_id_equal(authenticated, peer)) {
+            node_session_release(node, session, session->established);
+            return;
+        }
+    }
+    if (out_len != 0) {
+        (void)node_session_queue_ctrl(node, session, out, out_len);
+    }
+    if (!session->pending_valid) {
+        node_session_mark_established(node, session);
+    }
+}
+
+static void node_session_handle_data(jnet_node *node,
+                                     const jnet_node_id *peer,
+                                     const uint8_t *data, size_t len)
+{
+    node_session *session = node_session_find(node, peer);
+    uint8_t out[JNET_SESSION_MAX_PAYLOAD];
+    size_t out_len = sizeof(out);
+
+    if (session == NULL || !session->established) {
+        return;
+    }
+    {
+        uint64_t t0 = JNET_PROF_T0();
+
+        if (jnet_session_open(session->sess, data, len, out, &out_len) !=
+            JNET_OK) {
+            /*
+             * If we cannot open several frames in a row the session keys are
+             * probably out of sync (for example the peer reset its side). Drop
+             * the session; the next send re-handshakes and the peer adopts it.
+             */
+            JNET_PROF_TIME(JNET_PROF_SESSION_DEC, t0);
+            if (++session->recv_fail >= 8u) {
+                node_session_release(node, session, session->established);
+            }
+            return;
+        }
+        JNET_PROF_TIME(JNET_PROF_SESSION_DEC, t0);
+        JNET_PROF_ADD(JNET_PROF_SESSION_DEC, 1, len);
+    }
+    session->recv_fail = 0;
+    if (node_channel_dispatch(node, peer, out, out_len)) {
+        return;
+    }
+    if (node_handle_app(node, peer, &node->self, out, out_len, 1)) {
+        return;
+    }
+    if (node->cfg.on_session_message != NULL) {
+        node->cfg.on_session_message(node->cfg.ctx, peer, out, out_len);
+    }
+}
+
+static node_assembly *node_assembly_get(jnet_node *node,
+                                        const jnet_node_id *peer,
+                                        uint8_t kind, uint16_t xid,
+                                        uint16_t total, jnet_time_ms now)
+{
+    node_assembly *free_slot = NULL;
+    node_assembly *victim = NULL;
+    size_t i;
+
+    for (i = 0; i < NODE_MAX_ASSEMBLIES; ++i) {
+        node_assembly *a = &node->assemblies[i];
+
+        if (!a->used) {
+            if (free_slot == NULL) {
+                free_slot = a;
+            }
+            continue;
+        }
+        /*
+         * Assemblies must be keyed by xid as well as kind/peer. Several E2E
+         * messages from the same peer can be in flight at once (windowing),
+         * and their fragments interleave. Resetting the slot whenever the xid
+         * changed made every concurrent message clobber the previous one, so a
+         * large transfer stalled with no message ever completing.
+         */
+        if (a->kind == kind && jnet_node_id_equal(&a->peer, peer) &&
+            a->frag.xid == xid && a->frag.total == total) {
+            a->expires = now + NODE_ASSEMBLY_TTL_MS;
+            return a;
+        }
+        if (victim == NULL || a->expires < victim->expires) {
+            victim = a;
+        }
+    }
+    if (free_slot == NULL) {
+        /* Reclaim the oldest partial message instead of dropping the new
+         * fragment forever. A retransmit will rebuild the evicted message. */
+        free_slot = victim;
+        if (free_slot == NULL) {
+            return NULL;
+        }
+    }
+    memset(free_slot, 0, sizeof(*free_slot));
+    free_slot->used = 1;
+    free_slot->kind = kind;
+    free_slot->peer = *peer;
+    free_slot->expires = now + NODE_ASSEMBLY_TTL_MS;
+    free_slot->frag.active = 1;
+    free_slot->frag.xid = xid;
+    free_slot->frag.total = total;
+    return free_slot;
+}
+
+static void node_handle_payload(jnet_node *node, const jnet_node_id *src,
+                                const uint8_t *data, size_t len,
+                                jnet_time_ms now)
+{
+    uint8_t kind;
+    uint16_t xid;
+    uint16_t total;
+    uint16_t offset;
+    size_t chunk_len;
+    size_t i;
+    int duplicate = 0;
+    node_assembly *assembly;
+
+    if (data == NULL || len < NODE_FRAG_HEADER) {
+        return;
+    }
+    kind = data[5];
+    xid = node_u16(data + 6);
+    total = node_u16(data + 8);
+    offset = node_u16(data + 10);
+    chunk_len = len - NODE_FRAG_HEADER;
+    if ((kind != NODE_FRAG_KIND_CTRL && kind != NODE_FRAG_KIND_DATA) ||
+        total == 0 || total > NODE_FRAG_MAX_TOTAL ||
+        offset >= total || chunk_len == 0 || chunk_len > NODE_FRAG_CHUNK ||
+        (size_t)offset + chunk_len > total) {
+        return;
+    }
+    assembly = node_assembly_get(node, src, kind, xid, total, now);
+    if (assembly == NULL) {
+        return;
+    }
+    /*
+     * Track received offsets rather than "offset / chunk size" indices, so a
+     * receiver is not tied to the sender's fragment size.
+     */
+    for (i = 0; i < assembly->frag.count; ++i) {
+        if (assembly->frag.off[i] == offset) {
+            duplicate = 1;
+            break;
+        }
+    }
+    if (duplicate) {
+        return;
+    }
+    if (assembly->frag.count >= NODE_FRAG_MAX_CHUNKS) {
+        assembly->used = 0;
+        return;
+    }
+    memcpy(assembly->frag.data + offset, data + NODE_FRAG_HEADER, chunk_len);
+    assembly->frag.off[assembly->frag.count++] = offset;
+    assembly->frag.received = (uint16_t)(assembly->frag.received + chunk_len);
+    if (assembly->frag.received == assembly->frag.total) {
+        if (kind == NODE_FRAG_KIND_CTRL) {
+            node_session_handle_ctrl(node, src, assembly->frag.data,
+                                     assembly->frag.total, now);
+        } else {
+            node_session_handle_data(node, src, assembly->frag.data,
+                                     assembly->frag.total);
+        }
+        assembly->used = 0;
+    }
+}
+
+static void node_sessions_tick(jnet_node *node, jnet_time_ms now)
+{
+    size_t i;
+
+    for (i = 0; i < NODE_MAX_ASSEMBLIES; ++i) {
+        if (node->assemblies[i].used && now >= node->assemblies[i].expires) {
+            node->assemblies[i].used = 0;
+        }
+    }
+    for (i = 0; i < NODE_MAX_SESSIONS; ++i) {
+        node_session *session = &node->sessions[i];
+
+        if (!session->used) {
+            continue;
+        }
+        if (jnet_session_tick(session->sess, now) != JNET_OK) {
+            node_session_release(node, session, 0);
+            continue;
+        }
+        if (!session->established && now >= session->deadline) {
+            node_session_release(node, session, 0);
+            continue;
+        }
+        if (session->established && !session->pending_valid &&
+            jnet_session_needs_ratchet(session->sess)) {
+            uint8_t out[JNET_SESSION_MAX_HANDSHAKE];
+            size_t out_len = sizeof(out);
+
+            if (jnet_session_ratchet_start(session->sess, out, &out_len) ==
+                JNET_OK) {
+                (void)node_session_queue_ctrl(node, session, out, out_len);
+            }
+        }
+        (void)node_session_flush_ctrl(node, session);
+        if (!session->established && session->retry_active &&
+            now >= session->retry_ms + session->retry_delay_ms) {
+            uint16_t xid = node_next_xid(node);
+
+            (void)node_send_fragmented(node, &session->peer,
+                                       NODE_FRAG_KIND_CTRL, xid,
+                                       session->retry, session->retry_len);
+            session->retry_ms = now;
+            session->retry_delay_ms *= 2u;
+            if (session->retry_delay_ms > NODE_CTRL_RETRY_MAX_MS) {
+                session->retry_delay_ms = NODE_CTRL_RETRY_MAX_MS;
+            }
+        }
+        if (!session->pending_valid) {
+            node_session_mark_established(node, session);
+        }
+    }
+}
+
+static void node_link_down(jnet_node *node, node_link *link, jnet_time_ms now)
+{
+    jnet_route_event event;
+
+    node_link_txq_clear(link);
+    link->ping_pending = 0;
+    link->last_ping_ms = 0;
+    link->rtt_ms = 0;
+    if (link->id != JNET_LINK_NONE) {
+        memset(&event, 0, sizeof(event));
+        event.kind = JNET_ROUTE_EV_LINK_DOWN;
+        event.now_ms = now;
+        event.link = link->id;
+        (void)node_dispatch(node, &event);
+    }
+    if (link->up) {
+        link->up = 0;
+        if (node->peer_count != 0) {
+            --node->peer_count;
+        }
+        if (link->has_peer && node->cfg.on_peer != NULL) {
+            node->cfg.on_peer(node->cfg.ctx, &link->peer, 0);
+        }
+    }
+}
+
+static void node_link_up(jnet_node *node, node_link *link,
+                         const jnet_node_id *peer)
+{
+    jnet_route_event event;
+    jnet_time_ms now = node_now(node);
+    int was_up = link->up;
+
+    if (peer == NULL) {
+        return;
+    }
+    if (jnet_node_peer_blocked(node, peer)) {
+        link->blocked = 1;
+        return;
+    }
+    if (was_up && link->has_peer && !jnet_node_id_equal(&link->peer, peer)) {
+        node_link_down(node, link, now);
+        was_up = 0;
+    }
+    if (!was_up) {
+        link->ping_pending = 0;
+        link->last_ping_ms = 0;
+    }
+    link->peer = *peer;
+    link->has_peer = 1;
+    if (link->id == JNET_LINK_NONE) {
+        link->id = node_alloc_link_id(node);
+        if (link->id == JNET_LINK_NONE) {
+            return;
+        }
+    }
+
+    {
+        size_t sig_len = sizeof(link->peer_sig_pk);
+        size_t pq_len = sizeof(link->peer_pq_pk);
+        jnet_status key_status = JNET_ERR_INVALID;
+
+        if (link->conn != NULL) {
+            key_status = jnet_tcp_conn_peer_key(link->conn, link->peer_sig_pk,
+                                                &sig_len, link->peer_pq_pk,
+                                                &pq_len);
+        } else if (link->client != NULL) {
+            key_status = jnet_tcp_client_peer_key(
+                link->client, link->peer_sig_pk, &sig_len, link->peer_pq_pk,
+                &pq_len);
+        }
+        link->peer_sig_pk_len = key_status == JNET_OK ? sig_len : 0;
+        link->peer_pq_pk_len = key_status == JNET_OK ? pq_len : 0;
+    }
+    if (link->peer_sig_pk_len != 0) {
+        (void)node_key_store(node, link->peer_sig_pk, link->peer_sig_pk_len,
+                             link->peer_pq_pk, link->peer_pq_pk_len,
+                             &link->peer, now);
+    }
+    node->key_gossip_all = 1;
+    link->up = 1;
+    memset(&event, 0, sizeof(event));
+    event.kind = JNET_ROUTE_EV_LINK_UP;
+    event.now_ms = now;
+    event.link = link->id;
+    event.peer = link->peer;
+    if (node_dispatch(node, &event) != JNET_OK) {
+        if (!was_up) {
+            link->up = 0;
+        }
+        return;
+    }
+    if (!was_up) {
+        ++node->peer_count;
+        JNET_TRACE_ID_AT(now, "link_up", &link->peer);
+        if (node->cfg.on_peer != NULL) {
+            node->cfg.on_peer(node->cfg.ctx, &link->peer, 1);
+        }
+    }
+    /*
+     * Bring late joiners up to date. The set is advisory and signed, so a
+     * peer that already knows an id simply ignores the duplicate.
+     */
+    {
+        size_t i;
+
+        for (i = 0; i < node->revoked_count; ++i) {
+            const node_revocation *rev = &node->revoked[i];
+            const node_key *key;
+
+            if (jnet_node_id_equal(&link->peer, &rev->id)) {
+                continue;
+            }
+            /*
+             * A late joiner may not have the revoked id's key yet, so send
+             * the self-certifying key record first. Without it the advisory
+             * cannot be verified and is (correctly) dropped.
+             */
+            key = node_find_key_entry(node, &rev->id);
+            if (key != NULL) {
+                node_send_key(node, &link->peer, key->sig_pk, key->sig_pk_len,
+                              key->pq_pk, key->pq_pk_len);
+            } else if (jnet_node_id_equal(&rev->id, &node->self) &&
+                       node->cfg.identity != NULL) {
+                const jnet_identity *self = node->cfg.identity;
+
+                node_send_key(node, &link->peer, self->sig_pk,
+                              self->sig_pk_len, self->pq_pk,
+                              self->pq_pk_len);
+            } else {
+                continue;
+            }
+            node_send_revocation_to(node, &link->peer, rev);
+        }
+    }
+}
+
+static void node_tcp_state(void *ctx, const jnet_node_id *peer, int established)
+{
+    node_link *link = (node_link *)ctx;
+    jnet_node *node = link->owner;
+
+    if (established && peer != NULL) {
+        node_link_up(node, link, peer);
+    } else {
+        node_link_down(node, link, node_now(node));
+    }
+}
+
+static void node_tcp_message(void *ctx, const jnet_node_id *peer,
+                             const uint8_t *data, size_t len)
+{
+    node_link *link = (node_link *)ctx;
+    jnet_node *node = link->owner;
+    jnet_route_event event;
+    jnet_time_ms now;
+
+    (void)peer;
+    if (link->blocked ||
+        (link->has_peer && jnet_node_peer_blocked(node, &link->peer))) {
+        return;
+    }
+    if (!link->up || link->id == JNET_LINK_NONE) {
+        return;
+    }
+    now = node_now(node);
+    link->bytes_received += len;
+    link->last_rx_ms = now;
+    if (node_is_ctrl(data, len)) {
+        uint64_t nonce = node_read_u64(data + 5);
+
+        if (data[4] == NODE_CTRL_PING) {
+            (void)node_send_ctrl(link, NODE_CTRL_PONG, nonce);
+        } else if (data[4] == NODE_CTRL_PONG && link->ping_pending &&
+                   nonce == link->ping_nonce) {
+            jnet_time_ms delta = now - link->ping_sent_ms;
+            uint32_t rtt = delta > 0 ? (uint32_t)delta : 1u;
+
+            link->rtt_ms = link->rtt_ms == 0
+                               ? rtt
+                               : (link->rtt_ms * 7u + rtt) / 8u;
+            link->ping_pending = 0;
+        }
+        return;
+    }
+    memset(&event, 0, sizeof(event));
+    event.kind = JNET_ROUTE_EV_RECV;
+    event.now_ms = now;
+    event.link = link->id;
+    event.peer = link->peer;
+    event.data = data;
+    event.len = len;
+    (void)node_dispatch(node, &event);
+}
+
+static void node_tcp_close(void *ctx, const jnet_node_id *peer, int error)
+{
+    node_link *link = (node_link *)ctx;
+    jnet_node *node = link->owner;
+
+    (void)peer;
+    (void)error;
+    node_link_down(node, link, node_now(node));
+    /* An inbound conn owns itself: tcp_conn_fail() destroys it after this
+     * callback, so only forget the pointer and retire the local slot. */
+    link->conn = NULL;
+    if (link->client == NULL) {
+        node_link_release(link);
+    }
+}
+
+static void node_client_close(void *ctx, const jnet_node_id *peer, int error)
+{
+    node_link *link = (node_link *)ctx;
+    jnet_node *node = link->owner;
+
+    (void)peer;
+    (void)error;
+    /* The client object stays alive and reconnects; only the route link and
+     * its transport slot go down. */
+    node_link_down(node, link, node_now(node));
+}
+
+static void node_accept(void *ctx, jnet_socket socket)
+{
+    jnet_node *node = (jnet_node *)ctx;
+    node_link *link = node_link_alloc(node);
+    jnet_tcp_conn_config config;
+    jnet_tcp_conn *conn = NULL;
+
+    if (link == NULL) {
+        jnet_socket_close(socket);
+        return;
+    }
+    memset(&config, 0, sizeof(config));
+    config.reactor = node->cfg.reactor;
+    config.io = node->cfg.io;
+    config.use_readiness = node->cfg.use_readiness;
+    config.identity = node->cfg.identity;
+    config.initiator = 0;
+    config.kem_alg = node->cfg.kem_alg;
+    config.aead_alg = node->cfg.aead_alg;
+    config.hash_alg = node->cfg.hash_alg;
+    config.kdf_alg = node->cfg.kdf_alg;
+    config.idle_timeout_ms = node->cfg.idle_timeout_ms;
+    config.handshake_timeout_ms = node->cfg.handshake_timeout_ms;
+    config.rekey_interval_ms = node->cfg.rekey_interval_ms;
+    config.on_message = node_tcp_message;
+    config.on_state = node_tcp_state;
+    config.on_close = node_tcp_close;
+    config.ctx = link;
+    if (jnet_tcp_conn_create(&config, socket, &conn) != JNET_OK) {
+        jnet_socket_close(socket);
+        node_link_release(link);
+        return;
+    }
+    link->conn = conn;
+}
+
+jnet_node_config jnet_node_config_default(const jnet_identity *identity)
+{
+    jnet_node_config config;
+
+    memset(&config, 0, sizeof(config));
+    config.identity = identity;
+    config.backlog = 16;
+    config.reconnect_ms = 1000;
+    config.reconnect_max_ms = 5000;
+    config.keepalive_ms = 1000;
+    config.handshake_timeout_ms = NODE_SESSION_HANDSHAKE_TIMEOUT_MS;
+    config.rekey_interval_ms = 3600000;
+    config.rtt_interval_ms = 1000;
+    config.routing = JNET_NODE_ROUTING_IRONWOOD;
+    return config;
+}
+
+/*
+ * The exact-Ironwood backend is still experimental and wire-incompatible with
+ * the compact default, so it stays behind an explicit opt-in. Tests select it
+ * the same way, which makes real-network runs reproducible.
+ */
+static const jnet_route_algo_ops *node_ironwood_algo(void)
+{
+    const char *full = getenv("JNET_BACKEND_FULL");
+
+    if (full != NULL && full[0] != '\0' && full[0] != '0') {
+        return jnet_route_algo_ironwood_full();
+    }
+    return jnet_route_algo_ironwood();
+}
+
+static jnet_status node_route_sign(void *ctx, const uint8_t *data, size_t len,
+                                   uint8_t *sig, size_t *sig_len)
+{
+    jnet_node *node = (jnet_node *)ctx;
+    const jnet_identity *identity;
+
+    if (node == NULL || data == NULL || sig == NULL || sig_len == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    identity = node->cfg.identity;
+    if (identity == NULL || identity->sig_sk_len == 0) {
+        return JNET_ERR_UNSUPPORTED;
+    }
+    return jnet_crypto_sign(identity->sig_alg, identity->sig_sk,
+                            identity->sig_sk_len, data, len, sig, sig_len);
+}
+
+static jnet_status node_route_lookup_key(void *ctx, const jnet_node_id *id,
+                                         uint8_t *sig_pk, size_t *sig_len,
+                                         uint8_t *pq_pk, size_t *pq_len)
+{
+    jnet_node *node = (jnet_node *)ctx;
+    jnet_status status;
+
+    if (node == NULL || id == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    status = jnet_node_key_lookup(node, id, sig_pk, sig_len, pq_pk, pq_len);
+    if (status == JNET_OK) {
+        return JNET_OK;
+    }
+    return jnet_node_peer_key(node, id, sig_pk, sig_len, pq_pk, pq_len);
+}
+
+jnet_status jnet_node_create(const jnet_node_config *config, jnet_node **out)
+{
+    jnet_node *node;
+    jnet_route_config route_config;
+    jnet_route_host host;
+    const jnet_route_algo_ops *algo;
+    jnet_status status;
+    size_t i;
+
+    if (config == NULL || out == NULL || config->reactor == NULL ||
+        config->identity == NULL ||
+        jnet_node_id_is_zero(&config->identity->id)) {
+        return JNET_ERR_INVALID;
+    }
+    if ((int)config->routing < JNET_NODE_ROUTING_TREE_DHT ||
+        (int)config->routing > JNET_NODE_ROUTING_IRONWOOD) {
+        return JNET_ERR_INVALID;
+    }
+    node = (jnet_node *)calloc(1, sizeof(*node));
+    if (node == NULL) {
+        return JNET_ERR_NOMEM;
+    }
+    node->cfg = *config;
+    node->self = config->identity->id;
+    node->max_links = config->max_links != 0
+                          ? config->max_links
+                          : (uint16_t)JNET_NODE_MAX_LINKS;
+    if (node->max_links == 0 || node->max_links > JNET_NODE_MAX_LINKS) {
+        free(node);
+        return JNET_ERR_INVALID;
+    }
+
+    route_config = jnet_route_config_default(node->self);
+    /*
+     * Carry a full node fragment (frag header + chunk) in one route packet.
+     * The link/frame limits are sized to match in link.h and the Ironwood
+     * backends.
+     */
+    route_config.max_payload = (uint16_t)(NODE_FRAG_HEADER + NODE_FRAG_CHUNK);
+    if (config->announce_interval_ms != 0) {
+        route_config.announce_interval_ms = config->announce_interval_ms;
+    }
+    if (config->parent_timeout_ms != 0) {
+        route_config.parent_timeout_ms = config->parent_timeout_ms;
+    }
+    if (config->lookup_timeout_ms != 0) {
+        route_config.lookup_timeout_ms = config->lookup_timeout_ms;
+    }
+    if (config->lookup_ttl != 0) {
+        route_config.lookup_ttl = config->lookup_ttl;
+    }
+    if (config->max_hops != 0) {
+        route_config.max_hops = config->max_hops;
+    }
+    route_config.max_links = node->max_links;
+    route_config.use_bloom_data = config->disable_bloom_data ? 0 : 1;
+    route_config.disable_data_ack = config->disable_route_ack ? 1u : 0u;
+    if (config->locator_ops != NULL) {
+        route_config.locator_ops = config->locator_ops;
+    } else {
+        switch (config->routing) {
+        case JNET_NODE_ROUTING_TREE_FLOOD:
+            route_config.locator_ops = jnet_locator_flood();
+            break;
+        case JNET_NODE_ROUTING_TREE_DHT:
+        default:
+            route_config.locator_ops = jnet_locator_dht();
+            break;
+        }
+    }
+    route_config.use_locator = 1;
+
+    memset(&host, 0, sizeof(host));
+    host.ctx = node;
+    host.send = node_send_cb;
+    host.sign = node_route_sign;
+    host.lookup_key = node_route_lookup_key;
+    host.deliver = node_deliver_cb;
+    host.lookup_result = node_lookup_cb;
+
+    algo = config->routing == JNET_NODE_ROUTING_IRONWOOD
+               ? node_ironwood_algo()
+               : jnet_route_algo_tree();
+    status = jnet_route_create(algo, &route_config, &host, &node->route);
+    if (status != JNET_OK) {
+        free(node);
+        return status;
+    }
+    if (config->listen_port != 0) {
+        status = jnet_node_listen(node, config->listen_port, NULL);
+        if (status != JNET_OK) {
+            jnet_route_destroy(node->route);
+            free(node);
+            return status;
+        }
+    }
+    for (i = 0; i < config->initial_peer_count; ++i) {
+        const jnet_node_peer_config *peer = &config->initial_peers[i];
+
+        if (peer->host == NULL || peer->port == 0) {
+            jnet_node_destroy(node);
+            return JNET_ERR_INVALID;
+        }
+        status = jnet_node_add_peer(node, peer->host, peer->port);
+        if (status != JNET_OK) {
+            jnet_node_destroy(node);
+            return status;
+        }
+    }
+    *out = node;
+    return JNET_OK;
+}
+
+void jnet_node_destroy(jnet_node *node)
+{
+    size_t i;
+
+    if (node == NULL) {
+        return;
+    }
+    if (node->listener != NULL) {
+        jnet_tcp_listener_destroy(node->listener);
+        node->listener = NULL;
+    }
+    for (i = 0; i < NODE_MAX_SESSIONS; ++i) {
+        node_session_release(node, &node->sessions[i], 0);
+    }
+    for (i = 0; i < JNET_NODE_MAX_STREAMS; ++i) {
+        if (node->streams[i] != NULL) {
+            node_stream_destroy(node->streams[i]);
+            node->streams[i] = NULL;
+        }
+    }
+    for (i = 0; i < JNET_NODE_MAX_DELAYED; ++i) {
+        free(node->delayed[i].data);
+        node->delayed[i].data = NULL;
+        node->delayed[i].used = 0;
+    }
+    for (i = 0; i < NODE_MAX_DELIVERY; ++i) {
+        memset(&node->deliveries[i], 0, sizeof(node->deliveries[i]));
+        memset(&node->receipts[i], 0, sizeof(node->receipts[i]));
+    }
+    for (i = 0; i < NODE_MAX_E2E; ++i) {
+        free(node->e2e[i].data);
+        node->e2e[i].data = NULL;
+        node->e2e[i].used = 0;
+    }
+    node->e2e_head = 0;
+    node->e2e_tail = 0;
+    node->e2e_count = 0;
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        node_link *link = &node->links[i];
+
+        if (link->client != NULL) {
+            jnet_tcp_client_destroy(link->client);
+            link->client = NULL;
+        }
+        if (link->conn != NULL) {
+            jnet_tcp_conn_destroy(link->conn);
+            link->conn = NULL;
+        }
+        node_link_txq_clear(link);
+        link->used = 0;
+    }
+    jnet_route_destroy(node->route);
+    node->route = NULL;
+    free(node);
+}
+
+jnet_status jnet_node_listen(jnet_node *node, uint16_t port,
+                             uint16_t *bound_port)
+{
+    jnet_tcp_listener_config config;
+    jnet_tcp_listener *listener = NULL;
+    uint16_t bound = 0;
+    jnet_status status;
+
+    if (node == NULL || node->listener != NULL) {
+        return JNET_ERR_INVALID;
+    }
+    memset(&config, 0, sizeof(config));
+    config.reactor = node->cfg.reactor;
+    config.io = node->cfg.io;
+    config.use_readiness = node->cfg.use_readiness;
+    config.port = port;
+    config.backlog = node->cfg.backlog;
+    config.bind_any = node->cfg.bind_any;
+    config.on_accept = node_accept;
+    config.ctx = node;
+    status = jnet_tcp_listen_config(&config, &listener, &bound);
+    if (status != JNET_OK) {
+        return status;
+    }
+    node->listener = listener;
+    node->bound_port = bound;
+    if (bound_port != NULL) {
+        *bound_port = bound;
+    }
+    return JNET_OK;
+}
+
+static jnet_status node_add_peer(jnet_node *node, const char *host,
+                                 uint16_t port)
+{
+    node_link *link;
+    jnet_tcp_client_config config;
+    jnet_tcp_client *client = NULL;
+    jnet_status status;
+    size_t i;
+
+    if (node == NULL || host == NULL || port == 0 || host[0] == '\0') {
+        return JNET_ERR_INVALID;
+    }
+    if (strlen(host) >= sizeof(node->links[0].host)) {
+        return JNET_ERR_LIMIT;
+    }
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        node_link *existing = &node->links[i];
+
+        if (existing->used && existing->client != NULL &&
+            existing->port == port && strcmp(existing->host, host) == 0) {
+            return JNET_OK;
+        }
+    }
+    link = node_link_alloc(node);
+    if (link == NULL) {
+        return JNET_ERR_FULL;
+    }
+    memset(&config, 0, sizeof(config));
+    config.reactor = node->cfg.reactor;
+    config.io = node->cfg.io;
+    config.use_readiness = node->cfg.use_readiness;
+    config.identity = node->cfg.identity;
+    config.kem_alg = node->cfg.kem_alg;
+    config.aead_alg = node->cfg.aead_alg;
+    config.hash_alg = node->cfg.hash_alg;
+    config.kdf_alg = node->cfg.kdf_alg;
+    config.host = host;
+    config.port = port;
+    config.reconnect_ms = node->cfg.reconnect_ms;
+    config.reconnect_max_ms = node->cfg.reconnect_max_ms;
+    config.keepalive_ms = node->cfg.keepalive_ms;
+    config.idle_timeout_ms = node->cfg.idle_timeout_ms;
+    config.handshake_timeout_ms = node->cfg.handshake_timeout_ms;
+    config.rekey_interval_ms = node->cfg.rekey_interval_ms;
+    config.on_message = node_tcp_message;
+    config.on_state = node_tcp_state;
+    config.on_close = node_client_close;
+    config.ctx = link;
+    status = jnet_tcp_client_start(&config, &client);
+    if (status != JNET_OK) {
+        node_link_release(link);
+        return status;
+    }
+    link->client = client;
+    link->port = port;
+    memcpy(link->host, host, strlen(host) + 1);
+    return JNET_OK;
+}
+
+jnet_status jnet_node_connect(jnet_node *node, const char *host, uint16_t port)
+{
+    return node_add_peer(node, host, port);
+}
+
+jnet_status jnet_node_add_peer(jnet_node *node, const char *host, uint16_t port)
+{
+    return node_add_peer(node, host, port);
+}
+
+jnet_status jnet_node_remove_peer(jnet_node *node, const char *host,
+                                  uint16_t port)
+{
+    size_t i;
+
+    if (node == NULL || host == NULL || port == 0) {
+        return JNET_ERR_INVALID;
+    }
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        node_link *link = &node->links[i];
+
+        if (link->used && link->client != NULL && link->port == port &&
+            strcmp(link->host, host) == 0) {
+            jnet_tcp_client *client = link->client;
+
+            link->client = NULL;
+            jnet_tcp_client_destroy(client);
+            node_link_down(node, link, node_now(node));
+            node_link_release(link);
+            return JNET_OK;
+        }
+    }
+    return JNET_ERR_NOT_FOUND;
+}
+
+static jnet_status node_send_raw(jnet_node *node, const jnet_node_id *dst,
+                                 const uint8_t *data, size_t len)
+{
+    jnet_route_event event;
+    uint64_t t0 = JNET_PROF_T0();
+    jnet_status status;
+
+    memset(&event, 0, sizeof(event));
+    event.kind = JNET_ROUTE_EV_SEND;
+    event.now_ms = node_now(node);
+    event.dst = *dst;
+    event.data = data;
+    event.len = len;
+    status = node_dispatch(node, &event);
+    JNET_PROF_TIME(JNET_PROF_ROUTE_SEND, t0);
+    JNET_PROF_ADD(JNET_PROF_ROUTE_SEND, 1, len);
+    return status;
+}
+
+static jnet_status node_e2e_enqueue(jnet_node *node, const jnet_node_id *dst,
+                                    const uint8_t *data, size_t len,
+                                    jnet_time_ms now)
+{
+    node_e2e *entry;
+    uint8_t *copy;
+
+    JNET_PROF_ADD(JNET_PROF_E2E_ENQUEUE, 1, len);
+    if (node->e2e_count >= NODE_MAX_E2E) {
+        return JNET_ERR_FULL;
+    }
+    copy = (uint8_t *)malloc(len != 0 ? len : 1u);
+    if (copy == NULL) {
+        return JNET_ERR_NOMEM;
+    }
+    if (len != 0) {
+        memcpy(copy, data, len);
+    }
+    entry = &node->e2e[node->e2e_tail];
+    entry->used = 1;
+    entry->dst = *dst;
+    entry->data = copy;
+    entry->len = len;
+    entry->expires = now + NODE_E2E_TTL_MS;
+    node->e2e_tail = (node->e2e_tail + 1u) % NODE_MAX_E2E;
+    ++node->e2e_count;
+    return JNET_OK;
+}
+
+jnet_status jnet_node_send(jnet_node *node, const jnet_node_id *dst,
+                           const uint8_t *data, size_t len)
+{
+    node_session *session;
+
+    if (node == NULL || dst == NULL || (data == NULL && len != 0)) {
+        return JNET_ERR_INVALID;
+    }
+    if (node->cfg.disable_sessions || node->cfg.disable_e2e) {
+        return node_send_raw(node, dst, data, len);
+    }
+    if (data != NULL && len >= 4u && data[0] == NODE_FRAG_MAGIC0 &&
+        data[1] == NODE_FRAG_MAGIC1 && data[2] == NODE_FRAG_MAGIC2 &&
+        data[3] == NODE_FRAG_MAGIC3) {
+        /* Session framing/control must not be wrapped in another session. */
+        return node_send_raw(node, dst, data, len);
+    }
+    session = node_session_find(node, dst);
+    if (session == NULL) {
+        (void)jnet_node_session_open(node, dst);
+    }
+    return node_e2e_enqueue(node, dst, data, len, node_now(node));
+}
+
+jnet_status jnet_node_send_channel(jnet_node *node, const jnet_node_id *dst,
+                                   jnet_channel channel, const uint8_t *data,
+                                   size_t len)
+{
+    uint8_t *frame;
+    jnet_status status;
+
+    if (node == NULL || dst == NULL ||
+        (data == NULL && len != 0) ||
+        channel == JNET_CHANNEL_RAW ||
+        len > JNET_SESSION_MAX_PAYLOAD - NODE_CHANNEL_HEADER) {
+        return JNET_ERR_INVALID;
+    }
+    if (!jnet_node_has_route(node, dst) &&
+        !jnet_node_session_is_established(node, dst)) {
+        return JNET_ERR_NO_ROUTE;
+    }
+    frame = (uint8_t *)malloc(NODE_CHANNEL_HEADER + len);
+    if (frame == NULL) {
+        return JNET_ERR_NOMEM;
+    }
+    frame[0] = NODE_CHANNEL_MAGIC0;
+    frame[1] = NODE_CHANNEL_MAGIC1;
+    frame[2] = NODE_CHANNEL_MAGIC2;
+    frame[3] = NODE_CHANNEL_MAGIC3;
+    frame[4] = (uint8_t)(channel >> 8);
+    frame[5] = (uint8_t)channel;
+    if (len != 0) {
+        memcpy(frame + NODE_CHANNEL_HEADER, data, len);
+    }
+    status = jnet_node_send(node, dst, frame, NODE_CHANNEL_HEADER + len);
+    free(frame);
+    return status;
+}
+
+jnet_status jnet_node_channel_input(jnet_node *node, const jnet_node_id *src,
+                                    jnet_channel channel,
+                                    const uint8_t *data, size_t len)
+{
+    if (node == NULL || src == NULL || (data == NULL && len != 0) ||
+        channel == JNET_CHANNEL_RAW) {
+        return JNET_ERR_INVALID;
+    }
+    (void)node_channel_payload(node, src, channel, data, len);
+    return JNET_OK;
+}
+
+static uint32_t node_stream_rd32(const uint8_t *p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8) | p[3];
+}
+
+static void node_stream_wr32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v >> 24);
+    p[1] = (uint8_t)(v >> 16);
+    p[2] = (uint8_t)(v >> 8);
+    p[3] = (uint8_t)v;
+}
+
+static void node_stream_destroy(jnet_node_stream *stream)
+{
+    size_t i;
+
+    if (stream == NULL) {
+        return;
+    }
+    if (stream->node != NULL) {
+        for (i = 0; i < JNET_NODE_MAX_STREAMS; ++i) {
+            if (stream->node->streams[i] == stream) {
+                stream->node->streams[i] = NULL;
+            }
+        }
+    }
+    free(stream);
+}
+
+static jnet_node_stream *node_stream_find(const jnet_node *node,
+                                          const jnet_node_id *peer,
+                                          uint32_t id)
+{
+    size_t i;
+
+    for (i = 0; i < JNET_NODE_MAX_STREAMS; ++i) {
+        jnet_node_stream *s = node->streams[i];
+
+        if (s != NULL && s->id == id && jnet_node_id_equal(&s->peer, peer)) {
+            return s;
+        }
+    }
+    return NULL;
+}
+
+static jnet_node_stream *node_stream_alloc(jnet_node *node,
+                                           const jnet_node_id *peer,
+                                           uint32_t id,
+                                           jnet_node_stream_state state)
+{
+    size_t i;
+
+    for (i = 0; i < JNET_NODE_MAX_STREAMS; ++i) {
+        jnet_node_stream *s;
+
+        if (node->streams[i] != NULL) {
+            continue;
+        }
+        s = (jnet_node_stream *)calloc(1, sizeof(*s));
+        if (s == NULL) {
+            return NULL;
+        }
+        s->node = node;
+        s->peer = *peer;
+        s->id = id;
+        s->state = state;
+        s->last_tx_ms = node->now_ms;
+        s->last_rx_ms = node->now_ms;
+        node->streams[i] = s;
+        return s;
+    }
+    return NULL;
+}
+
+static void node_stream_notify(jnet_node_stream *stream)
+{
+    jnet_node *node = stream->node;
+
+    if (node != NULL && node->cfg.on_stream_state != NULL) {
+        node->cfg.on_stream_state(node->cfg.ctx, stream, stream->state);
+    }
+}
+
+static jnet_status node_stream_send_raw(jnet_node_stream *stream,
+                                        uint8_t type, uint32_t seq,
+                                        uint32_t ack, const uint8_t *data,
+                                        size_t len)
+{
+    uint8_t frame[NODE_STREAM_FRAME_HEADER + JNET_NODE_STREAM_SEGMENT];
+
+    if (len > JNET_NODE_STREAM_SEGMENT) {
+        return JNET_ERR_LIMIT;
+    }
+    frame[0] = NODE_STREAM_MAGIC0;
+    frame[1] = NODE_STREAM_MAGIC1;
+    frame[2] = NODE_STREAM_MAGIC2;
+    frame[3] = NODE_STREAM_MAGIC3;
+    frame[4] = type;
+    frame[5] = 0;
+    node_stream_wr32(frame + 6, stream->id);
+    node_stream_wr32(frame + 10, seq);
+    node_stream_wr32(frame + 14, ack);
+    frame[18] = (uint8_t)(len >> 8);
+    frame[19] = (uint8_t)len;
+    if (len != 0) {
+        memcpy(frame + NODE_STREAM_FRAME_HEADER, data, len);
+    }
+    return jnet_node_send_channel(stream->node, &stream->peer,
+                                  JNET_NODE_CHANNEL_STREAM, frame,
+                                  NODE_STREAM_FRAME_HEADER + len);
+}
+
+static void node_stream_pump(jnet_node_stream *stream, jnet_time_ms now)
+{
+    if (stream->state == JNET_NODE_STREAM_SYN_SENT) {
+        if (now - stream->last_tx_ms >= NODE_STREAM_OPEN_RETRY_MS) {
+            (void)node_stream_send_raw(stream, NODE_STREAM_OPEN, 0, 0, NULL, 0);
+            stream->last_tx_ms = now;
+        }
+        return;
+    }
+    if (stream->state != JNET_NODE_STREAM_OPEN &&
+        stream->state != JNET_NODE_STREAM_CLOSING) {
+        return;
+    }
+    if (stream->tx_sent_len != 0 &&
+        now - stream->last_tx_ms >= NODE_STREAM_RETRY_MS) {
+        size_t off = 0;
+
+        while (off < stream->tx_sent_len) {
+            size_t len = stream->tx_sent_len - off;
+
+            if (len > JNET_NODE_STREAM_SEGMENT) {
+                len = JNET_NODE_STREAM_SEGMENT;
+            }
+            (void)node_stream_send_raw(stream, NODE_STREAM_DATA,
+                                       stream->tx_base_seq + (uint32_t)off,
+                                       stream->rx_seq, stream->tx + off, len);
+            off += len;
+        }
+        stream->last_tx_ms = now;
+        return;
+    }
+    if (stream->tx_sent_len < stream->tx_len &&
+        stream->tx_sent_len < NODE_STREAM_WINDOW_BYTES) {
+        size_t off = stream->tx_sent_len;
+
+        while (off < stream->tx_len && off < NODE_STREAM_WINDOW_BYTES) {
+            size_t len = stream->tx_len - off;
+
+            if (len > JNET_NODE_STREAM_SEGMENT) {
+                len = JNET_NODE_STREAM_SEGMENT;
+            }
+            (void)node_stream_send_raw(stream, NODE_STREAM_DATA,
+                                       stream->tx_base_seq + (uint32_t)off,
+                                       stream->rx_seq, stream->tx + off, len);
+            off += len;
+        }
+        stream->tx_sent_len = off;
+        stream->last_tx_ms = now;
+        return;
+    }
+    if (stream->tx_sent_len != 0) {
+        return;
+    }
+    if (stream->state == JNET_NODE_STREAM_CLOSING) {
+        if (!stream->fin_sent) {
+            (void)node_stream_send_raw(stream, NODE_STREAM_FIN, 0,
+                                       stream->rx_seq, NULL, 0);
+            stream->fin_sent = 1;
+            stream->last_tx_ms = now;
+        } else if (now - stream->last_tx_ms >= NODE_STREAM_RETRY_MS) {
+            (void)node_stream_send_raw(stream, NODE_STREAM_FIN, 0,
+                                       stream->rx_seq, NULL, 0);
+            stream->last_tx_ms = now;
+        }
+    }
+}
+
+static void node_stream_tick(jnet_node *node, jnet_time_ms now)
+{
+    size_t i;
+
+    for (i = 0; i < JNET_NODE_MAX_STREAMS; ++i) {
+        if (node->streams[i] != NULL) {
+            jnet_node_stream *stream = node->streams[i];
+
+            if ((stream->state == JNET_NODE_STREAM_OPEN ||
+                 stream->state == JNET_NODE_STREAM_CLOSING) &&
+                node->cfg.stream_idle_ms != 0 &&
+                now - stream->last_rx_ms > node->cfg.stream_idle_ms) {
+                stream->state = JNET_NODE_STREAM_RESET;
+                stream->remote_closed = 1;
+                node_stream_notify(stream);
+            } else {
+                node_stream_pump(stream, now);
+            }
+        }
+    }
+}
+
+static int node_stream_input(jnet_node *node, const jnet_node_id *peer,
+                             const uint8_t *data, size_t len)
+{
+    uint8_t type;
+    uint32_t id;
+    uint32_t seq;
+    uint32_t ack;
+    size_t plen;
+    jnet_node_stream *stream;
+
+    if (peer == NULL || data == NULL || len < NODE_STREAM_FRAME_HEADER ||
+        data[0] != NODE_STREAM_MAGIC0 || data[1] != NODE_STREAM_MAGIC1 ||
+        data[2] != NODE_STREAM_MAGIC2 || data[3] != NODE_STREAM_MAGIC3) {
+        return 1;
+    }
+    type = data[4];
+    id = node_stream_rd32(data + 6);
+    seq = node_stream_rd32(data + 10);
+    ack = node_stream_rd32(data + 14);
+    plen = ((size_t)data[18] << 8) | data[19];
+    if (plen != len - NODE_STREAM_FRAME_HEADER ||
+        plen > JNET_NODE_STREAM_SEGMENT) {
+        return 1;
+    }
+    stream = node_stream_find(node, peer, id);
+    if (stream == NULL) {
+        if (type == NODE_STREAM_OPEN) {
+            stream = node_stream_alloc(node, peer, id,
+                                       JNET_NODE_STREAM_OPENING);
+            if (stream == NULL) {
+                return 1;
+            }
+            if (node->cfg.on_stream_open == NULL) {
+                (void)node_stream_send_raw(stream, NODE_STREAM_RST, 0, 0,
+                                           NULL, 0);
+                node_stream_destroy(stream);
+                return 1;
+            }
+            node->cfg.on_stream_open(node->cfg.ctx, peer, stream);
+            return 1;
+        }
+        return 1;
+    }
+    stream->last_rx_ms = node->now_ms;
+    switch (type) {
+    case NODE_STREAM_OPEN:
+        if (stream->state == JNET_NODE_STREAM_OPENING ||
+            stream->state == JNET_NODE_STREAM_OPEN) {
+            (void)node_stream_send_raw(stream, NODE_STREAM_OPEN_ACK, 0, 0,
+                                       NULL, 0);
+        }
+        break;
+    case NODE_STREAM_OPEN_ACK:
+        if (stream->state == JNET_NODE_STREAM_SYN_SENT) {
+            stream->state = JNET_NODE_STREAM_OPEN;
+            node_stream_notify(stream);
+        }
+        break;
+    case NODE_STREAM_DATA:
+        if (stream->state != JNET_NODE_STREAM_OPEN &&
+            stream->state != JNET_NODE_STREAM_CLOSING) {
+            (void)node_stream_send_raw(stream, NODE_STREAM_RST, 0, 0, NULL, 0);
+            break;
+        }
+        if (seq == stream->rx_seq &&
+            stream->rx_len + plen <= sizeof(stream->rx)) {
+            if (plen != 0) {
+                memcpy(stream->rx + stream->rx_len,
+                       data + NODE_STREAM_FRAME_HEADER, plen);
+                stream->rx_len += plen;
+            }
+            stream->rx_seq += (uint32_t)plen;
+            (void)node_stream_send_raw(stream, NODE_STREAM_ACK, 0,
+                                       stream->rx_seq, NULL, 0);
+        } else {
+            (void)node_stream_send_raw(stream, NODE_STREAM_ACK, 0,
+                                       stream->rx_seq, NULL, 0);
+        }
+        break;
+    case NODE_STREAM_ACK:
+        if (ack > stream->tx_base_seq) {
+            uint32_t delta = ack - stream->tx_base_seq;
+            size_t consumed = delta > stream->tx_len ? stream->tx_len
+                                                     : (size_t)delta;
+
+            if (consumed != 0) {
+                memmove(stream->tx, stream->tx + consumed,
+                        stream->tx_len - consumed);
+                stream->tx_len -= consumed;
+                stream->tx_base_seq += (uint32_t)consumed;
+                stream->tx_sent_len = stream->tx_sent_len > consumed
+                                          ? stream->tx_sent_len - consumed
+                                          : 0;
+                node_stream_pump(stream, node->now_ms);
+            }
+        }
+        break;
+    case NODE_STREAM_FIN:
+        stream->remote_closed = 1;
+        stream->state = JNET_NODE_STREAM_CLOSED;
+        (void)node_stream_send_raw(stream, NODE_STREAM_FIN_ACK, 0,
+                                   stream->rx_seq, NULL, 0);
+        node_stream_notify(stream);
+        break;
+    case NODE_STREAM_FIN_ACK:
+        stream->state = JNET_NODE_STREAM_CLOSED;
+        stream->remote_closed = 1;
+        node_stream_notify(stream);
+        break;
+    case NODE_STREAM_RST:
+        stream->state = JNET_NODE_STREAM_RESET;
+        stream->remote_closed = 1;
+        node_stream_notify(stream);
+        break;
+    default:
+        break;
+    }
+    (void)ack;
+    return 1;
+}
+
+jnet_status jnet_node_stream_open(jnet_node *node, const jnet_node_id *dst,
+                                  jnet_node_stream **out)
+{
+    jnet_node_stream *stream;
+    uint32_t id;
+
+    if (node == NULL || dst == NULL || out == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    id = ++node->next_stream_id;
+    if (id == 0) {
+        id = ++node->next_stream_id;
+    }
+    stream = node_stream_alloc(node, dst, id, JNET_NODE_STREAM_SYN_SENT);
+    if (stream == NULL) {
+        return JNET_ERR_FULL;
+    }
+    (void)node_stream_send_raw(stream, NODE_STREAM_OPEN, 0, 0, NULL, 0);
+    stream->last_tx_ms = node->now_ms;
+    *out = stream;
+    return JNET_OK;
+}
+
+jnet_status jnet_node_stream_accept(jnet_node_stream *stream)
+{
+    if (stream == NULL || stream->state != JNET_NODE_STREAM_OPENING) {
+        return JNET_ERR_INVALID;
+    }
+    stream->accepted = 1;
+    stream->state = JNET_NODE_STREAM_OPEN;
+    (void)node_stream_send_raw(stream, NODE_STREAM_OPEN_ACK, 0, 0, NULL, 0);
+    node_stream_notify(stream);
+    return JNET_OK;
+}
+
+jnet_status jnet_node_stream_reject(jnet_node_stream *stream)
+{
+    if (stream == NULL || stream->state != JNET_NODE_STREAM_OPENING) {
+        return JNET_ERR_INVALID;
+    }
+    (void)node_stream_send_raw(stream, NODE_STREAM_RST, 0, 0, NULL, 0);
+    stream->state = JNET_NODE_STREAM_RESET;
+    node_stream_notify(stream);
+    return JNET_OK;
+}
+
+jnet_status jnet_node_stream_send(jnet_node_stream *stream,
+                                  const uint8_t *data, size_t len,
+                                  size_t *sent)
+{
+    size_t space;
+
+    if (sent != NULL) {
+        *sent = 0;
+    }
+    if (stream == NULL || data == NULL || len == 0) {
+        return JNET_ERR_INVALID;
+    }
+    if (stream->state != JNET_NODE_STREAM_OPEN) {
+        return JNET_ERR_AGAIN;
+    }
+    space = sizeof(stream->tx) - stream->tx_len;
+    if (space == 0) {
+        return JNET_ERR_AGAIN;
+    }
+    if (len > space) {
+        len = space;
+    }
+    memcpy(stream->tx + stream->tx_len, data, len);
+    stream->tx_len += len;
+    if (sent != NULL) {
+        *sent = len;
+    }
+    node_stream_pump(stream, stream->node->now_ms);
+    return JNET_OK;
+}
+
+jnet_status jnet_node_stream_recv(jnet_node_stream *stream, uint8_t *data,
+                                  size_t cap, size_t *got)
+{
+    size_t n;
+
+    if (got != NULL) {
+        *got = 0;
+    }
+    if (stream == NULL || data == NULL || cap == 0) {
+        return JNET_ERR_INVALID;
+    }
+    if (stream->rx_len == 0) {
+        return (stream->state == JNET_NODE_STREAM_CLOSED ||
+                stream->state == JNET_NODE_STREAM_RESET)
+                   ? JNET_ERR_NOT_FOUND
+                   : JNET_ERR_AGAIN;
+    }
+    n = stream->rx_len < cap ? stream->rx_len : cap;
+    memcpy(data, stream->rx, n);
+    memmove(stream->rx, stream->rx + n, stream->rx_len - n);
+    stream->rx_len -= n;
+    if (got != NULL) {
+        *got = n;
+    }
+    return JNET_OK;
+}
+
+jnet_status jnet_node_stream_close(jnet_node_stream *stream)
+{
+    if (stream == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    if (stream->state == JNET_NODE_STREAM_SYN_SENT ||
+        stream->state == JNET_NODE_STREAM_OPENING) {
+        (void)node_stream_send_raw(stream, NODE_STREAM_RST, 0, 0, NULL, 0);
+        stream->state = JNET_NODE_STREAM_RESET;
+        node_stream_notify(stream);
+        return JNET_OK;
+    }
+    if (stream->state == JNET_NODE_STREAM_OPEN) {
+        stream->state = JNET_NODE_STREAM_CLOSING;
+        node_stream_pump(stream, stream->node->now_ms);
+        return JNET_OK;
+    }
+    return JNET_ERR_INVALID;
+}
+
+void jnet_node_stream_free(jnet_node_stream *stream)
+{
+    node_stream_destroy(stream);
+}
+
+jnet_node_stream_state jnet_node_stream_get_state(
+    const jnet_node_stream *stream)
+{
+    return stream != NULL ? stream->state : JNET_NODE_STREAM_CLOSED;
+}
+
+const jnet_node_id *jnet_node_stream_peer(const jnet_node_stream *stream)
+{
+    return stream != NULL ? &stream->peer : NULL;
+}
+
+
+jnet_status jnet_node_send_channel_delayed(jnet_node *node,
+                                           const jnet_node_id *dst,
+                                           jnet_channel channel,
+                                           const uint8_t *data, size_t len,
+                                           jnet_time_ms delay_ms)
+{
+    size_t i;
+    node_delayed *slot = NULL;
+    uint8_t *copy;
+
+    if (node == NULL || dst == NULL || (data == NULL && len != 0) ||
+        channel == JNET_CHANNEL_RAW || channel == JNET_NODE_CHANNEL_COVER ||
+        len > JNET_NODE_DELAY_MAX) {
+        return JNET_ERR_INVALID;
+    }
+    if (delay_ms == 0) {
+        return jnet_node_send_channel(node, dst, channel, data, len);
+    }
+    for (i = 0; i < JNET_NODE_MAX_DELAYED; ++i) {
+        if (!node->delayed[i].used) {
+            slot = &node->delayed[i];
+            break;
+        }
+    }
+    if (slot == NULL) {
+        return JNET_ERR_FULL;
+    }
+    copy = (uint8_t *)malloc(len != 0 ? len : 1u);
+    if (copy == NULL) {
+        return JNET_ERR_NOMEM;
+    }
+    if (len != 0) {
+        memcpy(copy, data, len);
+    }
+    slot->used = 1;
+    slot->dst = *dst;
+    slot->channel = channel;
+    slot->data = copy;
+    slot->len = len;
+    slot->due_ms = node_now(node) + delay_ms;
+    return JNET_OK;
+}
+
+static node_delivery *node_delivery_find(jnet_node *node, uint64_t id)
+{
+    size_t i;
+
+    for (i = 0; i < NODE_MAX_DELIVERY; ++i) {
+        if (node->deliveries[i].used && node->deliveries[i].id == id) {
+            return &node->deliveries[i];
+        }
+    }
+    return NULL;
+}
+
+static void node_delivery_clear(node_delivery *d)
+{
+    memset(d, 0, sizeof(*d));
+}
+
+static void node_queue_receipt(jnet_node *node, const jnet_node_id *origin,
+                               uint64_t id)
+{
+    size_t i;
+
+    for (i = 0; i < NODE_MAX_DELIVERY; ++i) {
+        if (!node->receipts[i].used) {
+            node->receipts[i].used = 1;
+            node->receipts[i].origin = *origin;
+            node->receipts[i].id = id;
+            return;
+        }
+    }
+}
+
+static int node_track_input(jnet_node *node, const jnet_node_id *peer,
+                            const uint8_t *data, size_t len)
+{
+    (void)peer;
+    if (data == NULL || len < 12u) {
+        return 1;
+    }
+    if (data[0] == NODE_RECEIPT_MAGIC0 && data[1] == NODE_RECEIPT_MAGIC1 &&
+        data[2] == NODE_RECEIPT_MAGIC2 && data[3] == NODE_RECEIPT_MAGIC3) {
+        uint64_t id = node_read_u64(data + 4);
+        node_delivery *d = node_delivery_find(node, id);
+
+        if (d != NULL) {
+            jnet_node_delivery_cb cb = d->cb;
+            void *ctx = d->ctx;
+            jnet_node_id dst = d->dst;
+
+            node_delivery_clear(d);
+            if (cb != NULL) {
+                cb(ctx, &dst, id, JNET_OK);
+            }
+        }
+        return 1;
+    }
+    if (data[0] == NODE_TRACK_MAGIC0 && data[1] == NODE_TRACK_MAGIC1 &&
+        data[2] == NODE_TRACK_MAGIC2 && data[3] == NODE_TRACK_MAGIC3) {
+        jnet_node_id origin;
+        jnet_channel channel;
+        uint64_t id;
+        size_t pos = 4;
+        size_t plen;
+
+        if (len < 4u + JNET_NODE_ID_SIZE + 8u + 2u) {
+            return 1;
+        }
+        memcpy(origin.bytes, data + pos, JNET_NODE_ID_SIZE);
+        pos += JNET_NODE_ID_SIZE;
+        id = node_read_u64(data + pos);
+        pos += 8;
+        channel = (jnet_channel)(((uint16_t)data[pos] << 8) | data[pos + 1]);
+        pos += 2;
+        plen = len - pos;
+        if (plen > JNET_NODE_TRACKED_MAX) {
+            return 1;
+        }
+        if (node->cfg.on_channel_message != NULL) {
+            node->cfg.on_channel_message(node->cfg.ctx, &origin, channel,
+                                         data + pos, plen);
+        }
+        node_queue_receipt(node, &origin, id);
+        return 1;
+    }
+    return 1;
+}
+
+static void node_receipt_tick(jnet_node *node)
+{
+    size_t i;
+
+    for (i = 0; i < NODE_MAX_DELIVERY; ++i) {
+        node_receipt *r = &node->receipts[i];
+        uint8_t receipt[12];
+        jnet_status status;
+
+        if (!r->used) {
+            continue;
+        }
+        receipt[0] = NODE_RECEIPT_MAGIC0;
+        receipt[1] = NODE_RECEIPT_MAGIC1;
+        receipt[2] = NODE_RECEIPT_MAGIC2;
+        receipt[3] = NODE_RECEIPT_MAGIC3;
+        node_write_u64(receipt + 4, r->id);
+        status = jnet_node_send_channel(node, &r->origin,
+                                        JNET_NODE_CHANNEL_RECEIPT, receipt,
+                                        sizeof(receipt));
+        if (status == JNET_ERR_AGAIN || status == JNET_ERR_FULL) {
+            continue;
+        }
+        memset(r, 0, sizeof(*r));
+    }
+}
+
+static void node_delivery_tick(jnet_node *node, jnet_time_ms now)
+{
+    size_t i;
+
+    for (i = 0; i < NODE_MAX_DELIVERY; ++i) {
+        node_delivery *d = &node->deliveries[i];
+
+        if (!d->used || now < d->expires) {
+            continue;
+        }
+        {
+            jnet_node_delivery_cb cb = d->cb;
+            void *ctx = d->ctx;
+            jnet_node_id dst = d->dst;
+            uint64_t id = d->id;
+
+            node_delivery_clear(d);
+            if (cb != NULL) {
+                cb(ctx, &dst, id, JNET_ERR_TIMEOUT);
+            }
+        }
+    }
+}
+
+jnet_status jnet_node_send_channel_tracked(
+    jnet_node *node, const jnet_node_id *dst, jnet_channel channel,
+    const uint8_t *data, size_t len, uint64_t *message_id,
+    jnet_node_delivery_cb cb, void *cb_ctx)
+{
+    uint8_t *frame;
+    size_t total;
+    uint64_t id;
+    node_delivery *slot = NULL;
+    jnet_status status;
+
+    if (message_id != NULL) {
+        *message_id = 0;
+    }
+    if (node == NULL || dst == NULL || (data == NULL && len != 0) ||
+        len > JNET_NODE_TRACKED_MAX || channel == JNET_CHANNEL_RAW ||
+        channel == JNET_NODE_CHANNEL_COVER ||
+        channel == JNET_NODE_CHANNEL_PATH ||
+        channel == JNET_NODE_CHANNEL_RECEIPT ||
+        channel == JNET_NODE_CHANNEL_STREAM) {
+        return JNET_ERR_INVALID;
+    }
+    id = ++node->next_delivery_id;
+    if (id == 0) {
+        id = ++node->next_delivery_id;
+    }
+    if (cb != NULL) {
+        size_t i;
+
+        for (i = 0; i < NODE_MAX_DELIVERY; ++i) {
+            if (!node->deliveries[i].used) {
+                slot = &node->deliveries[i];
+                break;
+            }
+        }
+        if (slot == NULL) {
+            return JNET_ERR_FULL;
+        }
+        slot->used = 1;
+        slot->dst = *dst;
+        slot->id = id;
+        slot->expires = node_now(node) + NODE_DELIVERY_TIMEOUT_MS;
+        slot->cb = cb;
+        slot->ctx = cb_ctx;
+    }
+    total = 4u + JNET_NODE_ID_SIZE + 8u + 2u + len;
+    frame = (uint8_t *)malloc(total);
+    if (frame == NULL) {
+        if (slot != NULL) {
+            node_delivery_clear(slot);
+        }
+        return JNET_ERR_NOMEM;
+    }
+    frame[0] = NODE_TRACK_MAGIC0;
+    frame[1] = NODE_TRACK_MAGIC1;
+    frame[2] = NODE_TRACK_MAGIC2;
+    frame[3] = NODE_TRACK_MAGIC3;
+    memcpy(frame + 4, node->self.bytes, JNET_NODE_ID_SIZE);
+    node_write_u64(frame + 4 + JNET_NODE_ID_SIZE, id);
+    frame[4 + JNET_NODE_ID_SIZE + 8] = (uint8_t)(channel >> 8);
+    frame[4 + JNET_NODE_ID_SIZE + 9] = (uint8_t)channel;
+    if (len != 0) {
+        memcpy(frame + 4 + JNET_NODE_ID_SIZE + 10, data, len);
+    }
+    status = jnet_node_send_channel(node, dst, JNET_NODE_CHANNEL_RECEIPT,
+                                    frame, total);
+    free(frame);
+    if (status != JNET_OK && slot != NULL) {
+        node_delivery_clear(slot);
+    }
+    if (message_id != NULL) {
+        *message_id = id;
+    }
+    return status;
+}
+
+static jnet_time_ms node_path_delay(const jnet_node *node)
+{
+    uint32_t r = 0;
+    jnet_time_ms max = node->cfg.path_delay_max_ms;
+
+    if (max == 0) {
+        return 0;
+    }
+    if (jnet_crypto_random((uint8_t *)&r, sizeof(r)) != JNET_OK) {
+        return 0;
+    }
+    return (jnet_time_ms)(r % (uint32_t)(max + 1u));
+}
+
+static jnet_status node_path_send(jnet_node *node,
+                                  const jnet_node_id *path, size_t path_len,
+                                  const jnet_node_id *origin,
+                                  uint64_t track_id, jnet_channel channel,
+                                  const uint8_t *data, size_t len,
+                                  int allow_delay)
+{
+    uint8_t frame[NODE_PATH_HEADER + JNET_NODE_MAX_PATH * JNET_NODE_ID_SIZE +
+                  4u + JNET_NODE_PATH_MAX];
+    size_t pos = 0;
+    size_t i;
+
+    if (path_len == 0 || path_len > JNET_NODE_MAX_PATH ||
+        len > JNET_NODE_PATH_MAX || (data == NULL && len != 0)) {
+        return JNET_ERR_INVALID;
+    }
+    frame[pos++] = NODE_PATH_MAGIC0;
+    frame[pos++] = NODE_PATH_MAGIC1;
+    frame[pos++] = NODE_PATH_MAGIC2;
+    frame[pos++] = NODE_PATH_MAGIC3;
+    frame[pos++] = 2u;
+    memcpy(frame + pos, origin->bytes, JNET_NODE_ID_SIZE);
+    pos += JNET_NODE_ID_SIZE;
+    node_write_u64(frame + pos, track_id);
+    pos += 8;
+    frame[pos++] = (uint8_t)path_len;
+    for (i = 0; i < path_len; ++i) {
+        memcpy(frame + pos, path[i].bytes, JNET_NODE_ID_SIZE);
+        pos += JNET_NODE_ID_SIZE;
+    }
+    frame[pos++] = (uint8_t)(channel >> 8);
+    frame[pos++] = (uint8_t)channel;
+    frame[pos++] = (uint8_t)(len >> 8);
+    frame[pos++] = (uint8_t)len;
+    if (len != 0) {
+        memcpy(frame + pos, data, len);
+        pos += len;
+    }
+    if (allow_delay) {
+        jnet_time_ms delay = node_path_delay(node);
+
+        if (delay != 0 &&
+            jnet_node_send_channel_delayed(node, &path[0], JNET_NODE_CHANNEL_PATH,
+                                           frame, pos, delay) == JNET_OK) {
+            return JNET_OK;
+        }
+    }
+    return jnet_node_send_channel(node, &path[0], JNET_NODE_CHANNEL_PATH,
+                                  frame, pos);
+}
+
+static int node_path_input(jnet_node *node, const jnet_node_id *peer,
+                           const uint8_t *data, size_t len)
+{
+    jnet_node_id path[JNET_NODE_MAX_PATH];
+    jnet_node_id origin;
+    uint64_t track_id;
+    jnet_channel channel;
+    size_t path_len;
+    size_t pos = 0;
+    size_t plen;
+    size_t i;
+
+    (void)peer;
+    if (len < NODE_PATH_HEADER || data == NULL ||
+        data[0] != NODE_PATH_MAGIC0 || data[1] != NODE_PATH_MAGIC1 ||
+        data[2] != NODE_PATH_MAGIC2 || data[3] != NODE_PATH_MAGIC3 ||
+        data[4] != 2u) {
+        return 1;
+    }
+    pos = 5;
+    memcpy(origin.bytes, data + pos, JNET_NODE_ID_SIZE);
+    pos += JNET_NODE_ID_SIZE;
+    track_id = node_read_u64(data + pos);
+    pos += 8;
+    path_len = data[pos++];
+    if (path_len == 0 || path_len > JNET_NODE_MAX_PATH ||
+        pos + path_len * JNET_NODE_ID_SIZE + 4u > len) {
+        return 1;
+    }
+    for (i = 0; i < path_len; ++i) {
+        memcpy(path[i].bytes, data + pos, JNET_NODE_ID_SIZE);
+        pos += JNET_NODE_ID_SIZE;
+    }
+    channel = (jnet_channel)(((uint16_t)data[pos] << 8) | data[pos + 1]);
+    pos += 2;
+    plen = ((size_t)data[pos] << 8) | data[pos + 1];
+    pos += 2;
+    if (plen != len - pos || plen > JNET_NODE_PATH_MAX) {
+        return 1;
+    }
+    if (!jnet_node_id_equal(&path[0], &node->self)) {
+        return 1;
+    }
+    if (path_len == 1) {
+        if (node->cfg.on_channel_message != NULL) {
+            node->cfg.on_channel_message(node->cfg.ctx, &origin, channel,
+                                         data + pos, plen);
+        }
+        if (track_id != 0) {
+            node_queue_receipt(node, &origin, track_id);
+        }
+        return 1;
+    }
+    (void)node_path_send(node, path + 1, path_len - 1, &origin, track_id,
+                         channel, data + pos, plen, 1);
+    return 1;
+}
+
+jnet_status jnet_node_send_path_tracked(
+    jnet_node *node, const jnet_node_id *path, size_t path_len,
+    jnet_channel channel, const uint8_t *data, size_t len,
+    uint64_t *message_id, jnet_node_delivery_cb cb, void *cb_ctx)
+{
+    uint64_t id;
+    node_delivery *slot = NULL;
+    jnet_status status;
+
+    if (message_id != NULL) {
+        *message_id = 0;
+    }
+    if (node == NULL || path == NULL || path_len == 0 ||
+        path_len > JNET_NODE_MAX_PATH ||
+        channel == JNET_CHANNEL_RAW ||
+        channel == JNET_NODE_CHANNEL_COVER ||
+        channel == JNET_NODE_CHANNEL_PATH ||
+        channel == JNET_NODE_CHANNEL_RECEIPT ||
+        channel == JNET_NODE_CHANNEL_STREAM ||
+        len > JNET_NODE_PATH_MAX || (data == NULL && len != 0)) {
+        return JNET_ERR_INVALID;
+    }
+    id = ++node->next_delivery_id;
+    if (id == 0) {
+        id = ++node->next_delivery_id;
+    }
+    if (cb != NULL) {
+        size_t i;
+
+        for (i = 0; i < NODE_MAX_DELIVERY; ++i) {
+            if (!node->deliveries[i].used) {
+                slot = &node->deliveries[i];
+                break;
+            }
+        }
+        if (slot == NULL) {
+            return JNET_ERR_FULL;
+        }
+        slot->used = 1;
+        slot->dst = path[path_len - 1];
+        slot->id = id;
+        slot->expires = node_now(node) + NODE_DELIVERY_TIMEOUT_MS;
+        slot->cb = cb;
+        slot->ctx = cb_ctx;
+    }
+    status = node_path_send(node, path, path_len, &node->self,
+                            cb != NULL ? id : 0, channel, data, len, 0);
+    if (status != JNET_OK && slot != NULL) {
+        node_delivery_clear(slot);
+    }
+    if (message_id != NULL) {
+        *message_id = id;
+    }
+    return status;
+}
+
+jnet_status jnet_node_send_path(jnet_node *node, const jnet_node_id *path,
+                                size_t path_len, jnet_channel channel,
+                                const uint8_t *data, size_t len)
+{
+    if (node == NULL || path == NULL || path_len == 0 ||
+        path_len > JNET_NODE_MAX_PATH ||
+        channel == JNET_CHANNEL_RAW ||
+        channel == JNET_NODE_CHANNEL_COVER ||
+        channel == JNET_NODE_CHANNEL_PATH ||
+        channel == JNET_NODE_CHANNEL_RECEIPT ||
+        channel == JNET_NODE_CHANNEL_STREAM ||
+        len > JNET_NODE_PATH_MAX || (data == NULL && len != 0)) {
+        return JNET_ERR_INVALID;
+    }
+    return node_path_send(node, path, path_len, &node->self, 0, channel, data,
+                          len, 0);
+}
+
+static node_e2e *node_e2e_at(jnet_node *node, size_t pos)
+{
+    return &node->e2e[(node->e2e_head + pos) % NODE_MAX_E2E];
+}
+
+/*
+ * Flush queued overlay datagrams. A single pass compacts the ring instead of
+ * shifting the whole queue for every sent/expired entry, which made the flush
+ * O(n) per removal and dominated the TUN profile for 10 MB transfers.
+ */
+static void node_e2e_flush(jnet_node *node, jnet_time_ms now)
+{
+    node_e2e keep[NODE_MAX_E2E];
+    size_t keep_count = 0;
+    size_t attempted = 0;
+    size_t count = node->e2e_count;
+    size_t i;
+    uint64_t t0 = JNET_PROF_T0();
+
+    for (i = 0; i < count; ++i) {
+        node_e2e *entry = node_e2e_at(node, i);
+        node_session *session;
+
+        if (now >= entry->expires) {
+            free(entry->data);
+            continue;
+        }
+        session = node_session_find(node, &entry->dst);
+        if (session == NULL) {
+            (void)jnet_node_session_open(node, &entry->dst);
+            keep[keep_count++] = *entry;
+            continue;
+        }
+        if (!session->established || attempted >= NODE_E2E_FLUSH_BUDGET) {
+            keep[keep_count++] = *entry;
+            continue;
+        }
+        ++attempted;
+        {
+            jnet_status status = jnet_node_session_send(
+                node, &entry->dst, entry->data, entry->len);
+
+            if (status == JNET_ERR_AGAIN || status == JNET_ERR_FULL) {
+                keep[keep_count++] = *entry;
+                continue;
+            }
+        }
+        free(entry->data);
+    }
+    for (i = 0; i < keep_count; ++i) {
+        node->e2e[i] = keep[i];
+    }
+    for (; i < NODE_MAX_E2E; ++i) {
+        memset(&node->e2e[i], 0, sizeof(node->e2e[i]));
+    }
+    node->e2e_head = 0;
+    node->e2e_count = keep_count;
+    node->e2e_tail = keep_count % NODE_MAX_E2E;
+    JNET_PROF_TIME(JNET_PROF_E2E_FLUSH, t0);
+    JNET_PROF_ADD(JNET_PROF_E2E_FLUSH, attempted, 0);
+}
+
+jnet_status jnet_node_session_open(jnet_node *node, const jnet_node_id *peer)
+{
+    node_session *session;
+    jnet_session_state state;
+    jnet_time_ms now;
+
+    if (node == NULL || peer == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    if (node->cfg.disable_sessions) {
+        return JNET_ERR_UNSUPPORTED;
+    }
+    now = node_now(node);
+    session = node_session_alloc(node, peer, 1, now);
+    if (session == NULL) {
+        return JNET_ERR_FULL;
+    }
+    state = jnet_session_get_state(session->sess);
+    if (state == JNET_SESSION_IDLE) {
+        uint8_t out[JNET_SESSION_MAX_HANDSHAKE];
+        size_t out_len = sizeof(out);
+        jnet_status status = jnet_session_start(session->sess, out, &out_len);
+
+        if (status != JNET_OK) {
+            node_session_release(node, session, 0);
+            return status;
+        }
+        status = node_session_queue_ctrl(node, session, out, out_len);
+        if (status != JNET_OK) {
+            node_session_release(node, session, 0);
+            return status;
+        }
+    } else {
+        (void)node_session_flush_ctrl(node, session);
+    }
+    return JNET_OK;
+}
+
+jnet_status jnet_node_session_send(jnet_node *node, const jnet_node_id *peer,
+                                   const uint8_t *data, size_t len)
+{
+    node_session *session;
+    uint8_t frame[NODE_FRAG_HEADER + NODE_FRAG_CHUNK];
+    size_t frame_len = NODE_FRAG_CHUNK;
+    jnet_status status;
+
+    if (node == NULL || peer == NULL || (data == NULL && len != 0)) {
+        return JNET_ERR_INVALID;
+    }
+    if (node->cfg.disable_sessions) {
+        return JNET_ERR_UNSUPPORTED;
+    }
+    session = node_session_find(node, peer);
+    if (session == NULL || !session->established) {
+        if (session == NULL) {
+            status = jnet_node_session_open(node, peer);
+            if (status != JNET_OK) {
+                return status;
+            }
+        }
+        return JNET_ERR_AGAIN;
+    }
+    {
+        uint64_t t0 = JNET_PROF_T0();
+
+        status = jnet_session_send(session->sess, data, len,
+                                   frame + NODE_FRAG_HEADER, &frame_len);
+        JNET_PROF_TIME(JNET_PROF_SESSION_ENC, t0);
+        JNET_PROF_ADD(JNET_PROF_SESSION_ENC, 1, len);
+    }
+    if (status != JNET_OK) {
+        return status;
+    }
+    if (frame_len == 0 || frame_len > NODE_FRAG_CHUNK) {
+        return JNET_ERR_LIMIT;
+    }
+    {
+        uint16_t xid = node_next_xid(node);
+        size_t packet_len = NODE_FRAG_HEADER + frame_len;
+        uint64_t t0 = JNET_PROF_T0();
+
+        frame[0] = NODE_FRAG_MAGIC0;
+        frame[1] = NODE_FRAG_MAGIC1;
+        frame[2] = NODE_FRAG_MAGIC2;
+        frame[3] = NODE_FRAG_MAGIC3;
+        frame[4] = NODE_FRAG_VERSION;
+        frame[5] = NODE_FRAG_KIND_DATA;
+        frame[6] = (uint8_t)(xid >> 8);
+        frame[7] = (uint8_t)xid;
+        frame[8] = (uint8_t)((uint16_t)frame_len >> 8);
+        frame[9] = (uint8_t)(uint16_t)frame_len;
+        frame[10] = 0;
+        frame[11] = 0;
+        status = node_send_raw(node, peer, frame, packet_len);
+        JNET_PROF_TIME(JNET_PROF_FRAG_SEND, t0);
+        JNET_PROF_ADD(JNET_PROF_FRAG_SEND, 1, len);
+        return status;
+    }
+}
+
+int jnet_node_session_is_established(const jnet_node *node,
+                                     const jnet_node_id *peer)
+{
+    size_t i;
+
+    if (node == NULL || peer == NULL) {
+        return 0;
+    }
+    for (i = 0; i < NODE_MAX_SESSIONS; ++i) {
+        const node_session *session = &node->sessions[i];
+
+        if (session->used && session->established &&
+            jnet_node_id_equal(&session->peer, peer)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+size_t jnet_node_session_count(const jnet_node *node)
+{
+    size_t count = 0;
+    size_t i;
+
+    if (node == NULL) {
+        return 0;
+    }
+    for (i = 0; i < NODE_MAX_SESSIONS; ++i) {
+        if (node->sessions[i].used) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+jnet_status jnet_node_session_close(jnet_node *node,
+                                    const jnet_node_id *peer)
+{
+    node_session *session;
+
+    if (node == NULL || peer == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    session = node_session_find(node, peer);
+    if (session == NULL) {
+        return JNET_ERR_NOT_FOUND;
+    }
+    node_session_release(node, session, 1);
+    return JNET_OK;
+}
+
+size_t jnet_node_list_peers(const jnet_node *node, jnet_node_peer_info *out,
+                            size_t max)
+{
+    size_t count = 0;
+    size_t i;
+
+    if (node == NULL) {
+        return 0;
+    }
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        const node_link *link = &node->links[i];
+        jnet_node_peer_info info;
+        size_t j;
+
+        if (!link->used || !link->has_peer) {
+            continue;
+        }
+        if (out != NULL && count < max) {
+            memset(&info, 0, sizeof(info));
+            info.id = link->peer;
+            info.link = link->id;
+            info.up = link->up;
+            for (j = 0; j < NODE_MAX_SESSIONS; ++j) {
+                if (node->sessions[j].used && node->sessions[j].established &&
+                    jnet_node_id_equal(&node->sessions[j].peer, &link->peer)) {
+                    info.session_established = 1;
+                    break;
+                }
+            }
+            out[count] = info;
+        }
+        ++count;
+    }
+    return count;
+}
+
+size_t jnet_node_peer_stats_count(const jnet_node *node)
+{
+    return jnet_node_list_peers(node, NULL, 0);
+}
+
+/*
+ * Collect the node ids the routing/key layer already knows (direct peers plus
+ * gossiped key-directory entries). The L3 tunnel uses this to map an overlay
+ * IPv6 back to a node id without a separate discovery protocol.
+ */
+size_t jnet_node_known_ids(const jnet_node *node, jnet_node_id *out,
+                           size_t max)
+{
+    jnet_node_id seen[JNET_NODE_MAX_LINKS + NODE_MAX_KEYS];
+    size_t seen_count = 0;
+    size_t i;
+
+    if (node == NULL) {
+        return 0;
+    }
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        const node_link *link = &node->links[i];
+        size_t j;
+        int dup = 0;
+
+        if (!link->used || !link->has_peer) {
+            continue;
+        }
+        for (j = 0; j < seen_count; ++j) {
+            if (jnet_node_id_equal(&seen[j], &link->peer)) {
+                dup = 1;
+                break;
+            }
+        }
+        if (dup || seen_count >= sizeof(seen) / sizeof(seen[0])) {
+            continue;
+        }
+        seen[seen_count++] = link->peer;
+    }
+    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+        size_t j;
+        int dup = 0;
+
+        if (!node->keys[i].used) {
+            continue;
+        }
+        for (j = 0; j < seen_count; ++j) {
+            if (jnet_node_id_equal(&seen[j], &node->keys[i].id)) {
+                dup = 1;
+                break;
+            }
+        }
+        if (dup || seen_count >= sizeof(seen) / sizeof(seen[0])) {
+            continue;
+        }
+        seen[seen_count++] = node->keys[i].id;
+    }
+    if (out != NULL) {
+        size_t n = seen_count < max ? seen_count : max;
+
+        for (i = 0; i < n; ++i) {
+            out[i] = seen[i];
+        }
+    }
+    return seen_count;
+}
+
+int jnet_node_has_route(const jnet_node *node, const jnet_node_id *dst)
+{
+    if (node == NULL || dst == NULL) {
+        return 0;
+    }
+    return jnet_route_has_route(node->route, dst);
+}
+
+jnet_status jnet_node_set_map_flags(jnet_node *node, const jnet_node_id *id,
+                                    uint32_t flags)
+{
+    size_t i;
+    node_map_meta *free_slot = NULL;
+
+    if (node == NULL || id == NULL ||
+        (flags & ~(uint32_t)JNET_MAP_FLAG_CAP_MASK) != 0) {
+        return JNET_ERR_INVALID;
+    }
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        if (node->map_meta[i].used &&
+            jnet_node_id_equal(&node->map_meta[i].id, id)) {
+            if (flags == 0) {
+                memset(&node->map_meta[i], 0, sizeof(node->map_meta[i]));
+            } else {
+                node->map_meta[i].flags = flags;
+            }
+            return JNET_OK;
+        }
+        if (!node->map_meta[i].used && free_slot == NULL) {
+            free_slot = &node->map_meta[i];
+        }
+    }
+    if (flags == 0) {
+        return JNET_OK;
+    }
+    if (free_slot == NULL) {
+        return JNET_ERR_FULL;
+    }
+    free_slot->used = 1;
+    free_slot->id = *id;
+    free_slot->flags = flags;
+    return JNET_OK;
+}
+
+size_t jnet_node_map_snapshot(const jnet_node *node, jnet_map_entry *out,
+                              size_t max)
+{
+    size_t route_total;
+    size_t written;
+    size_t i;
+
+    if (node == NULL) {
+        return 0;
+    }
+    route_total = jnet_route_map_snapshot(node->route, out, max);
+    if (out == NULL) {
+        return route_total + (size_t)NODE_MAX_KEYS;
+    }
+    written = route_total < max ? route_total : max;
+    for (i = 0; i < written; ++i) {
+        (void)jnet_address_ipv6(&out[i].id, out[i].ipv6);
+    }
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        const node_map_meta *meta = &node->map_meta[i];
+        jnet_map_entry *found = NULL;
+        size_t j;
+
+        if (!meta->used) {
+            continue;
+        }
+        for (j = 0; j < written; ++j) {
+            if (jnet_node_id_equal(&out[j].id, &meta->id)) {
+                found = &out[j];
+                break;
+            }
+        }
+        if (found != NULL) {
+            found->flags |= meta->flags;
+            continue;
+        }
+        ++route_total;
+        if (written < max) {
+            jnet_map_entry *e = &out[written++];
+
+            memset(e, 0, sizeof(*e));
+            e->id = meta->id;
+            e->last_seen_ms = node->now_ms;
+            e->flags = JNET_MAP_FLAG_KNOWN | meta->flags;
+            (void)jnet_address_ipv6(&e->id, e->ipv6);
+        }
+    }
+    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+        size_t j;
+        int dup = 0;
+
+        if (!node->keys[i].used) {
+            continue;
+        }
+        for (j = 0; j < written; ++j) {
+            if (jnet_node_id_equal(&out[j].id, &node->keys[i].id)) {
+                dup = 1;
+                break;
+            }
+        }
+        if (dup) {
+            continue;
+        }
+        ++route_total;
+        if (written < max) {
+            jnet_map_entry *e = &out[written++];
+
+            memset(e, 0, sizeof(*e));
+            e->id = node->keys[i].id;
+            e->last_seen_ms = node->now_ms;
+            e->flags = JNET_MAP_FLAG_KNOWN;
+            (void)jnet_address_ipv6(&e->id, e->ipv6);
+        }
+    }
+    return route_total;
+}
+
+jnet_status jnet_node_peer_stats_get(const jnet_node *node, size_t index,
+                                     jnet_node_peer_stats *out)
+{
+    size_t seen = 0;
+    size_t i;
+
+    if (node == NULL || out == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        const node_link *link = &node->links[i];
+
+        if (!link->used || !link->has_peer) {
+            continue;
+        }
+        if (seen++ != index) {
+            continue;
+        }
+        memset(out, 0, sizeof(*out));
+        out->id = link->peer;
+        out->link = link->id;
+        out->up = link->up;
+        out->bytes_sent = link->bytes_sent;
+        out->bytes_received = link->bytes_received;
+        out->rtt_ms = link->rtt_ms;
+        out->last_rx_ms = link->last_rx_ms;
+        if (link->conn != NULL) {
+            out->epoch = jnet_tcp_conn_epoch(link->conn);
+        } else if (link->client != NULL) {
+            out->epoch = jnet_tcp_client_epoch(link->client);
+        }
+        return JNET_OK;
+    }
+    return JNET_ERR_NOT_FOUND;
+}
+
+jnet_status jnet_node_peer_key(const jnet_node *node, const jnet_node_id *peer,
+                               uint8_t *sig_pk, size_t *sig_len, uint8_t *pq_pk,
+                               size_t *pq_len)
+{
+    size_t i;
+
+    if (node == NULL || peer == NULL || sig_pk == NULL || sig_len == NULL ||
+        pq_pk == NULL || pq_len == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        const node_link *link = &node->links[i];
+
+        if (!link->used || !link->has_peer || !link->up ||
+            !jnet_node_id_equal(&link->peer, peer)) {
+            continue;
+        }
+        if (link->peer_sig_pk_len == 0) {
+            return JNET_ERR_NOT_FOUND;
+        }
+        if (*sig_len < link->peer_sig_pk_len ||
+            *pq_len < link->peer_pq_pk_len) {
+            *sig_len = link->peer_sig_pk_len;
+            *pq_len = link->peer_pq_pk_len;
+            return JNET_ERR_LIMIT;
+        }
+        memcpy(sig_pk, link->peer_sig_pk, link->peer_sig_pk_len);
+        if (link->peer_pq_pk_len != 0) {
+            memcpy(pq_pk, link->peer_pq_pk, link->peer_pq_pk_len);
+        }
+        *sig_len = link->peer_sig_pk_len;
+        *pq_len = link->peer_pq_pk_len;
+        return JNET_OK;
+    }
+    return JNET_ERR_NOT_FOUND;
+}
+
+jnet_status jnet_node_key_lookup(const jnet_node *node, const jnet_node_id *id,
+                                 uint8_t *sig_pk, size_t *sig_len,
+                                 uint8_t *pq_pk, size_t *pq_len)
+{
+    size_t i;
+
+    if (node == NULL || id == NULL || sig_pk == NULL || sig_len == NULL ||
+        pq_pk == NULL || pq_len == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    if (jnet_node_peer_blocked(node, id)) {
+        return JNET_ERR_NOT_FOUND;
+    }
+    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+        const node_key *key = &node->keys[i];
+
+        if (!key->used || !jnet_node_id_equal(&key->id, id)) {
+            continue;
+        }
+        if (*sig_len < key->sig_pk_len || *pq_len < key->pq_pk_len) {
+            *sig_len = key->sig_pk_len;
+            *pq_len = key->pq_pk_len;
+            return JNET_ERR_LIMIT;
+        }
+        if (key->sig_pk_len != 0) {
+            memcpy(sig_pk, key->sig_pk, key->sig_pk_len);
+        }
+        if (key->pq_pk_len != 0) {
+            memcpy(pq_pk, key->pq_pk, key->pq_pk_len);
+        }
+        *sig_len = key->sig_pk_len;
+        *pq_len = key->pq_pk_len;
+        return JNET_OK;
+    }
+    return JNET_ERR_NOT_FOUND;
+}
+
+int jnet_node_peer_blocked(const jnet_node *node, const jnet_node_id *peer)
+{
+    size_t i;
+
+    if (node == NULL || peer == NULL) {
+        return 0;
+    }
+    for (i = 0; i < node->blocked_count; ++i) {
+        if (jnet_node_id_equal(&node->blocked[i], peer)) {
+            return 1;
+        }
+    }
+    for (i = 0; i < node->revoked_count; ++i) {
+        if (!jnet_node_id_equal(&node->revoked[i].id, &node->self) &&
+            jnet_node_id_equal(&node->revoked[i].id, peer)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int jnet_node_peer_revoked(const jnet_node *node, const jnet_node_id *peer)
+{
+    size_t i;
+
+    if (node == NULL || peer == NULL) {
+        return 0;
+    }
+    for (i = 0; i < node->revoked_count; ++i) {
+        if (!jnet_node_id_equal(&node->revoked[i].id, &node->self) &&
+            jnet_node_id_equal(&node->revoked[i].id, peer)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+jnet_status jnet_node_revoke_self(jnet_node *node)
+{
+    const jnet_identity *identity;
+    uint8_t message[14 + 32];
+    uint8_t sig[NODE_REV_SIG_LEN];
+    size_t sig_len = sizeof(sig);
+    node_revocation *rev;
+    jnet_status status;
+
+    if (node == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    identity = node->cfg.identity;
+    if (identity == NULL || identity->sig_alg != JNET_ALG_SIG_ED25519 ||
+        identity->sig_sk_len == 0) {
+        return JNET_ERR_UNSUPPORTED;
+    }
+    node_rev_message(&node->self, message);
+    status = jnet_crypto_sign(JNET_ALG_SIG_ED25519,
+                              identity->sig_sk, identity->sig_sk_len,
+                              message, sizeof(message), sig, &sig_len);
+    if (status != JNET_OK || sig_len != NODE_REV_SIG_LEN) {
+        return status == JNET_OK ? JNET_ERR_PROTOCOL : status;
+    }
+    rev = node_revocation_add(node, &node->self, sig, NULL);
+    if (rev == NULL) {
+        rev = node_revocation_find(node, &node->self);
+    }
+    if (rev == NULL) {
+        return JNET_ERR_FULL;
+    }
+    /*
+     * Best-effort immediate send; the normal gossip tick also re-sends the
+     * advisory and link-up replays it, so a transient link outage does not
+     * lose it while this process is still running.
+     */
+    node_broadcast_revocation(node, rev, NULL);
+    return JNET_OK;
+}
+
+jnet_status jnet_node_block_peer(jnet_node *node, const jnet_node_id *peer)
+{
+    if (node == NULL || peer == NULL || jnet_node_id_is_zero(peer) ||
+        jnet_node_id_equal(peer, &node->self)) {
+        return JNET_ERR_INVALID;
+    }
+    if (jnet_node_peer_blocked(node, peer)) {
+        return JNET_OK;
+    }
+    if (node->blocked_count >= NODE_MAX_BLOCKED) {
+        return JNET_ERR_FULL;
+    }
+    node->blocked[node->blocked_count++] = *peer;
+    {
+        size_t i;
+
+        for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+            if (node->links[i].used && node->links[i].has_peer &&
+                jnet_node_id_equal(&node->links[i].peer, peer)) {
+                node->links[i].blocked = 1;
+            }
+        }
+    }
+    return JNET_OK;
+}
+
+jnet_status jnet_node_unblock_peer(jnet_node *node, const jnet_node_id *peer)
+{
+    size_t i;
+
+    if (node == NULL || peer == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    for (i = 0; i < node->blocked_count; ++i) {
+        if (jnet_node_id_equal(&node->blocked[i], peer)) {
+            if (i + 1u < node->blocked_count) {
+                memmove(&node->blocked[i], &node->blocked[i + 1u],
+                        (node->blocked_count - i - 1u) *
+                            sizeof(node->blocked[0]));
+            }
+            --node->blocked_count;
+            return JNET_OK;
+        }
+    }
+    return JNET_ERR_NOT_FOUND;
+}
+
+static void node_close_blocked(jnet_node *node)
+{
+    size_t i;
+
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        node_link *link = &node->links[i];
+
+        if (!link->used || !link->blocked) {
+            continue;
+        }
+        if (link->client != NULL) {
+            jnet_tcp_client *client = link->client;
+
+            link->client = NULL;
+            jnet_tcp_client_destroy(client);
+        }
+        if (link->conn != NULL) {
+            jnet_tcp_conn *conn = link->conn;
+
+            link->conn = NULL;
+            jnet_tcp_conn_destroy(conn);
+        }
+        if (link->up) {
+            node_link_down(node, link, node_now(node));
+        }
+        node_link_release(link);
+    }
+}
+
+static const jnet_map_entry *node_map_find(const jnet_map_entry *entries,
+                                           size_t count,
+                                           const jnet_node_id *id)
+{
+    size_t i;
+
+    for (i = 0; i < count; ++i) {
+        if (jnet_node_id_equal(&entries[i].id, id)) {
+            return &entries[i];
+        }
+    }
+    return NULL;
+}
+
+static void node_map_tick(jnet_node *node, jnet_time_ms now)
+{
+    jnet_map_entry cur[JNET_NODE_MAX_LINKS];
+    size_t count;
+    size_t i;
+
+    if (node->cfg.on_map_event == NULL) {
+        return;
+    }
+    if (node->last_map_ms != 0 && now - node->last_map_ms < 500u) {
+        return;
+    }
+    node->last_map_ms = now;
+    count = jnet_node_map_snapshot(node, cur, JNET_NODE_MAX_LINKS);
+    if (count > JNET_NODE_MAX_LINKS) {
+        count = JNET_NODE_MAX_LINKS;
+    }
+    if (!node->map_prev_valid) {
+        for (i = 0; i < count; ++i) {
+            node->cfg.on_map_event(node->cfg.ctx, JNET_MAP_NODE_ADDED, &cur[i]);
+        }
+    } else {
+        for (i = 0; i < count; ++i) {
+            const jnet_map_entry *old =
+                node_map_find(node->map_prev, node->map_prev_count, &cur[i].id);
+
+            if (old == NULL) {
+                node->cfg.on_map_event(node->cfg.ctx, JNET_MAP_NODE_ADDED,
+                                       &cur[i]);
+                continue;
+            }
+            if (old->coords_len != cur[i].coords_len ||
+                memcmp(old->coords, cur[i].coords,
+                       (size_t)cur[i].coords_len * sizeof(uint64_t)) != 0) {
+                node->cfg.on_map_event(node->cfg.ctx,
+                                       JNET_MAP_COORDS_CHANGED, &cur[i]);
+            }
+            if (!jnet_node_id_equal(&old->parent, &cur[i].parent) ||
+                !jnet_node_id_equal(&old->root, &cur[i].root)) {
+                node->cfg.on_map_event(node->cfg.ctx,
+                                       JNET_MAP_PARENT_CHANGED, &cur[i]);
+            }
+            if ((old->flags & (JNET_MAP_FLAG_PEER | JNET_MAP_FLAG_UP |
+                               JNET_MAP_FLAG_KNOWN |
+                               JNET_MAP_FLAG_CAP_MASK)) !=
+                (cur[i].flags & (JNET_MAP_FLAG_PEER | JNET_MAP_FLAG_UP |
+                                 JNET_MAP_FLAG_KNOWN |
+                                 JNET_MAP_FLAG_CAP_MASK))) {
+                node->cfg.on_map_event(node->cfg.ctx, JNET_MAP_NODE_UPDATED,
+                                       &cur[i]);
+            }
+        }
+        for (i = 0; i < node->map_prev_count; ++i) {
+            if (node_map_find(cur, count, &node->map_prev[i].id) == NULL) {
+                node->cfg.on_map_event(node->cfg.ctx, JNET_MAP_NODE_REMOVED,
+                                       &node->map_prev[i]);
+            }
+        }
+    }
+    memcpy(node->map_prev, cur, count * sizeof(cur[0]));
+    node->map_prev_count = count;
+    node->map_prev_valid = 1;
+}
+
+static void node_delayed_tick(jnet_node *node, jnet_time_ms now)
+{
+    size_t i;
+
+    for (i = 0; i < JNET_NODE_MAX_DELAYED; ++i) {
+        node_delayed *d = &node->delayed[i];
+        jnet_status status;
+
+        if (!d->used || now < d->due_ms) {
+            continue;
+        }
+        status = jnet_node_send_channel(node, &d->dst, d->channel, d->data,
+                                        d->len);
+        if (status == JNET_ERR_AGAIN || status == JNET_ERR_FULL) {
+            d->due_ms = now + 20u;
+            continue;
+        }
+        if (d->data != NULL) {
+            free(d->data);
+        }
+        memset(d, 0, sizeof(*d));
+    }
+}
+
+static void node_cover_tick(jnet_node *node, jnet_time_ms now)
+{
+    size_t interval = (size_t)node->cfg.cover_interval_ms;
+    size_t size;
+    size_t i;
+
+    if (interval == 0) {
+        return;
+    }
+    if (node->last_cover_ms != 0 && now - node->last_cover_ms < interval) {
+        return;
+    }
+    size = node->cfg.cover_size != 0 ? node->cfg.cover_size : 512u;
+    if (size > JNET_SESSION_MAX_PAYLOAD - JNET_CHANNEL_HEADER_SIZE) {
+        size = JNET_SESSION_MAX_PAYLOAD - JNET_CHANNEL_HEADER_SIZE;
+    }
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        node_link *link = &node->links[i];
+        uint8_t *payload;
+
+        if (!link->used || !link->up || !link->has_peer ||
+            (!node->cfg.disable_e2e &&
+             !jnet_node_session_is_established(node, &link->peer))) {
+            continue;
+        }
+        payload = (uint8_t *)malloc(size != 0 ? size : 1u);
+        if (payload == NULL) {
+            continue;
+        }
+        if (jnet_crypto_random(payload, size) != JNET_OK) {
+            memset(payload, 0, size);
+        }
+        (void)jnet_node_send_channel(node, &link->peer,
+                                     JNET_NODE_CHANNEL_COVER, payload, size);
+        free(payload);
+    }
+    node->last_cover_ms = now;
+}
+
+jnet_status jnet_node_tick(jnet_node *node, jnet_time_ms now_ms)
+{
+    jnet_route_event event;
+    jnet_status status;
+    size_t i;
+    uint64_t t0 = JNET_PROF_T0();
+
+    if (node == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    node->now_ms = now_ms;
+    node->tick_seen = 1;
+    node_close_blocked(node);
+    memset(&event, 0, sizeof(event));
+    event.kind = JNET_ROUTE_EV_TICK;
+    event.now_ms = now_ms;
+    status = node_dispatch(node, &event);
+    if (status != JNET_OK) {
+        JNET_PROF_TIME(JNET_PROF_TICK, t0);
+        JNET_PROF_ADD(JNET_PROF_TICK, 1, 0);
+        return status;
+    }
+    if (node->ctl_resp_pending) {
+        jnet_status send_status =
+            node->ctl_resp_e2e
+                ? jnet_node_send(node, &node->ctl_resp_dst, node->ctl_resp,
+                                 node->ctl_resp_len)
+                : node_send_raw(node, &node->ctl_resp_dst, node->ctl_resp,
+                                node->ctl_resp_len);
+        if (send_status != JNET_ERR_AGAIN) {
+            node->ctl_resp_pending = 0;
+        }
+    }
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        node_link *link = &node->links[i];
+
+        if (!link->used || !link->up) {
+            continue;
+        }
+        node_link_txq_drain(link);
+        if (node->cfg.rtt_interval_ms == 0) {
+            continue;
+        }
+        if (link->ping_pending) {
+            if (now_ms >= link->ping_sent_ms &&
+                now_ms - link->ping_sent_ms >
+                    3u * node->cfg.rtt_interval_ms) {
+                link->ping_pending = 0;
+            }
+        } else if (now_ms >= link->last_ping_ms &&
+                   now_ms - link->last_ping_ms >=
+                       node->cfg.rtt_interval_ms) {
+            link->ping_nonce = (uint64_t)now_ms * 1000u + i;
+            link->ping_sent_ms = now_ms;
+            link->last_ping_ms = now_ms;
+            if (node_send_ctrl(link, NODE_CTRL_PING, link->ping_nonce)) {
+                link->ping_pending = 1;
+            }
+        }
+    }
+    node_sessions_tick(node, now_ms);
+    node_map_tick(node, now_ms);
+    node_stream_tick(node, now_ms);
+    node_delayed_tick(node, now_ms);
+    node_delivery_tick(node, now_ms);
+    node_receipt_tick(node);
+    node_cover_tick(node, now_ms);
+    node_e2e_flush(node, now_ms);
+    node_gossip_tick(node, now_ms);
+    JNET_PROF_TIME(JNET_PROF_TICK, t0);
+    JNET_PROF_ADD(JNET_PROF_TICK, 1, 0);
+    return JNET_OK;
+}
+
+const jnet_node_id *jnet_node_local_id(const jnet_node *node)
+{
+    return node != NULL ? &node->self : NULL;
+}
+
+uint16_t jnet_node_bound_port(const jnet_node *node)
+{
+    return node != NULL ? node->bound_port : 0;
+}
+
+size_t jnet_node_peer_count(const jnet_node *node)
+{
+    return node != NULL ? node->peer_count : 0;
+}
+
+size_t jnet_node_link_count(const jnet_node *node)
+{
+    size_t count = 0;
+    size_t i;
+
+    if (node == NULL) {
+        return 0;
+    }
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        if (node->links[i].used) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+jnet_status jnet_node_address(const jnet_node *node, char *out, size_t cap)
+{
+    if (node == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    return jnet_address_format(&node->self, out, cap);
+}
+
+jnet_status jnet_node_ipv6(const jnet_node *node, uint8_t out[16])
+{
+    if (node == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    if (node->cfg.address_prefix_bits == 0) {
+        return jnet_address_ipv6(&node->self, out);
+    }
+    return jnet_address_ipv6_ex(&node->self, node->cfg.address_prefix,
+                                node->cfg.address_prefix_bits, out);
+}

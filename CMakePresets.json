@@ -1,0 +1,64 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "release",
+      "displayName": "Release (default MSYS2 compiler)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-rel",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "JNET_BUILD_TESTS": "ON",
+        "JNET_WARNINGS_AS_ERRORS": "ON"
+      }
+    },
+    {
+      "name": "release-mingw",
+      "displayName": "Release (MSYS2 mingw64 GCC)",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build-rel-mingw",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "C:/msys64/mingw64/bin/gcc.exe"
+      }
+    },
+    {
+      "name": "release-ucrt",
+      "displayName": "Release (MSYS2 UCRT64 GCC)",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build-rel-ucrt",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "C:/msys64/ucrt64/bin/gcc.exe"
+      }
+    },
+    {
+      "name": "release-clang",
+      "displayName": "Release (MSYS2 clang64)",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build-rel-clang",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "C:/msys64/clang64/bin/clang.exe"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "release", "configurePreset": "release" },
+    { "name": "release-mingw", "configurePreset": "release-mingw" },
+    { "name": "release-ucrt", "configurePreset": "release-ucrt" },
+    { "name": "release-clang", "configurePreset": "release-clang" }
+  ],
+  "testPresets": [
+    {
+      "name": "fast",
+      "configurePreset": "release",
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 4 },
+      "filter": { "exclude": { "label": "slow" } }
+    },
+    {
+      "name": "full",
+      "configurePreset": "release",
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 4 }
+    }
+  ]
+}

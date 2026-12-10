@@ -1,0 +1,205 @@
+# C API
+
+jnet — библиотека, а не готовая программа. Приложение само создаёт reactor,
+идентичность и узел, а затем вызывает `jnet_node_tick()` из своего цикла.
+
+## Минимальная схема
+
+```c
+#include <jnet/jnet.h>
+
+jnet_crypto_init();
+jnet_net_init();
+
+jnet_identity id;
+jnet_identity_config idcfg = jnet_identity_config_default();
+jnet_identity_generate(&id, &idcfg); /* или загрузить из файла */
+
+jnet_reactor_config rc = jnet_reactor_config_default();
+jnet_reactor *reactor = NULL;
+jnet_reactor_create(&rc, &reactor);
+
+jnet_node_config cfg = jnet_node_config_default(&id);
+cfg.reactor = reactor;
+
+jnet_node *node = NULL;
+jnet_node_create(&cfg, &node);
+
+/* основной цикл */
+for (;;) {
+    jnet_node_tick(node, now_ms());
+    jnet_reactor_run_once(reactor, 5);
+}
+```
+
+В реальном приложении `now_ms()` — это ваши монотонные миллисекунды.
+Callbacks вызываются синхронно, поэтому нельзя повторно входить в тот же
+узел из callback.
+
+## Отправка сообщения
+
+```c
+jnet_node_send_channel(node, &peer_id, 1, data, len);
+```
+
+Приём:
+
+```c
+static void on_channel(void *ctx, const jnet_node_id *src,
+                       jnet_channel channel,
+                       const uint8_t *data, size_t len)
+{
+    /* обработать data */
+}
+
+cfg.on_channel_message = on_channel;
+cfg.ctx = app;
+```
+
+Если данных нет:
+
+```c
+jnet_node_send_channel(...) == JNET_ERR_NO_ROUTE
+```
+
+Это значит «маршрут ещё неизвестен, повторите позже».
+
+Проверить заранее:
+
+```c
+if (jnet_node_has_route(node, &peer_id)) {
+    /* можно отправлять */
+}
+```
+
+## Надёжная доставка сообщения
+
+```c
+uint64_t msg_id;
+jnet_node_send_channel_tracked(
+    node, &peer_id, 1, data, len,
+    &msg_id, on_delivery, app);
+```
+
+`on_delivery` получит:
+
+- `JNET_OK` — получатель подтвердил доставку;
+- `JNET_ERR_TIMEOUT` — подтверждение не пришло за 5 секунд.
+
+Подтверждение отправляется отдельным служебным сообщением.
+
+## Поток
+
+```c
+jnet_node_stream *stream = NULL;
+jnet_node_stream_open(node, &peer_id, &stream);
+```
+
+На принимающей стороне:
+
+```c
+static void on_stream_open(void *ctx, const jnet_node_id *peer,
+                           jnet_node_stream *stream)
+{
+    jnet_node_stream_accept(stream);
+}
+
+cfg.on_stream_open = on_stream_open;
+```
+
+Отправка и приём:
+
+```c
+size_t sent = 0;
+jnet_node_stream_send(stream, data, len, &sent);
+
+uint8_t buf[8192];
+size_t got = 0;
+jnet_node_stream_recv(stream, buf, sizeof(buf), &got);
+```
+
+Состояния:
+
+- `SYN_SENT` — открывается;
+- `OPEN` — можно работать;
+- `CLOSING` — закрывается;
+- `CLOSED` — закрыт;
+- `RESET` — сброшен.
+
+Поток нужно освободить:
+
+```c
+jnet_node_stream_free(stream);
+```
+
+## Явный маршрут
+
+```c
+jnet_node_id path[2] = { relay_id, destination_id };
+jnet_node_send_path(node, path, 2, 7, data, len);
+```
+
+С гарантией доставки:
+
+```c
+uint64_t msg_id;
+jnet_node_send_path_tracked(
+    node, path, 2, 7, data, len,
+    &msg_id, on_delivery, app);
+```
+
+Промежуточные узлы пересылают данные дальше по списку. Финальный узел
+получает сообщение с исходным отправителем в `src`.
+
+## Карта
+
+```c
+jnet_map_entry map[64];
+size_t n = jnet_node_map_snapshot(node, map, 64);
+
+for (size_t i = 0; i < n; ++i) {
+    /* map[i].id, map[i].coords, map[i].latency_ms, map[i].flags */
+}
+```
+
+События:
+
+```c
+cfg.on_map_event = on_map_event;
+```
+
+События: `ADDED`, `REMOVED`, `COORDS_CHANGED`, `PARENT_CHANGED`,
+`UPDATED`.
+
+## Роли узлов
+
+Локально можно пометить узел:
+
+```c
+jnet_node_set_map_flags(node, &id,
+    JNET_MAP_FLAG_FEDERATION | JNET_MAP_FLAG_RELAY);
+```
+
+Это метаданные приложения. jnet не проверяет их по сети.
+
+## Ошибки
+
+Все ошибки — отрицательные числа:
+
+- `JNET_ERR_INVALID` — неверные аргументы;
+- `JNET_ERR_NOMEM` — нет памяти;
+- `JNET_ERR_FULL` — очередь заполнена;
+- `JNET_ERR_AGAIN` — повторите позже;
+- `JNET_ERR_TIMEOUT` — истекло время;
+- `JNET_ERR_NO_ROUTE` — маршрут неизвестен;
+- `JNET_ERR_LIMIT` — превышен размер.
+
+Проверяйте `jnet_status_str()` для человекочитаемого текста.
+
+## Что важно помнить
+
+- один узел — один event loop;
+- callbacks синхронные;
+- нельзя вызывать `jnet_node_tick()` из callback;
+- `jnet_node_destroy()` освобождает узлы, сессии и потоки;
+- приложение владеет reactor, identity и сетевым backend'ом.

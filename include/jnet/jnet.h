@@ -1,0 +1,37 @@
+#ifndef JNET_H
+#define JNET_H
+
+#include "jnet/address.h"
+#include "jnet/api.h"
+#include "jnet/alloc.h"
+#include "jnet/bloom.h"
+#include "jnet/completion.h"
+#include "jnet/crypto.h"
+#include "jnet/dht.h"
+#include "jnet/dht_msg.h"
+#include "jnet/dht_lookup.h"
+#include "jnet/export.h"
+#include "jnet/identity_file.h"
+#include "jnet/io.h"
+#include "jnet/json.h"
+#include "jnet/link.h"
+#include "jnet/locator.h"
+#include "jnet/net.h"
+#include "jnet/node.h"
+#include "jnet/reactor.h"
+#include "jnet/route.h"
+#include "jnet/session.h"
+#include "jnet/sim.h"
+#include "jnet/status.h"
+#include "jnet/stream.h"
+#include "jnet/tcp.h"
+#include "jnet/tcp_client.h"
+#include "jnet/types.h"
+#include "jnet/wire.h"
+
+#define JNET_VERSION_MAJOR 0
+#define JNET_VERSION_MINOR 1
+#define JNET_VERSION_PATCH 0
+#define JNET_VERSION_STRING "0.1.0-dev"
+
+#endif /* JNET_H */

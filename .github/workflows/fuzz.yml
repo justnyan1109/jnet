@@ -1,0 +1,38 @@
+name: fuzz-build
+
+on:
+  push:
+  pull_request:
+
+env:
+  JNET_CRYPTO: classic
+
+jobs:
+  fuzz-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang libssl-dev
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_COMPILER=clang
+          -DJNET_CRYPTO_OPENSSL=ON
+          -DJNET_BUILD_FUZZERS=ON
+          -DJNET_WARNINGS_AS_ERRORS=ON
+      - name: Build fuzz targets
+        run: >
+          cmake --build build --target
+          fuzz_wire fuzz_route fuzz_link fuzz_ironwood fuzz_session
+          fuzz_json fuzz_node_channel
+      - name: Smoke run
+        run: |
+          ./build/fuzz_wire -runs=2000 fuzz/corpus/wire
+          ./build/fuzz_route -runs=2000 fuzz/corpus/route
+          ./build/fuzz_link -runs=1000 fuzz/corpus/link
+          ./build/fuzz_ironwood -runs=2000 fuzz/corpus/ironwood
+          ./build/fuzz_session -runs=1000 fuzz/corpus/session
+          ./build/fuzz_json -runs=1000 fuzz/corpus/json
+          ./build/fuzz_node_channel -runs=1000 fuzz/corpus/node_channel
