@@ -54,6 +54,13 @@ jobs:
           cp build/jnet build/jnet-tun build/jnet-stack build/jnetctl \
              build/jnet-mesh build/jnet-node build/jnet-socks "dist/${NAME}/"
           cp -r examples docs LICENSE COPYING README.md CHANGELOG.md "dist/${NAME}/"
+          mkdir -p "dist/${NAME}/licenses"
+          cp third_party/lwip/COPYING "dist/${NAME}/licenses/lwip.txt"
+          cp third_party/ironwood/LICENSE "dist/${NAME}/licenses/ironwood.txt"
+          cp third_party/wintun/COPYING "dist/${NAME}/licenses/wintun.txt"
+          cp third_party/wintun/prebuilt-binaries-license.txt \
+             "dist/${NAME}/licenses/wintun-binaries.txt"
+          cp /tmp/liboqs/LICENSE.txt "dist/${NAME}/licenses/liboqs.txt" 2>/dev/null || true
           tar -C dist -czf "dist/${NAME}.tar.gz" "${NAME}"
       - uses: actions/upload-artifact@v4
         with:
@@ -108,6 +115,12 @@ jobs:
              build/jnet-socks.exe "dist/${NAME}/"
           cp /mingw64/bin/libcrypto-*.dll "dist/${NAME}/" 2>/dev/null || true
           cp -r examples docs LICENSE COPYING README.md CHANGELOG.md "dist/${NAME}/"
+          mkdir -p "dist/${NAME}/licenses"
+          cp third_party/lwip/COPYING "dist/${NAME}/licenses/lwip.txt"
+          cp third_party/ironwood/LICENSE "dist/${NAME}/licenses/ironwood.txt"
+          cp third_party/wintun/COPYING "dist/${NAME}/licenses/wintun.txt"
+          cp third_party/wintun/prebuilt-binaries-license.txt \
+             "dist/${NAME}/licenses/wintun-binaries.txt"
           cat > "dist/${NAME}/WINTUN.txt" <<'EOF'
           Windows TUN needs the official wintun.dll from https://www.wintun.net/.
           It is not bundled in this archive. Put wintun.dll next to jnet-tun.exe.
@@ -161,6 +174,13 @@ jobs:
           cp build/jnet build/jnet-tun build/jnet-stack build/jnetctl \
              build/jnet-mesh build/jnet-node build/jnet-socks "dist/${NAME}/"
           cp -r examples docs LICENSE COPYING README.md CHANGELOG.md "dist/${NAME}/"
+          mkdir -p "dist/${NAME}/licenses"
+          cp third_party/lwip/COPYING "dist/${NAME}/licenses/lwip.txt"
+          cp third_party/ironwood/LICENSE "dist/${NAME}/licenses/ironwood.txt"
+          cp third_party/wintun/COPYING "dist/${NAME}/licenses/wintun.txt"
+          cp third_party/wintun/prebuilt-binaries-license.txt \
+             "dist/${NAME}/licenses/wintun-binaries.txt"
+          cp /tmp/liboqs/LICENSE.txt "dist/${NAME}/licenses/liboqs.txt" 2>/dev/null || true
           tar -C dist -czf "dist/${NAME}.tar.gz" "${NAME}"
       - uses: actions/upload-artifact@v4
         with:
