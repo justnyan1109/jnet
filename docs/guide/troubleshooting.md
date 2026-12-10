@@ -82,8 +82,16 @@ curl -v http://127.0.0.1:7600/v1/health
 
 ## Windows: `wintun.dll` не найден
 
-Положите `wintun.dll` рядом с исполняемым файлом или укажите путь в `PATH`.
-Архитектура DLL должна совпадать с программой.
+В репозитории DLL больше нет. Скачайте официальный архив с
+[wintun.net](https://www.wintun.net/) и положите `wintun.dll` рядом с
+исполняемым файлом или укажите путь в `PATH`. Архитектура DLL должна
+совпадать с программой.
+
+При сборке можно сразу передать путь:
+
+```powershell
+cmake -S . -B build -G Ninja -DJNET_WINTUN_DLL=C:\path\to\wintun.dll
+```
 
 ## Тесты падают
 
@@ -97,6 +105,13 @@ curl -v http://127.0.0.1:7600/v1/health
 
 ```sh
 ctest --test-dir build-linux -R 'node_stream' --output-on-failure
+```
+
+Если CMake не находит `third_party/lwip`, `third_party/wintun` или
+`third_party/ironwood`:
+
+```sh
+git submodule update --init --recursive
 ```
 
 Тесты, чувствительные к времени, помечены `RUN_SERIAL`. На перегруженной

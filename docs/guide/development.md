@@ -2,6 +2,13 @@
 
 ## Сборка
 
+Репозиторий использует git-сабмодули `third_party/lwip`,
+`third_party/wintun` и `third_party/ironwood`. После клонирования:
+
+```sh
+git submodule update --init --recursive
+```
+
 ```sh
 ./tools/build-linux.sh
 ```

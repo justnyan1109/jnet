@@ -1,54 +1,125 @@
 # jnet
 
-jnet — экспериментальная оверлейная сеть и библиотека на C17. Узлы
-соединяются обычными TCP-соединениями, строят карту сети, находят маршруты
-друг до друга и могут держать сквозные шифрованные сессии.
+jnet — модульная библиотека на C17 для оверлейных сетей. Узлы соединяются
+обычными TCP-соединениями, строят карту сети, находят маршруты и держат
+сквозные шифрованные сессии. Приложение работает через C API и не зависит
+от TUN, SOCKS или системной маршрутизации.
 
-Проще говоря: это «сеть поверх сети». Приложение может отправлять данные
-другому узлу по его идентификатору, не зная, через сколько промежуточных
-узлов пройдёт пакет.
+Библиотека рассчитана на федеративные мессенджеры, распределённые
+приложения и сервисные сети, которым нужен собственный транспорт поверх
+обычного интернета.
 
-Проект вдохновлён Yggdrasil, но не совместим с ним по проводу или адресам.
-Это самостоятельная реализация.
+## Назначение
+
+jnet решает три задачи:
+
+- **связность** — узел адресуется по криптографическому идентификатору, а
+  не по IP-адресу;
+- **маршрутизация** — сеть сама строит карту и находит путь через
+  промежуточные узлы;
+- **защита данных** — линки и сквозные сессии шифруются, ключи обновляются.
+
+jnet не является готовым мессенджером, VPN или системой анонимности. Это
+транспортный слой, на котором такие системы можно строить.
+
+## Ключевые свойства
+
+### Гибридная пост-квантовая криптография
+
+По умолчанию используется гибридная схема:
+
+| Назначение | Алгоритм |
+|---|---|
+| KEM для линков и сессий | X25519 + ML-KEM-768 |
+| Подпись identity | Ed25519 + ML-DSA-65 |
+| AEAD | ChaCha20-Poly1305 |
+| Hash / KDF | SHA-256 / HKDF-SHA256 |
+
+Классическая и пост-квантовая части используются вместе. Отключение PQ
+возможно только явно, через `JNET_CRYPTO=classic`, и предназначено для
+отладки и старых окружений.
+
+Для работы гибридного режима нужен OpenSSL 3.5+ либо сборка с liboqs.
+
+### Сменная маршрутизация
+
+Алгоритм маршрутизации подключается через `jnet_route_algo_ops`. В
+репозитории есть:
+
+- компактный Ironwood — основной режим;
+- полный Ironwood — подробный режим для проверок и исследований;
+- эталонное дерево с flood/Bloom/DHT-lookup — для тестов и сравнения.
+
+Маршрутизацию можно заменить, не меняя API узла.
+
+### Модульные провайдеры и транспорт
+
+- криптопровайдеры: OpenSSL, liboqs, libsodium;
+- транспорт: TCP через `poll`, IOCP или `io_uring`;
+- аллокатор и event loop задаются приложением;
+- TUN и userspace TCP/IP — опциональные инструменты, а не обязательная
+  часть библиотеки.
+
+### Прикладной API
+
+Поверх узла доступны:
+
+- каналы — небольшие сообщения с номером канала;
+- потоки — надёжная последовательность байт со скользящим окном;
+- явный маршрут — список узлов, через которые нужно отправить данные;
+- карта сети — идентификаторы, координаты, parent/root, задержки и роли;
+- подтверждения доставки для каналов и явных путей;
+- необязательный cover traffic и задержка перед следующим hop'ом.
 
 ## Что уже работает
 
 - идентичность узла и адрес `jnet:<hex>`;
-- TCP-соединения между узлами;
-- маршрутизация через несколько промежуточных узлов;
-- сквозные шифрованные сессии с прямой секретностью;
-- передача небольших сообщений по каналам;
-- надёжный поток данных, похожий на TCP;
-- карта сети: узлы, координаты, задержки, роли;
+- TCP-линки с взаимной аутентификацией;
+- Ironwood: координаты, Bloom-фильтры, поиск пути, события карты;
+- сквозные сессии с PFS, ratchet, replay window и rekey;
+- каналы и надёжные потоки через несколько промежуточных узлов;
+- подтверждения доставки;
 - JSON-конфиг и локальный HTTP/Unix API;
 - панель `jnet Access`;
 - exit-узел с allow/deny-списками и общим секретом;
-- необязательный фоновый трафик между узлами;
-- задержка перед следующим узлом маршрута;
-- явный маршрут из списка узлов;
-- подтверждения доставки;
-- локальные роли узлов в карте сети.
+- `jnet-tun`, `jnet-stack`, `jnet-socks`, `jnet-mesh`;
+- Python-клиент локального API.
 
-Проект ещё не production-ready. Формат провода и API могут меняться.
+Проект находится в стадии `0.1.0-dev`. Формат провода и публичный API
+могут меняться до стабилизации.
 
-## Быстрый старт
+## Сборка
 
-### Linux или WSL
+### Зависимости
+
+`third_party/lwip`, `third_party/wintun` и `third_party/ironwood` — это
+git-сабмодули. Клонируйте репозиторий рекурсивно:
+
+```sh
+git clone --recursive <repo> jnet
+cd jnet
+```
+
+Если репозиторий уже склонирован без сабмодулей:
+
+```sh
+git submodule update --init --recursive
+```
+
+### Linux / WSL
 
 ```sh
 sudo apt update
 sudo apt install build-essential cmake ninja-build libssl-dev pkg-config
-
-git clone <repo> jnet
-cd jnet
 ./tools/build-linux.sh
 ```
 
-Готовые программы появятся в `build-linux/`.
+Готовые программы появятся в `build-linux/`. Каталог можно удалить и
+пересобрать в любой момент.
 
 ### Windows
 
-Нужны MSYS2, MinGW64, CMake, Ninja и OpenSSL:
+Нужны MSYS2 (MinGW64), CMake, Ninja и OpenSSL:
 
 ```powershell
 $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
@@ -56,130 +127,104 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-Для TUN на Windows нужен Wintun и запуск от администратора. Для работы без
-TUN используйте `jnet-stack`.
+Для TUN нужен официальный `wintun.dll` с [wintun.net](https://www.wintun.net/).
+В репозитории DLL нет: положите её рядом с `jnet-tun.exe` или передайте
+путь при сборке:
 
-## Первый запуск без root
+```powershell
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  -DJNET_WINTUN_DLL=C:\path\to\wintun.dll
+```
 
-`jnet-stack` поднимает TCP/IP внутри процесса и даёт локальный SOCKS5.
-Это самый простой способ попробовать сеть.
+Для работы без TUN используйте `jnet-stack`.
+
+## Быстрый старт
+
+`jnet-stack` поднимает userspace TCP/IP и локальный SOCKS5 без root:
 
 ```sh
 ./build-linux/jnet-stack --listen 7500 --id /tmp/jnet.id \
   --api-http 127.0.0.1:7600 --seconds 0
 ```
 
-Проверить, что узел жив:
+Проверка:
 
 ```sh
 ./build-linux/jnet ctl --http 127.0.0.1:7600 status
 curl -s http://127.0.0.1:7600/
 ```
 
-В браузере `http://127.0.0.1:7600/` открывается панель `jnet Access`.
+Панель `jnet Access` открывается по адресу `http://127.0.0.1:7600/`.
 
-## Обычный TUN
+## Использование как библиотеки
 
-TUN нужен, если приложения должны ходить в сеть как в обычную IPv6-сеть.
-На Linux требуются права root или `CAP_NET_ADMIN`.
+Приложение создаёт reactor, identity и узел, затем вызывает
+`jnet_node_tick()` из своего цикла.
 
-```sh
-sudo ./build-linux/jnet access --config examples/jnet-access.json
-```
+```c
+#include <jnet/jnet.h>
 
-Пример конфига лежит в `examples/jnet-access.json`. В нём задаются:
+jnet_crypto_init();
+jnet_net_init();
 
-- файл идентичности;
-- порт для входящих соединений;
-- начальные соседи;
-- имя TUN-интерфейса;
-- адрес и порт локального API.
+jnet_identity_config idcfg = jnet_identity_config_default();
+jnet_identity id;
+jnet_identity_generate(&id, &idcfg);
 
-## Конфиг
+jnet_reactor_config rcfg = jnet_reactor_config_default();
+jnet_reactor *reactor = NULL;
+jnet_reactor_create(&rcfg, &reactor);
 
-Один JSON-файл подходит для `jnet-tun` и `jnet-stack`:
+jnet_node_config cfg = jnet_node_config_default(&id);
+cfg.reactor = reactor;
 
-```json
-{
-  "identity": "/var/lib/jnet/jnet.id",
-  "listen": 7500,
-  "peers": ["203.0.113.10:7500"],
-  "seconds": 0,
-  "tun": { "name": "jnet0", "mtu": 65000 },
-  "api": { "http": "127.0.0.1:7600", "token": "change-me" }
+jnet_node *node = NULL;
+jnet_node_create(&cfg, &node);
+
+for (;;) {
+    jnet_node_tick(node, now_ms());
+    jnet_reactor_run_once(reactor, 5);
 }
 ```
 
-`seconds: 0` означает «работать, пока не остановят».
-
-Подробно: [`docs/guide/configuration.md`](docs/guide/configuration.md).
-
-## API
-
-Локальный API отдаёт JSON и метрики:
-
-```sh
-jnet ctl status
-jnet ctl peers
-jnet ctl metrics
-curl -s http://127.0.0.1:7600/metrics
-```
-
-Управление:
-
-```sh
-jnet ctl add-peer 203.0.113.10:7500
-jnet ctl close-session <node-id>
-```
-
-API слушает только loopback. Если задан токен, его нужно передавать в
-`Authorization: Bearer ...`.
-
-Подробно: [`docs/guide/api.md`](docs/guide/api.md).
-
-## Библиотека
-
-`jnet` можно использовать как C-библиотеку, без TUN и SOCKS.
-
-Основные понятия:
-
-- **узел** — один процесс/участник сети;
-- **сосед** — узел, с которым есть прямое TCP-соединение;
-- **сессия** — сквозное шифрованное соединение с другим узлом;
-- **канал** — небольшое сообщение с номером канала;
-- **поток** — надёжная последовательность байт, похожая на TCP;
-- **карта** — известные узлы, их координаты и задержки;
-- **путь** — явный список узлов, через которые нужно отправить данные.
-
-Пример отправки сообщения:
+Отправка сообщения:
 
 ```c
 jnet_node_send_channel(node, &peer_id, 7, data, len);
 ```
 
-Приём:
+Приём задаётся callback'ом:
 
 ```c
-config.on_channel_message = my_channel_callback;
+cfg.on_channel_message = on_channel_message;
+cfg.ctx = app;
+```
+
+Надёжная доставка:
+
+```c
+uint64_t msg_id;
+jnet_node_send_channel_tracked(node, &peer_id, 7, data, len,
+                               &msg_id, on_delivery, app);
 ```
 
 Надёжный поток:
 
 ```c
-jnet_node_stream *s;
-jnet_node_stream_open(node, &peer_id, &s);
-jnet_node_stream_send(s, data, len, &sent);
-jnet_node_stream_recv(s, buf, sizeof(buf), &got);
+jnet_node_stream *stream = NULL;
+jnet_node_stream_open(node, &peer_id, &stream);
+jnet_node_stream_send(stream, data, len, &sent);
+jnet_node_stream_recv(stream, buf, sizeof(buf), &got);
 ```
 
-Карта:
+Карта сети:
 
 ```c
 jnet_map_entry map[64];
-size_t n = jnet_node_map_snapshot(node, map, 64);
+size_t count = jnet_node_map_snapshot(node, map, 64);
 ```
 
-Полное описание: [`docs/guide/c-api.md`](docs/guide/c-api.md).
+Полное описание API: [`docs/guide/c-api.md`](docs/guide/c-api.md).
 
 ## Инструменты
 
@@ -187,44 +232,34 @@ size_t n = jnet_node_map_snapshot(node, map, 64);
 |---|---|
 | `jnet` | единая команда-запускалка |
 | `jnet-tun` | обычный TUN-узел |
-| `jnet-stack` | userspace TCP/IP + SOCKS5, без root |
+| `jnet-stack` | userspace TCP/IP + SOCKS5 без root |
 | `jnetctl` | клиент локального API |
 | `jnet-mesh` | демонстрационная mesh-сеть |
-| `jnet-node` | маленький пример узла |
-| `jnet-socks` | старый SOCKS-путь |
+| `jnet-node` | минимальный пример узла |
+| `jnet-socks` | SOCKS-путь для совместимости |
 
-Примеры:
+## Документация
 
-```sh
-jnet tun --config examples/jnet-tun.json
-jnet stack --config examples/jnet-stack.json
-jnet access --config examples/jnet-access.json
-jnet ctl status
-```
-
-## Где читать дальше
-
-- [`docs/guide/`](docs/guide/) — понятное руководство;
 - [`docs/guide/getting-started.md`](docs/guide/getting-started.md) — запуск;
-- [`docs/guide/concepts.md`](docs/guide/concepts.md) — как устроена сеть;
+- [`docs/guide/concepts.md`](docs/guide/concepts.md) — устройство сети;
 - [`docs/guide/c-api.md`](docs/guide/c-api.md) — API для приложений;
 - [`docs/guide/configuration.md`](docs/guide/configuration.md) — JSON-конфиг;
 - [`docs/guide/api.md`](docs/guide/api.md) — HTTP/Unix API и метрики;
-- [`docs/guide/exit.md`](docs/guide/exit.md) — exit-узлы и доступ;
-- [`docs/guide/privacy.md`](docs/guide/privacy.md) — что видно, что скрыто;
-- [`docs/guide/troubleshooting.md`](docs/guide/troubleshooting.md) — если не работает;
-- [`docs/architecture.md`](docs/architecture.md) — как устроен jnet;
-- [`docs/security.md`](docs/security.md) — безопасность и ограничения;
-- [`docs/README.md`](docs/README.md) — карта документации.
+- [`docs/guide/exit.md`](docs/guide/exit.md) — exit-узлы;
+- [`docs/guide/privacy.md`](docs/guide/privacy.md) — что защищено, что видно;
+- [`docs/guide/troubleshooting.md`](docs/guide/troubleshooting.md) — диагностика;
+- [`docs/guide/development.md`](docs/guide/development.md) — сборка и тесты;
+- [`docs/architecture.md`](docs/architecture.md) — слои и компоненты;
+- [`docs/security.md`](docs/security.md) — модель угроз и ограничения.
 
 ## Ограничения
 
-- это не production-сеть и не замена Tor;
-- анонимность ограничена: cover traffic и явный путь помогают, но
-  полноценного mixnet нет;
-- формат провода пока экспериментальный;
+- проект экспериментальный и не проходил внешний аудит;
+- формат провода и API могут меняться;
+- jnet не заменяет Tor и не скрывает факт связи от глобального наблюдателя;
+- cover traffic и задержка — примитивы, а не полноценный mixnet;
+- маршрутные подписи остаются Ed25519, PQ-стойкость заявлена для payload;
 - Windows TUN требует Wintun и прав администратора;
-- multi-core и очень большие сети отдельно не оптимизировались;
 - федеративный мессенджер — отдельный проект `junq-messenger`.
 
 ## Лицензия
@@ -234,22 +269,9 @@ jnet распространяется по GNU Lesser General Public License v3.
 - [`LICENSE`](LICENSE) — LGPLv3;
 - [`COPYING`](COPYING) — GPLv3 (текст, на который ссылается LGPLv3).
 
-Если вы используете jnet как библиотеку, ваша программа может оставаться
-на своей лицензии, но изменения в самом jnet и статическая/динамическая
-линковка регулируются LGPLv3.
+Сторонние компоненты сохраняют свои лицензии:
 
-### Исключения
-
-- `src/route/ironwood/` и `third_party/ironwood/` — Mozilla Public
-  License 2.0, эти файлы не перелицензируются в LGPL;
-- `third_party/lwip/` — собственная лицензия lwIP;
-- остальные сторонние компоненты сохраняют свои лицензии.
-
-## Разработка
-
-```sh
-./tools/build-linux.sh
-```
-
-Скрипт собирает все инструменты и запускает тесты.
-Подробности: [`docs/guide/development.md`](docs/guide/development.md).
+- `src/route/ironwood/` и `third_party/ironwood/` — MPL-2.0;
+- `third_party/lwip/` — лицензия lwIP;
+- `third_party/wintun/` — GPLv2/MIT для исходников; `wintun.dll` с
+  wintun.net распространяется по отдельной лицензии.

@@ -42,11 +42,11 @@ ip netns exec nsB ip addr add 10.10.0.2/24 dev vethB
 ip netns exec nsB ip link set vethB up
 
 rm -f /tmp/jnA.id /tmp/jnB.id
-ip netns exec nsA env JNET_CRYPTO=${JNET_CRYPTO:-classic} "$BIN" \
+ip netns exec nsA "$BIN" \
     --listen 7502 --tun jn0 --id /tmp/jnA.id --seconds 60 >/tmp/tunA.log 2>&1 &
 APID=$!
 sleep 2
-ip netns exec nsB env JNET_CRYPTO=${JNET_CRYPTO:-classic} "$BIN" \
+ip netns exec nsB "$BIN" \
     --connect 10.10.0.1:7502 --tun jn0 --id /tmp/jnB.id --seconds 60 >/tmp/tunB.log 2>&1 &
 BPID=$!
 sleep 4

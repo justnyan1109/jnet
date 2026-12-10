@@ -4,22 +4,24 @@ on:
   push:
   pull_request:
 
-env:
-  JNET_CRYPTO: classic
-
 jobs:
   fuzz-build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y ninja-build clang libssl-dev
+      - name: Install liboqs
+        run: ./tools/ci-install-liboqs.sh
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Debug
           -DCMAKE_C_COMPILER=clang
           -DJNET_CRYPTO_OPENSSL=ON
+          -DJNET_CRYPTO_LIBOQS=ON
           -DJNET_BUILD_FUZZERS=ON
           -DJNET_WARNINGS_AS_ERRORS=ON
       - name: Build fuzz targets

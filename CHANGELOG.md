@@ -4,6 +4,14 @@
 
 Первый публичный снимок. API и формат провода ещё могут меняться.
 
+### Сборка
+
+- `third_party/lwip`, `third_party/wintun` и `third_party/ironwood` —
+  официальные git-сабмодули;
+- клонирование: `git clone --recursive`;
+- `wintun.dll` не входит в репозиторий: скачивается с wintun.net и
+  передаётся через `-DJNET_WINTUN_DLL=...`.
+
 ### Сеть и маршрутизация
 
 - идентичность узла и адрес `jnet:<hex>`;

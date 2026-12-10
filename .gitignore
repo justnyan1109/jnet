@@ -19,7 +19,6 @@ compile_commands.json
 *.a
 *.lib
 *.dll
-!third_party/wintun/bin/**/*.dll
 *.dylib
 *.so
 *.exe

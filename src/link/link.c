@@ -338,8 +338,12 @@ jnet_link_config jnet_link_config_default(const jnet_identity *identity,
         c.kem_alg = JNET_ALG_KEM_X25519;
     } else if (mode != NULL && strcmp(mode, "composed") == 0) {
         c.kem_alg = JNET_ALG_KEM_X25519_MLKEM768_COMPOSED;
-    } else {
+    } else if (jnet_crypto_supports(JNET_ALG_KEM_HYBRID_X25519_MLKEM768)) {
         c.kem_alg = JNET_ALG_KEM_HYBRID_X25519_MLKEM768;
+    } else {
+        /* Hybrid is the default. Fall back to the backend-independent
+         * composition when OpenSSL does not expose the native hybrid. */
+        c.kem_alg = JNET_ALG_KEM_X25519_MLKEM768_COMPOSED;
     }
     c.aead_alg = JNET_ALG_AEAD_CHACHA20_POLY1305;
     c.hash_alg = JNET_ALG_HASH_SHA256;

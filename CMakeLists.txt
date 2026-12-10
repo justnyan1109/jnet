@@ -88,7 +88,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 elseif(WIN32)
     target_sources(jnet PRIVATE src/tun/tun_windows.c)
     target_include_directories(jnet PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/wintun/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/wintun/api
     )
 else()
     target_sources(jnet PRIVATE src/tun/tun_stub.c)
@@ -609,11 +609,23 @@ if(JNET_BUILD_TOOLS)
         else()
             set(JNET_WINTUN_ARCH x86)
         endif()
-        add_custom_command(TARGET jnet-tun POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${CMAKE_CURRENT_SOURCE_DIR}/third_party/wintun/bin/${JNET_WINTUN_ARCH}/wintun.dll"
-                "$<TARGET_FILE_DIR:jnet-tun>/wintun.dll"
-        )
+        set(JNET_WINTUN_DLL "" CACHE FILEPATH
+            "Path to an official wintun.dll downloaded from wintun.net")
+        if(NOT JNET_WINTUN_DLL AND
+           EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/wintun/bin/${JNET_WINTUN_ARCH}/wintun.dll")
+            set(JNET_WINTUN_DLL
+                "${CMAKE_CURRENT_SOURCE_DIR}/third_party/wintun/bin/${JNET_WINTUN_ARCH}/wintun.dll")
+        endif()
+        if(JNET_WINTUN_DLL)
+            add_custom_command(TARGET jnet-tun POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${JNET_WINTUN_DLL}"
+                    "$<TARGET_FILE_DIR:jnet-tun>/wintun.dll"
+            )
+        else()
+            message(STATUS
+                "wintun.dll is not bundled; download it from wintun.net and place it next to jnet-tun.exe, or pass -DJNET_WINTUN_DLL=...")
+        endif()
     endif()
     if(NOT MSVC)
         target_compile_options(jnet-tun PRIVATE

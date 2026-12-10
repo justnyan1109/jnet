@@ -1,0 +1,9 @@
+[submodule "third_party/lwip"]
+	path = third_party/lwip
+	url = https://github.com/lwip-tcpip/lwip.git
+[submodule "third_party/wintun"]
+	path = third_party/wintun
+	url = https://github.com/WireGuard/wintun.git
+[submodule "third_party/ironwood"]
+	path = third_party/ironwood
+	url = https://github.com/Arceliar/ironwood.git

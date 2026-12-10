@@ -4,13 +4,9 @@ on:
   push:
   pull_request:
 
-# GitHub runners ship OpenSSL 3.0 without ML-KEM/ML-DSA. The default
-# PQ-first identity/session requires OpenSSL 3.5+ or liboqs, so CI runs the
-# classic compatibility path. PQ builds are covered locally with OpenSSL 3.5
-# and with -DJNET_CRYPTO_LIBOQS=ON.
-env:
-  JNET_CRYPTO: classic
-
+# Linux jobs build liboqs so the default hybrid (X25519 + ML-KEM-768,
+# Ed25519 + ML-DSA-65) is tested on runners whose system OpenSSL is older
+# than 3.5. Windows/macOS runners keep the classic compatibility path.
 jobs:
   linux:
     runs-on: ubuntu-latest
@@ -19,14 +15,19 @@ jobs:
         compiler: [gcc, clang]
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y ninja-build libssl-dev
+      - name: Install liboqs
+        run: ./tools/ci-install-liboqs.sh
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Debug
           -DCMAKE_C_COMPILER=${{ matrix.compiler }}
           -DJNET_CRYPTO_OPENSSL=ON
+          -DJNET_CRYPTO_LIBOQS=ON
           -DJNET_WARNINGS_AS_ERRORS=ON
       - name: Build
         run: cmake --build build
@@ -37,15 +38,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - name: Install dependencies
         run: >
           sudo apt-get update &&
           sudo apt-get install -y ninja-build libssl-dev liburing-dev pkg-config
+      - name: Install liboqs
+        run: ./tools/ci-install-liboqs.sh
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Debug
           -DJNET_CRYPTO_OPENSSL=ON
+          -DJNET_CRYPTO_LIBOQS=ON
           -DJNET_IO_URING=ON
           -DJNET_WARNINGS_AS_ERRORS=ON
       - name: Build
@@ -57,15 +63,26 @@ jobs:
 
   sanitizers:
     runs-on: ubuntu-latest
+    env:
+      # Functional tests intentionally keep some global test fixtures alive
+      # until process exit. LeakSanitizer is a separate local/CI task; keep
+      # ASan and UBSan enabled here.
+      ASAN_OPTIONS: detect_leaks=0
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y ninja-build libssl-dev
+      - name: Install liboqs
+        run: ./tools/ci-install-liboqs.sh
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Debug
           -DJNET_CRYPTO_OPENSSL=ON
+          -DJNET_CRYPTO_LIBOQS=ON
           -DJNET_SANITIZE=ON
           -DJNET_WARNINGS_AS_ERRORS=ON
       - name: Build
@@ -75,11 +92,15 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    env:
+      JNET_CRYPTO: classic
     defaults:
       run:
         shell: msys2 {0}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
@@ -102,8 +123,12 @@ jobs:
 
   macos:
     runs-on: macos-latest
+    env:
+      JNET_CRYPTO: classic
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - name: Install dependencies
         run: brew install ninja openssl@3
       - name: Configure

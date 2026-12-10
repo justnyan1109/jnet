@@ -7,8 +7,15 @@
 ```sh
 sudo apt update
 sudo apt install build-essential cmake ninja-build libssl-dev pkg-config
+git clone --recursive <repo> jnet
 cd jnet
 ./tools/build-linux.sh
+```
+
+Если клонировал без `--recursive`:
+
+```sh
+git submodule update --init --recursive
 ```
 
 Готовые программы:
@@ -34,6 +41,15 @@ cmake --build build
 
 Для TUN на Windows нужен [Wintun](https://www.wintun.net/) и запуск от
 администратора. Без TUN используйте `jnet-stack`.
+
+`wintun.dll` больше не лежит в репозитории: скачайте официальный архив с
+[wintun.net](https://www.wintun.net/) и положите DLL рядом с `jnet-tun.exe`
+или передайте путь при сборке:
+
+```powershell
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  -DJNET_WINTUN_DLL=C:\path\to\wintun.dll
+```
 
 ## 2. Запустить узел без root
 
