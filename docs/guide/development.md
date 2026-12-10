@@ -117,8 +117,8 @@ docs/                документация
 
 - `JNET_RTRACE=1` — таймлайн маршрутов;
 - `JNET_PROFILE=1` — счётчики по слоям;
-- `jnet ctl metrics` — метрики;
-- `jnet ctl peers` — соседи и RTT.
+- `jnetctl metrics` — метрики;
+- `jnetctl peers` — соседи и RTT.
 
 ## Лицензия
 

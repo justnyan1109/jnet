@@ -155,7 +155,7 @@ Windows — IOCP. Есть readiness-fallback.
 
 Опционально собираются:
 
-- `jnet-tun` — обычный TUN-узел;
+- `jnet` — обычный TUN-узел;
 - `jnet-stack` — userspace TCP/IP и SOCKS5 без root;
 - `jnet-socks` — старый SOCKS-путь.
 

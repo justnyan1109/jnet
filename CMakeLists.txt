@@ -563,18 +563,6 @@ if(JNET_BUILD_TOOLS)
         endif()
     endif()
 
-    add_executable(jnet-cli EXCLUDE_FROM_ALL tools/jnet.c)
-    set_target_properties(jnet-cli PROPERTIES OUTPUT_NAME jnet)
-    target_compile_definitions(jnet-cli PRIVATE JNET_VERSION="${PROJECT_VERSION}")
-    if(NOT MSVC)
-        target_compile_options(jnet-cli PRIVATE
-            -Wall -Wextra -Wpedantic -Wshadow
-        )
-        if(JNET_WARNINGS_AS_ERRORS)
-            target_compile_options(jnet-cli PRIVATE -Werror)
-        endif()
-    endif()
-
     add_executable(jnet-mesh EXCLUDE_FROM_ALL tools/jnet-mesh.c)
     target_link_libraries(jnet-mesh PRIVATE jnet)
     if(NOT MSVC)
@@ -601,6 +589,7 @@ if(JNET_BUILD_TOOLS)
         tools/jnet-tun.c
         tools/jnet_config.c
     )
+    set_target_properties(jnet-tun PROPERTIES OUTPUT_NAME jnet)
     target_link_libraries(jnet-tun PRIVATE jnet)
     if(WIN32)
         if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|ARM64|aarch64")
@@ -625,7 +614,7 @@ if(JNET_BUILD_TOOLS)
             )
         else()
             message(STATUS
-                "wintun.dll is not bundled; download it from wintun.net and place it next to jnet-tun.exe, or pass -DJNET_WINTUN_DLL=...")
+                "wintun.dll is not bundled; download it from wintun.net and place it next to jnet.exe, or pass -DJNET_WINTUN_DLL=...")
         endif()
     endif()
     if(NOT MSVC)

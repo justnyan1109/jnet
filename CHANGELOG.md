@@ -46,7 +46,7 @@
 - JSON-конфиг;
 - локальный HTTP/Unix API и Prometheus-метрики;
 - `jnetctl` и панель `jnet Access`;
-- `jnet-tun`, `jnet-stack`, `jnet-socks`, `jnet-mesh`;
+- `jnet`, `jnet-stack`, `jnet-socks`, `jnet-mesh`;
 - exit-узел с allow/deny-списками и общим секретом;
 - Python-клиент локального API.
 

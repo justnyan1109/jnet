@@ -82,7 +82,7 @@ jnet не является готовым мессенджером, VPN или �
 - JSON-конфиг и локальный HTTP/Unix API;
 - панель `jnet Access`;
 - exit-узел с allow/deny-списками и общим секретом;
-- `jnet-tun`, `jnet-stack`, `jnet-socks`, `jnet-mesh`;
+- `jnet`, `jnet-stack`, `jnet-socks`, `jnet-mesh`;
 - Python-клиент локального API.
 
 Проект находится в стадии `0.1.0-dev`. Формат провода и публичный API
@@ -128,7 +128,7 @@ cmake --build build
 ```
 
 Для TUN нужен официальный `wintun.dll` с [wintun.net](https://www.wintun.net/).
-В репозитории DLL нет: положите её рядом с `jnet-tun.exe` или передайте
+В репозитории DLL нет: положите её рядом с `jnet.exe` или передайте
 путь при сборке:
 
 ```powershell
@@ -150,7 +150,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
 Проверка:
 
 ```sh
-./build-linux/jnet ctl --http 127.0.0.1:7600 status
+./build-linux/jnetctl --http 127.0.0.1:7600 status
 curl -s http://127.0.0.1:7600/
 ```
 
@@ -230,8 +230,7 @@ size_t count = jnet_node_map_snapshot(node, map, 64);
 
 | Программа | Назначение |
 |---|---|
-| `jnet` | CLI с подкомандами `tun`, `stack`, `access`, `ctl`, `run` |
-| `jnet-tun` | обычный TUN-узел |
+| `jnet` | основной TUN-узел |
 | `jnet-stack` | userspace TCP/IP + SOCKS5 без root |
 | `jnetctl` | клиент локального API |
 | `jnet-mesh` | демонстрационная mesh-сеть |
@@ -270,7 +269,7 @@ size_t count = jnet_node_map_snapshot(node, map, 64);
 - Windows x86_64;
 - macOS arm64.
 
-В каждом архиве — `jnet`, `jnet-tun`, `jnet-stack`, `jnetctl`, `jnet-mesh`,
+В каждом архиве — `jnet`, `jnet-stack`, `jnetctl`, `jnet-mesh`,
 `jnet-node`, `jnet-socks`, примеры, документация и лицензии. Windows-архив
 не содержит `wintun.dll`: её нужно скачать с wintun.net.
 

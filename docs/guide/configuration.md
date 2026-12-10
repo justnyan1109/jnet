@@ -1,10 +1,10 @@
 # JSON-конфиг
 
-`jnet-tun`, `jnet-stack` и `jnet` читают один JSON-файл:
+`jnet` и `jnet-stack` читают один JSON-файл:
 
 ```sh
-jnet tun --config jnet.json
-jnet stack --config jnet.json
+jnet --config jnet.json
+jnet-stack --config jnet.json
 ```
 
 Флаги командной строки имеют приоритет над файлом.

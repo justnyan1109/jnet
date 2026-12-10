@@ -15,18 +15,18 @@
 - на Windows нет нужных DLL;
 - для TUN нужен Wintun/root, но `jnet-stack` TUN не использует.
 
-## `jnet-tun` пишет `tun open failed`
+## `jnet` пишет `tun open failed`
 
 Нужны права:
 
 ```sh
-sudo ./build-linux/jnet-tun --listen 7500 --tun jnet0
+sudo ./build-linux/jnet --listen 7500 --tun jnet0
 ```
 
 На Windows:
 
 - запустить от администратора;
-- проверить наличие `wintun.dll` рядом с `jnet-tun.exe`;
+- проверить наличие `wintun.dll` рядом с `jnet.exe`;
 - попробовать имя интерфейса `jnet`.
 
 ## Нет соседей
@@ -34,7 +34,7 @@ sudo ./build-linux/jnet-tun --listen 7500 --tun jnet0
 Проверьте:
 
 ```sh
-jnet ctl peers
+jnetctl peers
 ```
 
 Если пусто:
@@ -57,7 +57,7 @@ if (jnet_node_has_route(node, &dst)) {
 Если маршрута нет долго:
 
 - проверьте, что узлы видят друг друга через соседей;
-- проверьте карту: `jnet ctl peers`;
+- проверьте карту: `jnetctl peers`;
 - проверьте, что используется одна версия протокола.
 
 ## Сообщение не доходит
@@ -121,7 +121,7 @@ git submodule update --init --recursive
 
 - `JNET_RTRACE=1` — таймлайн маршрутов;
 - `JNET_PROFILE=1` — счётчики по слоям;
-- `jnet ctl metrics` — метрики;
-- `jnet ctl peers` — соседи и RTT.
+- `jnetctl metrics` — метрики;
+- `jnetctl peers` — соседи и RTT.
 
 Подробно: [`development.md`](development.md), [`api.md`](api.md).

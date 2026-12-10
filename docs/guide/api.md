@@ -1,14 +1,14 @@
 # API и метрики
 
-У `jnet-tun` и `jnet-stack` есть локальный API. Он нужен для панели,
+У `jnet` и `jnet-stack` есть локальный API. Он нужен для панели,
 скриптов и мониторинга.
 
 ## Запуск
 
 ```sh
-jnet tun --api-http 127.0.0.1:7600
-jnet tun --api-http 127.0.0.1:7600 --api-unix /run/jnet.sock
-jnet tun --api-http 127.0.0.1:7600 --api-token secret
+jnet --api-http 127.0.0.1:7600
+jnet --api-http 127.0.0.1:7600 --api-unix /run/jnet.sock
+jnet --api-http 127.0.0.1:7600 --api-token secret
 ```
 
 API слушает **только loopback**. Unix socket доступен на Linux/macOS.
@@ -17,18 +17,18 @@ TLS нет: это локальный интерфейс.
 ## Клиент `jnetctl`
 
 ```sh
-jnet ctl status
-jnet ctl peers
-jnet ctl sessions
-jnet ctl metrics
-jnet ctl add-peer 203.0.113.10:7500
-jnet ctl close-session <node-id>
+jnetctl status
+jnetctl peers
+jnetctl sessions
+jnetctl metrics
+jnetctl add-peer 203.0.113.10:7500
+jnetctl close-session <node-id>
 ```
 
 Если задан токен:
 
 ```sh
-jnet ctl --token secret status
+jnetctl --token secret status
 ```
 
 Или:
