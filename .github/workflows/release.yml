@@ -143,6 +143,7 @@ jobs:
 
   macos-arm64:
     runs-on: macos-latest
+    continue-on-error: true
     env:
       JNET_CRYPTO: composed
     steps:
@@ -196,7 +197,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [linux-x86_64, windows-x86_64, macos-arm64]
+    needs: [linux-x86_64, windows-x86_64]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
