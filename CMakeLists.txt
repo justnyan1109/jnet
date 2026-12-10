@@ -661,6 +661,13 @@ if(JNET_BUILD_TOOLS)
             ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lwip/src/include
             ${CMAKE_CURRENT_SOURCE_DIR}/src/netstack
         )
+        if(WIN32)
+            # lwIP's htons/htonl macros conflict with winsock2.h declarations.
+            # lwIP internals call lwip_htonl directly, so the macros are not
+            # needed by jnet-stack.
+            target_compile_definitions(jnet-stack PRIVATE
+                LWIP_DONT_PROVIDE_BYTEORDER_FUNCTIONS)
+        endif()
         if(NOT MSVC)
             target_compile_options(jnet-stack PRIVATE
                 -Wall -Wextra -Wpedantic -Wshadow

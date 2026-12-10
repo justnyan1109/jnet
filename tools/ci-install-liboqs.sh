@@ -21,7 +21,8 @@ cmake -S "${src}" -B "${build}" -G Ninja \
     -DOQS_BUILD_ONLY_LIB=ON \
     -DOQS_MINIMAL_BUILD="KEM_ml_kem_768;SIG_ml_dsa_65" \
     -DOQS_USE_OPENSSL=OFF
-cmake --build "${build}" -j"$(nproc)"
+jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)"
+cmake --build "${build}" -j"${jobs}"
 if [ "${prefix}" = "/usr/local" ]; then
     sudo cmake --install "${build}"
 else
