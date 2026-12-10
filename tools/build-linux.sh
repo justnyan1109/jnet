@@ -15,4 +15,4 @@ cmake --build build-linux --target \
 
 ctest --test-dir build-linux --output-on-failure -j"${JNET_JOBS:-4}"
 
-echo "binaries: build-linux/{jnet,jnet-tun,jnet-stack,jnetctl,...}"
+echo "binaries: build-linux/{jnet,jnet-stack,jnetctl,...}"
