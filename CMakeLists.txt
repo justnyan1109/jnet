@@ -9,6 +9,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(JNET_BUILD_TESTS "Build unit and simulation tests" ON)
+option(JNET_BUILD_ALL_TESTS "Build extra and slow integration tests" OFF)
 option(JNET_USE_CCACHE "Use ccache for C compilations when available" ON)
 option(JNET_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(JNET_SANITIZE "Enable ASan/UBSan on GCC/Clang" OFF)
@@ -199,7 +200,12 @@ endif()
 
 if(JNET_BUILD_TESTS)
     enable_testing()
-    foreach(test_name types crypto crypto_backends crypto_compose sigpipe route wire stream reactor io completion locator ironwood_codec sim sim_star sim_50 sim_random sim_ironwood sim_lookup_scale sim_coords path_seq lookup_throttle route_full bloom dht dht_lookup dht_iter dht_msg fuzz_wire fuzz_route fuzz_session)
+    set(JNET_FAST_TESTS
+        types crypto crypto_backends crypto_compose sigpipe route wire stream
+        reactor io completion locator ironwood_codec sim path_seq
+        lookup_throttle route_full bloom dht dht_lookup dht_iter dht_msg
+        fuzz_wire fuzz_route fuzz_session)
+    foreach(test_name ${JNET_FAST_TESTS})
         add_executable(test_${test_name} tests/test_${test_name}.c)
         target_link_libraries(test_${test_name} PRIVATE jnet)
         if(NOT MSVC)
@@ -209,6 +215,23 @@ if(JNET_BUILD_TESTS)
         endif()
         add_test(NAME ${test_name} COMMAND test_${test_name})
     endforeach()
+
+    if(JNET_BUILD_ALL_TESTS)
+        set(JNET_EXTRA_TESTS
+            sim_star sim_50 sim_random sim_ironwood sim_lookup_scale
+            sim_coords)
+        foreach(test_name ${JNET_EXTRA_TESTS})
+            add_executable(test_${test_name} tests/test_${test_name}.c)
+            target_link_libraries(test_${test_name} PRIVATE jnet)
+            if(NOT MSVC)
+                target_compile_options(test_${test_name} PRIVATE
+                    -Wall -Wextra -Wpedantic -Wshadow
+                )
+            endif()
+            add_test(NAME ${test_name} COMMAND test_${test_name})
+        endforeach()
+        set_tests_properties(${JNET_EXTRA_TESTS} PROPERTIES LABELS slow)
+    endif()
 
     # Heavy routing regressions stay available but are not needed for every
     # local loop; check-fast runs everything else in parallel.
@@ -428,6 +451,7 @@ if(JNET_BUILD_TESTS)
         add_test(NAME node_stream COMMAND test_node_stream)
         set_tests_properties(node_stream PROPERTIES RUN_SERIAL TRUE)
 
+        if(JNET_BUILD_ALL_TESTS)
         add_executable(test_node_path tests/test_node_path.c)
         target_link_libraries(test_node_path PRIVATE jnet)
         if(NOT MSVC)
@@ -471,6 +495,9 @@ if(JNET_BUILD_TESTS)
         set_tests_properties(node_multihop_full PROPERTIES
                              RUN_SERIAL TRUE
                              ENVIRONMENT "JNET_BACKEND_FULL=1")
+        set_tests_properties(node_path node_cover node_multihop
+                             node_multihop_full PROPERTIES LABELS slow)
+        endif()
 
         add_executable(test_node_peers tests/test_node_peers.c)
         target_link_libraries(test_node_peers PRIVATE jnet)
@@ -496,12 +523,9 @@ if(JNET_BUILD_TESTS)
         endif()
         add_test(NAME node_routing COMMAND test_node_routing)
 
-        set_tests_properties(sim_lookup_scale node_multihop node_multihop_full
-                             PROPERTIES LABELS slow)
-
         # The readiness/completion parity test and the explicit-backend TCP
         # IO test share one loopback scenario implementation.
-        foreach(tcp_test_target test_tcp_io test_tcp_parity)
+        foreach(tcp_test_target test_tcp_io)
             add_executable(${tcp_test_target}
                 tests/${tcp_test_target}.c tests/tcp_scenario.c
             )
@@ -516,7 +540,22 @@ if(JNET_BUILD_TESTS)
             endif()
         endforeach()
         add_test(NAME tcp_io COMMAND test_tcp_io)
-        add_test(NAME tcp_parity COMMAND test_tcp_parity)
+        if(JNET_BUILD_ALL_TESTS)
+            add_executable(test_tcp_parity
+                tests/test_tcp_parity.c tests/tcp_scenario.c
+            )
+            target_link_libraries(test_tcp_parity PRIVATE jnet)
+            if(NOT MSVC)
+                target_compile_options(test_tcp_parity PRIVATE
+                    -Wall -Wextra -Wpedantic -Wshadow
+                )
+                if(JNET_WARNINGS_AS_ERRORS)
+                    target_compile_options(test_tcp_parity PRIVATE -Werror)
+                endif()
+            endif()
+            add_test(NAME tcp_parity COMMAND test_tcp_parity)
+            set_tests_properties(tcp_parity PROPERTIES LABELS slow)
+        endif()
         if(WIN32)
             add_test(NAME tcp_io_iocp COMMAND test_tcp_io iocp)
         endif()

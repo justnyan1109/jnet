@@ -27,6 +27,7 @@ jobs:
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Debug
+          -DJNET_BUILD_ALL_TESTS=ON
           -DCMAKE_C_COMPILER=${{ matrix.compiler }}
           -DJNET_CRYPTO_OPENSSL=ON
           -DJNET_CRYPTO_LIBOQS=ON
@@ -52,6 +53,7 @@ jobs:
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Debug
+          -DJNET_BUILD_ALL_TESTS=ON
           -DJNET_CRYPTO_OPENSSL=ON
           -DJNET_CRYPTO_LIBOQS=ON
           -DJNET_IO_URING=ON
@@ -83,6 +85,7 @@ jobs:
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Debug
+          -DJNET_BUILD_ALL_TESTS=ON
           -DJNET_CRYPTO_OPENSSL=ON
           -DJNET_CRYPTO_LIBOQS=ON
           -DJNET_SANITIZE=ON
@@ -116,6 +119,7 @@ jobs:
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Debug
+          -DJNET_BUILD_ALL_TESTS=ON
           -DJNET_CRYPTO_OPENSSL=ON
           -DJNET_WARNINGS_AS_ERRORS=ON
       - name: Build
@@ -137,6 +141,7 @@ jobs:
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Debug
+          -DJNET_BUILD_ALL_TESTS=ON
           -DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)
           -DJNET_CRYPTO_OPENSSL=ON
           -DJNET_WARNINGS_AS_ERRORS=ON

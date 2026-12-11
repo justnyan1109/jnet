@@ -30,6 +30,17 @@ ctest --test-dir build --output-on-failure
 ctest --test-dir build-linux --output-on-failure
 ```
 
+По умолчанию собираются основные быстрые тесты. Тяжёлые интеграционные и
+simulation-тесты включаются отдельно:
+
+```sh
+cmake -S . -B build-full -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DJNET_BUILD_ALL_TESTS=ON
+cmake --build build-full -j4
+ctest --test-dir build-full --output-on-failure
+```
+
 Основные группы:
 
 - `node` — два узла: соседи, сессии, каналы, карта;
