@@ -112,7 +112,7 @@ Cover-трафик и задержка — **opt-in**. По умолчанию �
 | `api.unix` | путь | нет | Unix socket API (POSIX) |
 | `api.token` | строка | пусто | токен `Authorization: Bearer ...` |
 
-API слушает только loopback. Если задан ``api.token``, клиент должен передать его
+API слушает только loopback. Если задан `api.token`, клиент должен передать его
 явно или через `JNET_API_TOKEN`.
 
 ## Пароль от ключей
