@@ -20,6 +20,7 @@ TLS нет: это локальный интерфейс.
 jnetctl status
 jnetctl peers
 jnetctl sessions
+jnetctl map
 jnetctl metrics
 jnetctl add-peer 203.0.113.10:7500
 jnetctl close-session <node-id>
@@ -42,6 +43,7 @@ export JNET_API_TOKEN=secret
 ```sh
 curl -s http://127.0.0.1:7600/v1/status
 curl -s http://127.0.0.1:7600/v1/peers
+curl -s http://127.0.0.1:7600/v1/map
 curl -s http://127.0.0.1:7600/metrics
 curl -s --unix-socket /run/jnet.sock http://localhost/v1/health
 ```
@@ -62,6 +64,7 @@ curl -s -H 'Authorization: Bearer secret' \
   "ok": true,
   "role": "tun",
   "node_id": "....",
+  "ipv6": "....",
   "peers": 2,
   "sessions": 2,
   "uptime_s": 42
@@ -70,11 +73,17 @@ curl -s -H 'Authorization: Bearer secret' \
 
 ### `/v1/peers`
 
-Список соседей: идентификатор, линк, up/down, RTT, байты, сессия.
+Список соседей: идентификатор, IPv6, линк, up/down, RTT, байты, сессия.
 
 ### `/v1/sessions`
 
 Список установленных сквозных сессий.
+
+### `/v1/map`
+
+Карта сети: `id`, `parent`, `root`, `coords`, `depth`, `latency_ms`,
+`last_seen_ms`, `flags` и `ipv6`. Поле `total` показывает полное число
+записей, даже если в ответ попали не все (сейчас до 96).
 
 ### `/v1/identity`
 

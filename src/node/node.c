@@ -3905,7 +3905,14 @@ size_t jnet_node_map_snapshot(const jnet_node *node, jnet_map_entry *out,
     }
     route_total = jnet_route_map_snapshot(node->route, out, max);
     if (out == NULL) {
-        return route_total + (size_t)NODE_MAX_KEYS;
+        size_t keys = 0;
+
+        for (i = 0; i < NODE_MAX_KEYS; ++i) {
+            if (node->keys[i].used) {
+                ++keys;
+            }
+        }
+        return route_total + keys;
     }
     written = route_total < max ? route_total : max;
     for (i = 0; i < written; ++i) {

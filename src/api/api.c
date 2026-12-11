@@ -63,6 +63,16 @@ static void api_id_hex(const jnet_node_id *id, char out[65])
     out[JNET_NODE_ID_SIZE * 2u] = '\0';
 }
 
+static void api_id_ipv6(const jnet_node_id *id, char out[64])
+{
+    uint8_t addr[16];
+
+    out[0] = '\0';
+    if (jnet_address_ipv6(id, addr) == JNET_OK) {
+        (void)jnet_address_ipv6_format(addr, out, 64);
+    }
+}
+
 static int api_append(char *buf, size_t cap, size_t *used, const char *fmt, ...)
 {
     va_list ap;
@@ -191,18 +201,21 @@ static int api_parse_id(const char *text, jnet_node_id *id)
 static int api_status(const jnet_api *api, char *body, size_t cap)
 {
     char id[65];
+    char ipv6[64] = "";
     size_t used = 0;
     time_t now = time(NULL);
 
     if (api->self != NULL) {
         api_id_hex(api->self, id);
+        api_id_ipv6(api->self, ipv6);
     } else {
         id[0] = '\0';
     }
     if (!api_append(body, cap, &used,
                     "{\"ok\":true,\"role\":\"%s\",\"node_id\":\"%s\","
-                    "\"peers\":%zu,\"sessions\":%zu,\"uptime_s\":%lld}\n",
-                    api->role, id,
+                    "\"ipv6\":\"%s\",\"peers\":%zu,\"sessions\":%zu,"
+                    "\"uptime_s\":%lld}\n",
+                    api->role, id, ipv6,
                     jnet_node_list_peers(api->node, NULL, 0),
                     jnet_node_session_count(api->node),
                     (long long)(now >= api->created ? now - api->created : 0))) {
@@ -245,19 +258,21 @@ static int api_peers(const jnet_api *api, char *body, size_t cap)
     for (i = 0; i < count; ++i) {
         jnet_node_peer_stats st;
         char id[65];
+        char ipv6[64] = "";
         int session;
 
         if (jnet_node_peer_stats_get(api->node, i, &st) != JNET_OK) {
             continue;
         }
         api_id_hex(&st.id, id);
+        api_id_ipv6(&st.id, ipv6);
         session = jnet_node_session_is_established(api->node, &st.id);
         if (!api_append(body, cap, &used,
-                        "%s{\"id\":\"%s\",\"link\":%u,\"up\":%s,"
+                        "%s{\"id\":\"%s\",\"ipv6\":\"%s\",\"link\":%u,\"up\":%s,"
                         "\"epoch\":%u,\"bytes_sent\":%llu,"
                         "\"bytes_received\":%llu,\"rtt_ms\":%u,"
                         "\"last_rx_ms\":%u,\"session\":%s}",
-                        i == 0 ? "" : ",", id, (unsigned)st.link,
+                        i == 0 ? "" : ",", id, ipv6, (unsigned)st.link,
                         st.up ? "true" : "false", (unsigned)st.epoch,
                         (unsigned long long)st.bytes_sent,
                         (unsigned long long)st.bytes_received,
@@ -283,19 +298,99 @@ static int api_sessions(const jnet_api *api, char *body, size_t cap)
     }
     for (i = 0; i < count; ++i) {
         char id[65];
+        char ipv6[64] = "";
 
         if (!peers[i].session_established) {
             continue;
         }
         api_id_hex(&peers[i].id, id);
+        api_id_ipv6(&peers[i].id, ipv6);
         if (!api_append(body, cap, &used,
-                        "%s{\"peer\":\"%s\",\"established\":true}", 
-                        first ? "" : ",", id)) {
+                        "%s{\"peer\":\"%s\",\"ipv6\":\"%s\","
+                        "\"established\":true}",
+                        first ? "" : ",", id, ipv6)) {
             return 0;
         }
         first = 0;
     }
     return api_append(body, cap, &used, "]}\n");
+}
+
+#define API_MAP_MAX 96u
+
+static int api_map(const jnet_api *api, char *body, size_t cap)
+{
+    jnet_map_entry *entries = NULL;
+    size_t total = jnet_node_map_snapshot(api->node, NULL, 0);
+    size_t max = total < API_MAP_MAX ? total : API_MAP_MAX;
+    size_t used = 0;
+    size_t emitted = 0;
+    size_t i;
+
+    if (max != 0) {
+        entries = (jnet_map_entry *)calloc(max, sizeof(*entries));
+        if (entries == NULL) {
+            return 0;
+        }
+        (void)jnet_node_map_snapshot(api->node, entries, max);
+    }
+    if (!api_append(body, cap, &used, "{\"map\":[")) {
+        free(entries);
+        return 0;
+    }
+    for (i = 0; i < max; ++i) {
+        char id[65];
+        char parent[65] = "";
+        char root[65] = "";
+        char ipv6[64] = "";
+        size_t j;
+
+        if (jnet_node_id_is_zero(&entries[i].id)) {
+            continue;
+        }
+        api_id_hex(&entries[i].id, id);
+        if (!jnet_node_id_is_zero(&entries[i].parent)) {
+            api_id_hex(&entries[i].parent, parent);
+        }
+        if (!jnet_node_id_is_zero(&entries[i].root)) {
+            api_id_hex(&entries[i].root, root);
+        }
+        if (jnet_address_ipv6_format(entries[i].ipv6, ipv6,
+                                     sizeof(ipv6)) != JNET_OK) {
+            ipv6[0] = '\0';
+        }
+        if (!api_append(body, cap, &used,
+                        "%s{\"id\":\"%s\",\"parent\":\"%s\",\"root\":\"%s\","
+                        "\"coords\":[",
+                        emitted == 0 ? "" : ",", id, parent, root)) {
+            free(entries);
+            return 0;
+        }
+        for (j = 0; j < entries[i].coords_len &&
+                    j < JNET_MAP_MAX_COORDS; ++j) {
+            if (!api_append(body, cap, &used, "%s%llu", j == 0 ? "" : ",",
+                            (unsigned long long)entries[i].coords[j])) {
+                free(entries);
+                return 0;
+            }
+        }
+        if (!api_append(body, cap, &used,
+                        "],\"depth\":%u,\"latency_ms\":%u,"
+                        "\"last_seen_ms\":%llu,\"flags\":%u,"
+                        "\"ipv6\":\"%s\"}",
+                        (unsigned)entries[i].depth,
+                        (unsigned)entries[i].latency_ms,
+                        (unsigned long long)entries[i].last_seen_ms,
+                        (unsigned)entries[i].flags, ipv6)) {
+            free(entries);
+            return 0;
+        }
+        ++emitted;
+    }
+    free(entries);
+    return api_append(body, cap, &used,
+                      "],\"total\":%zu,\"truncated\":%s}\n", emitted,
+                      total > max ? "true" : "false");
 }
 
 static int api_metrics(const jnet_api *api, char *body, size_t cap)
@@ -342,24 +437,26 @@ static int api_metrics(const jnet_api *api, char *body, size_t cap)
     for (i = 0; i < peer_count; ++i) {
         jnet_node_peer_stats st;
         char id[65];
+        char ipv6[64] = "";
         int session;
 
         if (jnet_node_peer_stats_get(api->node, i, &st) != JNET_OK) {
             continue;
         }
         api_id_hex(&st.id, id);
+        api_id_ipv6(&st.id, ipv6);
         session = jnet_node_session_is_established(api->node, &st.id);
         if (!api_append(body, cap, &used,
-                        "jnet_peer_up{peer=\"%s\",link=\"%u\"} %d\n"
-                        "jnet_peer_session_established{peer=\"%s\"} %d\n"
-                        "jnet_peer_bytes_sent_total{peer=\"%s\"} %llu\n"
-                        "jnet_peer_bytes_received_total{peer=\"%s\"} %llu\n"
-                        "jnet_peer_rtt_milliseconds{peer=\"%s\"} %u\n",
-                        id, (unsigned)st.link, st.up ? 1 : 0, id,
-                        session ? 1 : 0, id,
-                        (unsigned long long)st.bytes_sent, id,
-                        (unsigned long long)st.bytes_received, id,
-                        (unsigned)st.rtt_ms)) {
+                        "jnet_peer_up{peer=\"%s\",ipv6=\"%s\",link=\"%u\"} %d\n"
+                        "jnet_peer_session_established{peer=\"%s\",ipv6=\"%s\"} %d\n"
+                        "jnet_peer_bytes_sent_total{peer=\"%s\",ipv6=\"%s\"} %llu\n"
+                        "jnet_peer_bytes_received_total{peer=\"%s\",ipv6=\"%s\"} %llu\n"
+                        "jnet_peer_rtt_milliseconds{peer=\"%s\",ipv6=\"%s\"} %u\n",
+                        id, ipv6, (unsigned)st.link, st.up ? 1 : 0,
+                        id, ipv6, session ? 1 : 0,
+                        id, ipv6, (unsigned long long)st.bytes_sent,
+                        id, ipv6, (unsigned long long)st.bytes_received,
+                        id, ipv6, (unsigned)st.rtt_ms)) {
             return 0;
         }
     }
@@ -510,6 +607,8 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
                     ok = api_peers(api, body, sizeof(body));
                 } else if (strcmp(path, "/v1/sessions") == 0) {
                     ok = api_sessions(api, body, sizeof(body));
+                } else if (strcmp(path, "/v1/map") == 0) {
+                    ok = api_map(api, body, sizeof(body));
                 } else if (strcmp(path, "/metrics") == 0) {
                     ok = api_metrics(api, body, sizeof(body));
                     content_type = "text/plain; version=0.0.4";
