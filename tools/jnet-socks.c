@@ -822,7 +822,6 @@ int main(int argc, char **argv)
     ncfg.io = st.io;
     ncfg.initial_peers = &peer;
     ncfg.initial_peer_count = 1;
-    ncfg.announce_interval_ms = 500;
     ncfg.on_message = js_on_message;
     ncfg.on_session_message = js_on_session_message;
     ncfg.ctx = &st;

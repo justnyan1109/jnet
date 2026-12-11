@@ -2143,10 +2143,15 @@ jnet_node_config jnet_node_config_default(const jnet_identity *identity)
     config.backlog = 16;
     config.reconnect_ms = 1000;
     config.reconnect_max_ms = 5000;
-    config.keepalive_ms = 1000;
+    config.keepalive_ms = 5000;
     config.handshake_timeout_ms = NODE_SESSION_HANDSHAKE_TIMEOUT_MS;
     config.rekey_interval_ms = 3600000;
-    config.rtt_interval_ms = 1000;
+    config.rtt_interval_ms = 5000;
+    /* Topology changes announce immediately. This interval is only a
+     * low-rate refresh so an idle two-node link does not spend most of its
+     * bandwidth on full Bloom-filter announces. */
+    config.announce_interval_ms = 10000;
+    config.parent_timeout_ms = 30000;
     config.routing = JNET_NODE_ROUTING_IRONWOOD;
     return config;
 }

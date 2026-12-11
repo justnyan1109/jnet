@@ -317,7 +317,6 @@ int main(int argc, char **argv)
     ncfg.disable_route_ack = 1;
     ncfg.initial_peers = peers;
     ncfg.initial_peer_count = peer_count;
-    ncfg.announce_interval_ms = 200;
     ncfg.cover_interval_ms = cover_interval_ms;
     ncfg.cover_size = cover_size;
     ncfg.path_delay_max_ms = path_delay_max_ms;
