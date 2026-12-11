@@ -6,7 +6,7 @@ Exit — узел, который выпускает трафик в обычн�
 ## Клиент
 
 ```sh
-jnet --connect exit.example:7500 --tun jnet0 \
+jnet tun --connect exit.example:7500 --tun jnet0 \
   --exit <exit-node-id>
 ```
 
@@ -48,7 +48,7 @@ iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE
 ### Разрешить только свои
 
 ```sh
-jnet --listen 7500 --tun jnet0 \
+jnet tun --listen 7500 --tun jnet0 \
   --exit-allow <client-id-1> \
   --exit-allow <client-id-2>
 ```
@@ -58,7 +58,7 @@ jnet --listen 7500 --tun jnet0 \
 ### Запретить плохие
 
 ```sh
-jnet --listen 7500 --tun jnet0 \
+jnet tun --listen 7500 --tun jnet0 \
   --exit-deny <bad-id>
 ```
 
@@ -68,12 +68,12 @@ Deny имеет приоритет над allow.
 
 ```sh
 # exit
-jnet --listen 7500 --tun jnet0 \
+jnet tun --listen 7500 --tun jnet0 \
   --exit-secret 'long-random-secret' \
   --exit-allow <client-id>
 
 # client
-jnet --connect exit.example:7500 --tun jnet0 \
+jnet tun --connect exit.example:7500 --tun jnet0 \
   --exit <exit-node-id> \
   --exit-secret 'long-random-secret'
 ```

@@ -1,14 +1,14 @@
 # API и метрики
 
-У `jnet` и `jnet-stack` есть локальный API. Он нужен для панели,
+У `jnet tun` и `jnet stack` есть локальный API. Он нужен для панели,
 скриптов и мониторинга.
 
 ## Запуск
 
 ```sh
-jnet --api-http 127.0.0.1:7600
-jnet --api-http 127.0.0.1:7600 --api-unix /run/jnet.sock
-jnet --api-http 127.0.0.1:7600 --api-token secret
+jnet tun --api-http 127.0.0.1:7600
+jnet tun --api-http 127.0.0.1:7600 --api-unix /run/jnet.sock
+jnet tun --api-http 127.0.0.1:7600 --api-token secret
 ```
 
 API слушает **только loopback**. Unix socket доступен на Linux/macOS.

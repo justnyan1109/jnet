@@ -30,6 +30,8 @@ typedef struct jnet_tool_config {
     uint16_t mtu;
     int have_tun_name;
     int have_mtu;
+    int install_routes;
+    int have_install_routes;
     int have_exit;
     char exit_id[65];
     char exit_secret[256];

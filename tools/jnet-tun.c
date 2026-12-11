@@ -27,6 +27,9 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <sys/wait.h>
+#include <unistd.h>
 #endif
 
 #define TUN_MAX_MAPS 64
@@ -37,6 +40,55 @@
 #define TUN_EXIT_REAUTH_MS 60000u
 #define TUN_EXIT_HASH_SIZE 32u
 #define TUN_PACKET_MAX 65536
+
+#ifndef _WIN32
+static int run_ip(char *const argv[])
+{
+    pid_t pid = fork();
+    int status = 0;
+
+    if (pid < 0) {
+        return -1;
+    }
+    if (pid == 0) {
+        execvp("ip", argv);
+        _exit(127);
+    }
+    if (waitpid(pid, &status, 0) < 0) {
+        return -1;
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+static int install_tun_routes(const char *name, const char *self_ipv6)
+{
+    char addr_arg[96];
+    char *link_args[] = { "ip", "link", "set", "dev", (char *)name, "up",
+                          NULL };
+    char *route_args[] = { "ip", "-6", "route", "replace", "600::/7",
+                           "dev", (char *)name, NULL };
+    char *addr_args[] = { "ip", "-6", "addr", "replace", addr_arg,
+                          "dev", (char *)name, NULL };
+
+    if (run_ip(link_args) != 0) {
+        fprintf(stderr, "warning: ip link set %s up failed\n", name);
+    }
+    if (self_ipv6 != NULL && self_ipv6[0] != '\0') {
+        snprintf(addr_arg, sizeof(addr_arg), "%s/128", self_ipv6);
+        if (run_ip(addr_args) != 0) {
+            fprintf(stderr, "warning: ip -6 addr replace %s failed\n",
+                    addr_arg);
+        }
+    }
+    if (run_ip(route_args) != 0) {
+        fprintf(stderr, "warning: ip -6 route replace 600::/7 dev %s failed\n",
+                name);
+        return -1;
+    }
+    printf("route=600::/7 dev %s\n", name);
+    return 0;
+}
+#endif
 
 typedef struct tun_exit_auth {
     jnet_node_id id;
@@ -576,6 +628,7 @@ static void usage(const char *prog)
         "          [--exit NODE_ID] [--exit-secret SECRET]\n"
         "          [--exit-allow NODE_ID ...] [--exit-deny NODE_ID ...]\n"
         "          [--id PATH]\n"
+        "          [--install-routes]\n"
         "          [--config PATH] [--api-http HOST:PORT] [--api-unix PATH]\n"
         "          [--api-token TOKEN]\n"
         "          [--cover-ms N] [--cover-size N]\n"
@@ -620,12 +673,14 @@ int main(int argc, char **argv)
     uint32_t cover_interval_ms = 0;
     uint16_t cover_size = 512;
     uint32_t path_delay_max_ms = 0;
+    int install_routes = 0;
     jnet_api *api = NULL;
     jnet_time_ms start;
     jnet_time_ms now;
     int i;
     char idtext[65];
     char ipv6text[64];
+    char tun_actual[32] = "";
 
     memset(&st, 0, sizeof(st));
     memset(&tcfg, 0, sizeof(tcfg));
@@ -659,6 +714,9 @@ int main(int argc, char **argv)
         }
         if (file_cfg.have_tun_name) {
             tun_name = file_cfg.tun_name;
+        }
+        if (file_cfg.have_install_routes) {
+            install_routes = file_cfg.install_routes;
         }
         if (file_cfg.have_exit) {
             if (!parse_id(file_cfg.exit_id, &st.exit_id)) {
@@ -752,6 +810,8 @@ int main(int argc, char **argv)
             seconds = (int)strtol(argv[++i], NULL, 10);
         } else if (strcmp(argv[i], "--id") == 0 && i + 1 < argc) {
             id_path = argv[++i];
+        } else if (strcmp(argv[i], "--install-routes") == 0) {
+            install_routes = 1;
         } else if (strcmp(argv[i], "--map") == 0 && i + 1 < argc) {
             char *arg = argv[++i];
             char *eq = strchr(arg, '=');
@@ -937,8 +997,16 @@ int main(int argc, char **argv)
 
         if (jnet_tun_name(st.tun, name, sizeof(name)) == JNET_OK) {
             printf("tun=%s mtu=%u\n", name, (unsigned)jnet_tun_mtu(st.tun));
+            snprintf(tun_actual, sizeof(tun_actual), "%s", name);
         }
     }
+#ifndef _WIN32
+    if (install_routes && tun_actual[0] != '\0') {
+        (void)install_tun_routes(tun_actual, ipv6text);
+    }
+#else
+    (void)install_routes;
+#endif
     /*
      * Register the TUN fd with the reactor where the platform exposes one
      * (Linux). Otherwise drain_tun only runs after reactor_run_once() returns,

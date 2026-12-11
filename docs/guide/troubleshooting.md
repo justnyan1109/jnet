@@ -20,7 +20,7 @@
 Нужны права:
 
 ```sh
-sudo ./build-linux/jnet --listen 7500 --tun jnet0
+sudo ./build-linux/jnet tun --listen 7500 --tun jnet0
 ```
 
 На Windows:

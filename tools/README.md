@@ -6,7 +6,7 @@
 
 | Программа | Назначение |
 |---|---|
-| `jnet` | основной TUN-узел |
+| `jnet` | универсальный CLI: `tun`, `stack`, `socks`, `ctl`, `identity`, `route` |
 | `jnet-stack` | userspace TCP/IP + SOCKS5 без root |
 | `jnetctl` | клиент локального HTTP/Unix API |
 | `jnet-mesh` | демонстрационная mesh-сеть |
@@ -14,9 +14,11 @@
 | `jnet-socks` | SOCKS-путь для совместимости |
 
 ```sh
-jnet --config examples/jnet-tun.json
-jnet-stack --config examples/jnet-stack.json
-jnetctl status
+jnet tun --config examples/jnet-tun.json
+jnet stack --config examples/jnet-stack.json
+jnet ctl status
+jnet identity --id /var/lib/jnet/node.id
+jnet route install --tun jnet0
 ```
 
 ## jnet-node demo
@@ -38,20 +40,20 @@ jnetctl status
 Оба печатают `node=...`, `io=iocp` (или `poll`), `link established,
 peer=...`, `message(...)`.
 
-## jnet / jnet-stack: JSON config и API
+## jnet tun / jnet stack: JSON config и API
 
-Оба бинарника принимают `--config PATH` (см. `docs/guide/configuration.md`)
-и умеют поднять локальный HTTP/Unix JSON API:
+`jnet tun` и `jnet stack` принимают `--config PATH` (см.
+`docs/guide/configuration.md`) и умеют поднять локальный HTTP/Unix JSON API:
 
 ```sh
-jnet --config examples/jnet-tun.json
-jnet-stack --config examples/jnet-stack.json
+jnet tun --config examples/jnet-tun.json
+jnet stack --config examples/jnet-stack.json
 ```
 
 Или без файла:
 
 ```sh
-jnet --listen 7500 --tun jnet0 --mtu 65000 \
+jnet tun --listen 7500 --tun jnet0 --mtu 65000 \
   --api-http 127.0.0.1:7600 --api-unix /run/jnet.sock \
   --api-token secret
 ```

@@ -48,7 +48,7 @@ jobs:
       - name: Build tools
         run: >
           cmake --build build -j4 --target
-          jnet-tun jnet-stack jnetctl jnet-mesh jnet-node jnet-socks
+          jnet-tun jnet-cli jnet-stack jnetctl jnet-mesh jnet-node jnet-socks
       - name: Test
         run: ctest --test-dir build --output-on-failure -j4
       - name: Package
@@ -59,7 +59,7 @@ jobs:
           VERSION="${VERSION#v}"
           NAME="jnet-${VERSION}-linux-x86_64"
           mkdir -p "dist/${NAME}"
-          cp build/jnet build/jnet-stack build/jnetctl \
+          cp build/jnet build/jnet-daemon build/jnet-stack build/jnetctl \
              build/jnet-mesh build/jnet-node build/jnet-socks "dist/${NAME}/"
           cp -r examples docs LICENSE COPYING README.md CHANGELOG.md "dist/${NAME}/"
           mkdir -p "dist/${NAME}/licenses"
@@ -108,7 +108,7 @@ jobs:
       - name: Build tools
         run: >
           cmake --build build -j4 --target
-          jnet-tun jnet-stack jnetctl jnet-mesh jnet-node jnet-socks
+          jnet-tun jnet-cli jnet-stack jnetctl jnet-mesh jnet-node jnet-socks
       - name: Test
         run: ctest --test-dir build --output-on-failure -j4
       - name: Package
@@ -119,7 +119,7 @@ jobs:
           VERSION="${VERSION#v}"
           NAME="jnet-${VERSION}-windows-x86_64"
           mkdir -p "dist/${NAME}"
-          cp build/jnet.exe build/jnet-stack.exe \
+          cp build/jnet.exe build/jnet-daemon.exe build/jnet-stack.exe \
              build/jnetctl.exe build/jnet-mesh.exe build/jnet-node.exe \
              build/jnet-socks.exe "dist/${NAME}/"
           cp /mingw64/bin/libcrypto-*.dll "dist/${NAME}/" 2>/dev/null || true
@@ -132,7 +132,7 @@ jobs:
              "dist/${NAME}/licenses/wintun-binaries.txt"
           cat > "dist/${NAME}/WINTUN.txt" <<'EOF'
           Windows TUN needs the official wintun.dll from https://www.wintun.net/.
-          It is not bundled in this archive. Put wintun.dll next to jnet.exe.
+          It is not bundled in this archive. Put wintun.dll next to jnet-daemon.exe.
           jnet-stack does not need it.
           EOF
           cd dist

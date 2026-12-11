@@ -22,6 +22,7 @@ git submodule update --init --recursive
 
 ```text
 build-linux/jnet
+build-linux/jnet-daemon
 build-linux/jnet-stack
 build-linux/jnetctl
 ```
@@ -82,7 +83,7 @@ TUN нужен, если вы хотите ходить в сеть как в о
 На Linux нужен root или `CAP_NET_ADMIN`.
 
 ```sh
-sudo ./build-linux/jnet --config examples/jnet-access.json
+sudo ./build-linux/jnet tun --config examples/jnet-access.json
 ```
 
 В конфиге задаются идентичность, порт, соседи и параметры TUN.
@@ -114,9 +115,9 @@ jnetctl --http 127.0.0.1:7601 peers
 ## 5. Если нужен файл конфигурации
 
 ```sh
-jnet --config examples/jnet-tun.json
-jnet-stack --config examples/jnet-stack.json
-jnet --config examples/jnet-access.json
+jnet tun --config examples/jnet-tun.json
+jnet stack --config examples/jnet-stack.json
+jnet tun --config examples/jnet-access.json
 ```
 
 Подробно: [configuration.md](configuration.md).

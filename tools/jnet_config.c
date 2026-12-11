@@ -158,6 +158,14 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
                              sizeof(cfg->tun_name))) {
         cfg->have_tun_name = 1;
     }
+    {
+        int install_routes = 0;
+
+        if (jnet_json_get_bool(json, "tun.install_routes", &install_routes)) {
+            cfg->install_routes = install_routes != 0;
+            cfg->have_install_routes = 1;
+        }
+    }
     if (jnet_json_get_uint64(json, "tun.mtu", &value)) {
         if (value < 1280u || value > JNET_SESSION_MAX_PAYLOAD) {
             config_error(err, err_cap, "tun.mtu out of range");
