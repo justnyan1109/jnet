@@ -179,7 +179,7 @@ int main(void)
         jnet_node_nat_stats stats = jnet_node_get_nat_stats(node_a);
 
         CHECK(stats.candidates_received >= 2);
-        CHECK(stats.punch_attempts != 0);
+        CHECK(stats.punch_attempts >= 2);
     }
 
     jnet_node_destroy(node_b);

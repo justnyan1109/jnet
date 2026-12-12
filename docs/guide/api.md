@@ -24,6 +24,7 @@ jnetctl streams
 jnetctl map
 jnetctl routes
 jnetctl policy
+jnetctl candidates
 jnetctl settings
 jnetctl metrics
 jnetctl add-peer 203.0.113.10:7500
@@ -128,6 +129,25 @@ hop для `dst`. Пустой список означает, что кэш пу
 
 Эффективные не-секретные настройки: транспорт, routing, интервалы, лимиты и
 флаги отключения. Секреты, ключи и identity сюда не попадают.
+
+### `/v1/candidates`
+
+Очередь auto-punch:
+
+```json
+{
+  "peer": "...",
+  "ip": "203.0.113.7",
+  "port": 4242,
+  "kind": "srflx",
+  "priority": 10,
+  "attempts": 1,
+  "expires_ms": 123456
+}
+```
+
+Поля: `peer`, `ip`, `port`, `kind`, `priority`, `attempts`, `expires_ms`.
+`kind` — `host`, `srflx` или `relay`.
 
 ### `/v1/identity`
 
