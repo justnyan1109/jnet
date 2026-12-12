@@ -272,6 +272,17 @@ jnet route remove --tun jnet0
 
 Например, `--listen 7501` переопределит `"listen": 7500` из файла.
 
+Ключевые параметры можно задать и в командной строке:
+
+```sh
+jnet stack --listen 7501 --transport udp
+jnet stack --connect 203.0.113.10:7500 --routing tree_dht
+jnet tun --config /etc/jnet/jnet.json --blocklist /var/lib/jnet/policy.txt
+```
+
+Поддерживаются `--transport tcp|udp`,
+`--routing ironwood|tree_dht|tree_flood` и `--blocklist PATH`.
+
 ## Проверка конфига
 
 ```sh

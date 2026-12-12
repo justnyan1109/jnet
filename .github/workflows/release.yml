@@ -70,6 +70,13 @@ jobs:
              "dist/${NAME}/licenses/wintun-binaries.txt"
           cp /tmp/liboqs/LICENSE.txt "dist/${NAME}/licenses/liboqs.txt" 2>/dev/null || true
           tar -C dist -czf "dist/${NAME}.tar.gz" "${NAME}"
+      - name: Smoke test package
+        run: |
+          set -eu
+          mkdir -p /tmp/jnet-smoke
+          tar -xzf dist/*.tar.gz -C /tmp/jnet-smoke
+          /tmp/jnet-smoke/*/jnet version
+          /tmp/jnet-smoke/*/jnet crypto check
       - uses: actions/upload-artifact@v4
         with:
           name: jnet-linux-x86_64
@@ -137,6 +144,13 @@ jobs:
           EOF
           cd dist
           cmake -E tar cf "${NAME}.zip" --format=zip "${NAME}"
+      - name: Smoke test package
+        run: |
+          set -eu
+          cd dist
+          cmake -E tar xf *.zip
+          ./jnet-*/jnet.exe version
+          ./jnet-*/jnet.exe crypto check
       - uses: actions/upload-artifact@v4
         with:
           name: jnet-windows-x86_64

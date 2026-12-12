@@ -643,6 +643,8 @@ static void usage(const char *prog)
         "          [--api-token TOKEN]\n"
         "          [--cover-ms N] [--cover-size N]\n"
         "          [--path-delay-ms N]\n"
+        "          [--transport tcp|udp] [--routing ironwood|tree_dht|tree_flood]\n"
+        "          [--blocklist PATH]\n"
         "  Example:\n"
         "    %s --listen 7500 --tun jnet0\n"
         "  IPv4 internet exit:\n"
@@ -683,6 +685,12 @@ int main(int argc, char **argv)
     uint32_t cover_interval_ms = 0;
     uint16_t cover_size = 512;
     uint32_t path_delay_max_ms = 0;
+    jnet_transport_kind transport = JNET_TRANSPORT_TCP;
+    jnet_node_routing routing = JNET_NODE_ROUTING_IRONWOOD;
+    int have_transport = 0;
+    int have_routing = 0;
+    char blocklist[512] = "";
+    int have_blocklist = 0;
     int install_routes = 0;
     jnet_api *api = NULL;
     jnet_time_ms start;
@@ -913,6 +921,35 @@ int main(int argc, char **argv)
             cover_size = (uint16_t)strtoul(argv[++i], NULL, 10);
         } else if (strcmp(argv[i], "--path-delay-ms") == 0 && i + 1 < argc) {
             path_delay_max_ms = (uint32_t)strtoul(argv[++i], NULL, 10);
+        } else if (strcmp(argv[i], "--transport") == 0 && i + 1 < argc) {
+            const char *value = argv[++i];
+
+            if (strcmp(value, "tcp") == 0) {
+                transport = JNET_TRANSPORT_TCP;
+            } else if (strcmp(value, "udp") == 0) {
+                transport = JNET_TRANSPORT_UDP;
+            } else {
+                fprintf(stderr, "bad --transport\n");
+                return 2;
+            }
+            have_transport = 1;
+        } else if (strcmp(argv[i], "--routing") == 0 && i + 1 < argc) {
+            const char *value = argv[++i];
+
+            if (strcmp(value, "ironwood") == 0) {
+                routing = JNET_NODE_ROUTING_IRONWOOD;
+            } else if (strcmp(value, "tree_dht") == 0) {
+                routing = JNET_NODE_ROUTING_TREE_DHT;
+            } else if (strcmp(value, "tree_flood") == 0) {
+                routing = JNET_NODE_ROUTING_TREE_FLOOD;
+            } else {
+                fprintf(stderr, "bad --routing\n");
+                return 2;
+            }
+            have_routing = 1;
+        } else if (strcmp(argv[i], "--blocklist") == 0 && i + 1 < argc) {
+            snprintf(blocklist, sizeof(blocklist), "%s", argv[++i]);
+            have_blocklist = 1;
         } else {
             usage(argv[0]);
             return 2;
@@ -992,6 +1029,16 @@ int main(int argc, char **argv)
     ncfg.cover_size = cover_size;
     ncfg.path_delay_max_ms = path_delay_max_ms;
     jnet_tool_config_apply_node(&file_cfg, &ncfg);
+    if (have_transport) {
+        ncfg.transport = transport;
+    }
+    if (have_routing) {
+        ncfg.routing = routing;
+    }
+    if (have_blocklist) {
+        snprintf(ncfg.blocklist_file, sizeof(ncfg.blocklist_file), "%s",
+                 blocklist);
+    }
     ncfg.on_session_message = on_session_message;
     ncfg.on_peer = on_peer;
     ncfg.ctx = &st;
