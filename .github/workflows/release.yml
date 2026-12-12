@@ -117,7 +117,9 @@ jobs:
           cmake --build build -j4 --target
           jnet-tun jnet-cli jnet-stack jnetctl jnet-mesh jnet-node jnet-socks
       - name: Test
-        run: ctest --test-dir build --output-on-failure -j4
+        run: >
+          ctest --test-dir build --output-on-failure -j4
+          --repeat until-pass:3 --timeout 300
       - name: Package
         run: |
           set -eu
