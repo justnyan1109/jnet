@@ -1,9 +1,12 @@
 # Changelog
 
-## 0.2.6-dev — 2026-12-13
+## 0.2.6 — 2026-12-13
 
 - direct candidates всегда приоритетнее RELAY;
-- relay используется только когда direct-путь недоступен.
+- relay используется только когда direct-путь недоступен;
+- `auto_punch` виден в `/v1/config`;
+- руководство `docs/guide/transport.md`;
+- Windows CI/release retry для транзиентных тестов.
 
 ## 0.2.5 — 2026-12-13
 
