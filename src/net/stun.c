@@ -182,6 +182,9 @@ jnet_status jnet_stun_query(const char *server, uint16_t port,
         ip_cap < 16u) {
         return JNET_ERR_INVALID;
     }
+    if (jnet_net_init() != JNET_OK) {
+        return JNET_ERR_IO;
+    }
     memset(&q, 0, sizeof(q));
     q.ip = ip;
     q.ip_cap = ip_cap;
