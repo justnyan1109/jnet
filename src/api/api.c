@@ -246,6 +246,16 @@ static int api_identity(const jnet_api *api, char *body, size_t cap)
     return 1;
 }
 
+static const char *api_transport_name(jnet_transport_kind kind)
+{
+    switch (kind) {
+    case JNET_TRANSPORT_UDP:  return "udp";
+    case JNET_TRANSPORT_QUIC: return "quic";
+    case JNET_TRANSPORT_TCP:
+    default:                  return "tcp";
+    }
+}
+
 static int api_peers(const jnet_api *api, char *body, size_t cap)
 {
     size_t count = jnet_node_peer_stats_count(api->node);
@@ -269,14 +279,26 @@ static int api_peers(const jnet_api *api, char *body, size_t cap)
         session = jnet_node_session_is_established(api->node, &st.id);
         if (!api_append(body, cap, &used,
                         "%s{\"id\":\"%s\",\"ipv6\":\"%s\",\"link\":%u,\"up\":%s,"
-                        "\"epoch\":%u,\"bytes_sent\":%llu,"
-                        "\"bytes_received\":%llu,\"rtt_ms\":%u,"
-                        "\"last_rx_ms\":%u,\"session\":%s}",
+                        "\"epoch\":%u,\"transport\":\"%s\","
+                        "\"bytes_sent\":%llu,\"bytes_received\":%llu,"
+                        "\"rtt_ms\":%u,\"last_rx_ms\":%u,"
+                        "\"datagrams_sent\":%llu,"
+                        "\"datagrams_received\":%llu,"
+                        "\"transport_retransmits\":%llu,"
+                        "\"transport_duplicates\":%llu,"
+                        "\"transport_dropped\":%llu,\"session\":%s}",
                         i == 0 ? "" : ",", id, ipv6, (unsigned)st.link,
                         st.up ? "true" : "false", (unsigned)st.epoch,
+                        api_transport_name(st.transport),
                         (unsigned long long)st.bytes_sent,
                         (unsigned long long)st.bytes_received,
                         (unsigned)st.rtt_ms, (unsigned)st.last_rx_ms,
+                        (unsigned long long)st.transport_stats.datagrams_sent,
+                        (unsigned long long)
+                            st.transport_stats.datagrams_received,
+                        (unsigned long long)st.transport_stats.retransmits,
+                        (unsigned long long)st.transport_stats.duplicates,
+                        (unsigned long long)st.transport_stats.dropped,
                         session ? "true" : "false")) {
             return 0;
         }
@@ -593,7 +615,22 @@ static int api_metrics(const jnet_api *api, char *body, size_t cap)
                     "delivered by the link.\n"
                     "# TYPE jnet_peer_bytes_received_total counter\n"
                     "# HELP jnet_peer_rtt_milliseconds Peer RTT EWMA.\n"
-                    "# TYPE jnet_peer_rtt_milliseconds gauge\n")) {
+                    "# TYPE jnet_peer_rtt_milliseconds gauge\n"
+                    "# HELP jnet_transport_datagrams_sent_total Datagrams or "
+                    "link messages sent.\n"
+                    "# TYPE jnet_transport_datagrams_sent_total counter\n"
+                    "# HELP jnet_transport_datagrams_received_total Datagrams "
+                    "or link messages received.\n"
+                    "# TYPE jnet_transport_datagrams_received_total counter\n"
+                    "# HELP jnet_transport_retransmits_total Transport "
+                    "retransmits.\n"
+                    "# TYPE jnet_transport_retransmits_total counter\n"
+                    "# HELP jnet_transport_duplicates_total Duplicate transport "
+                    "messages.\n"
+                    "# TYPE jnet_transport_duplicates_total counter\n"
+                    "# HELP jnet_transport_dropped_total Dropped transport "
+                    "messages.\n"
+                    "# TYPE jnet_transport_dropped_total counter\n")) {
         return 0;
     }
     for (i = 0; i < peer_count; ++i) {
@@ -619,6 +656,30 @@ static int api_metrics(const jnet_api *api, char *body, size_t cap)
                         id, ipv6, (unsigned long long)st.bytes_sent,
                         id, ipv6, (unsigned long long)st.bytes_received,
                         id, ipv6, (unsigned)st.rtt_ms)) {
+            return 0;
+        }
+        if (!api_append(body, cap, &used,
+                        "jnet_transport_datagrams_sent_total{peer=\"%s\","
+                        "transport=\"%s\"} %llu\n"
+                        "jnet_transport_datagrams_received_total{peer=\"%s\","
+                        "transport=\"%s\"} %llu\n"
+                        "jnet_transport_retransmits_total{peer=\"%s\","
+                        "transport=\"%s\"} %llu\n"
+                        "jnet_transport_duplicates_total{peer=\"%s\","
+                        "transport=\"%s\"} %llu\n"
+                        "jnet_transport_dropped_total{peer=\"%s\","
+                        "transport=\"%s\"} %llu\n",
+                        id, api_transport_name(st.transport),
+                        (unsigned long long)st.transport_stats.datagrams_sent,
+                        id, api_transport_name(st.transport),
+                        (unsigned long long)
+                            st.transport_stats.datagrams_received,
+                        id, api_transport_name(st.transport),
+                        (unsigned long long)st.transport_stats.retransmits,
+                        id, api_transport_name(st.transport),
+                        (unsigned long long)st.transport_stats.duplicates,
+                        id, api_transport_name(st.transport),
+                        (unsigned long long)st.transport_stats.dropped)) {
             return 0;
         }
     }

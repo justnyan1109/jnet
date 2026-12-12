@@ -150,6 +150,18 @@ static int run_case(const jnet_transport_ops *ops)
         CHECK(memcmp(ea.data, big, sizeof(big)) == 0);
     }
 
+    {
+        jnet_transport_stats stats;
+
+        jnet_transport_get_stats(client, &stats);
+        if (ops->kind == JNET_TRANSPORT_UDP) {
+            CHECK(stats.datagrams_sent != 0);
+            CHECK(stats.datagrams_received != 0);
+            CHECK(stats.bytes_sent != 0);
+            CHECK(stats.bytes_received != 0);
+        }
+    }
+
     jnet_transport_conn_destroy(client);
     jnet_transport_conn_destroy(accepted);
     jnet_transport_listener_destroy(listener);

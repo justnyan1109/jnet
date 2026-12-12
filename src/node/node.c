@@ -26,6 +26,7 @@ typedef struct node_link {
     jnet_node_id peer;
     jnet_transport_conn *conn;
     int outbound;
+    jnet_transport_kind transport;
     char host[256];
     uint16_t port;
     jnet_node *owner;
@@ -2146,6 +2147,7 @@ static void *node_accept(void *ctx, jnet_transport_conn *conn)
     }
     link->conn = conn;
     link->outbound = 0;
+    link->transport = node->cfg.transport;
     return link;
 }
 
@@ -2520,6 +2522,7 @@ static jnet_status node_add_peer(jnet_node *node, const char *host,
     }
     link->conn = conn;
     link->outbound = 1;
+    link->transport = node->cfg.transport;
     link->port = port;
     memcpy(link->host, host, strlen(host) + 1);
     return JNET_OK;
@@ -4553,8 +4556,10 @@ jnet_status jnet_node_peer_stats_get(const jnet_node *node, size_t index,
         out->bytes_received = link->bytes_received;
         out->rtt_ms = link->rtt_ms;
         out->last_rx_ms = link->last_rx_ms;
+        out->transport = link->transport;
         if (link->conn != NULL) {
             out->epoch = jnet_transport_epoch(link->conn);
+            jnet_transport_get_stats(link->conn, &out->transport_stats);
         }
         return JNET_OK;
     }

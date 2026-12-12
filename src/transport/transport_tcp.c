@@ -366,6 +366,13 @@ static jnet_status tcp_transport_peer_key(const jnet_transport_conn *conn,
     return JNET_ERR_UNSUPPORTED;
 }
 
+static void tcp_transport_stats(const jnet_transport_conn *conn,
+                                jnet_transport_stats *out)
+{
+    (void)conn;
+    memset(out, 0, sizeof(*out));
+}
+
 static int tcp_transport_reconnecting(const jnet_transport_conn *conn)
 {
     const tcp_transport_conn *state;
@@ -390,6 +397,7 @@ static const jnet_transport_ops tcp_ops = {
     tcp_transport_peer_id,
     tcp_transport_epoch,
     tcp_transport_peer_key,
+    tcp_transport_stats,
     tcp_transport_reconnecting
 };
 

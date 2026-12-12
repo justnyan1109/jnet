@@ -155,6 +155,14 @@ int main(void)
     }
     CHECK(jnet_node_peer_count(node_a) == 1);
     CHECK(jnet_node_peer_count(node_b) == 1);
+    {
+        jnet_node_peer_stats stats;
+
+        CHECK(jnet_node_peer_stats_get(node_b, 0, &stats) == JNET_OK);
+        CHECK(stats.transport == JNET_TRANSPORT_UDP);
+        CHECK(stats.transport_stats.datagrams_sent != 0);
+        CHECK(stats.transport_stats.datagrams_received != 0);
+    }
 
     CHECK(jnet_node_send_channel(node_a, jnet_node_local_id(node_b), 7,
                                  (const uint8_t *)"udp direct", 10) == JNET_OK);

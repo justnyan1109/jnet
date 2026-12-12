@@ -95,6 +95,7 @@ struct udp_conn {
     jnet_time_ms last_rx_ms;
     jnet_time_ms last_rekey_ms;
     unsigned reconnect_delay_ms;
+    jnet_transport_stats stats;
 };
 
 static void udp_arm_timer(udp_conn *conn);
@@ -179,18 +180,28 @@ static void udp_test_load(void)
 
 static jnet_status udp_send_raw(udp_conn *conn, const uint8_t *data, size_t len)
 {
+    jnet_status status;
+
     if (conn->listener != NULL) {
-        return jnet_socket_sendto(conn->listener->sock, data, len, conn->host,
-                                  conn->port);
-    }
-    if (conn->sock == JNET_SOCKET_INVALID) {
+        status = jnet_socket_sendto(conn->listener->sock, data, len, conn->host,
+                                    conn->port);
+    } else if (conn->sock == JNET_SOCKET_INVALID) {
         return JNET_ERR_IO;
-    }
-    {
+    } else {
         size_t written = 0;
-        jnet_status status = jnet_socket_write(conn->sock, data, len, &written);
-        return status == JNET_OK && written == len ? JNET_OK : JNET_ERR_IO;
+        jnet_status write_status =
+            jnet_socket_write(conn->sock, data, len, &written);
+
+        status = write_status == JNET_OK && written == len ? JNET_OK
+                                                           : JNET_ERR_IO;
     }
+    if (status == JNET_OK) {
+        ++conn->stats.datagrams_sent;
+        conn->stats.bytes_sent += len;
+    } else {
+        ++conn->stats.dropped;
+    }
+    return status;
 }
 
 static jnet_status udp_send_datagram(udp_conn *conn, const uint8_t *data,
@@ -201,6 +212,7 @@ static jnet_status udp_send_datagram(udp_conn *conn, const uint8_t *data,
     udp_test_load();
     if (udp_test_loss_ppm != 0 &&
         udp_test_random() % 1000000u < udp_test_loss_ppm) {
+        ++conn->stats.dropped;
         return JNET_OK;
     }
     status = udp_send_raw(conn, data, len);
@@ -503,6 +515,7 @@ static void udp_handle_fragment(udp_conn *conn, const uint8_t *packet,
         return;
     }
     if (seq < conn->rx_next) {
+        ++conn->stats.duplicates;
         (void)udp_send_ack(conn, conn->rx_next - 1u);
         return;
     }
@@ -540,6 +553,7 @@ static void udp_handle_fragment(udp_conn *conn, const uint8_t *packet,
     }
     seg->last_ms = now;
     if ((seg->mask & ((uint64_t)1u << frag_idx)) != 0) {
+        ++conn->stats.duplicates;
         if (seg->complete) {
             (void)udp_send_ack(conn, conn->rx_next - 1u);
         }
@@ -576,8 +590,11 @@ static void udp_process_packet(udp_conn *conn, const uint8_t *packet,
                                size_t len)
 {
     if (!udp_header_ok(conn, packet, len)) {
+        ++conn->stats.dropped;
         return;
     }
+    ++conn->stats.datagrams_received;
+    conn->stats.bytes_received += len;
     conn->last_rx_ms = udp_now_ms();
     switch (packet[5]) {
     case UDP_TYPE_DATA:
@@ -724,6 +741,7 @@ static void udp_tick(udp_conn *conn)
             (void)udp_send_fragments(conn, msg);
             msg->sent_ms = now;
             ++msg->retries;
+            ++conn->stats.retransmits;
             conn->rto_ms = conn->rto_ms * 2u;
             if (conn->rto_ms > UDP_MAX_RTO_MS) {
                 conn->rto_ms = UDP_MAX_RTO_MS;
@@ -735,6 +753,7 @@ static void udp_tick(udp_conn *conn)
 
         if (seg->used && !seg->complete &&
             now - seg->last_ms > UDP_REASM_TTL_MS) {
+            ++conn->stats.dropped;
             udp_free_reasm(seg);
         }
     }
@@ -1229,6 +1248,19 @@ static jnet_status udp_conn_peer_key(const jnet_transport_conn *conn,
     return jnet_link_peer_key(state->link, sig_pk, sig_len, pq_pk, pq_len);
 }
 
+static void udp_conn_stats(const jnet_transport_conn *conn,
+                           jnet_transport_stats *out)
+{
+    const udp_conn *state;
+
+    memset(out, 0, sizeof(*out));
+    if (conn == NULL || conn->state == NULL) {
+        return;
+    }
+    state = (const udp_conn *)conn->state;
+    *out = state->stats;
+}
+
 static int udp_conn_reconnecting(const jnet_transport_conn *conn)
 {
     const udp_conn *state;
@@ -1253,6 +1285,7 @@ static const jnet_transport_ops udp_ops = {
     udp_conn_peer_id,
     udp_conn_epoch,
     udp_conn_peer_key,
+    udp_conn_stats,
     udp_conn_reconnecting
 };
 

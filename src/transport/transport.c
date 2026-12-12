@@ -92,6 +92,20 @@ jnet_status jnet_transport_peer_key(const jnet_transport_conn *conn,
     return conn->ops->conn_peer_key(conn, sig_pk, sig_len, pq_pk, pq_len);
 }
 
+void jnet_transport_get_stats(const jnet_transport_conn *conn,
+                              jnet_transport_stats *out)
+{
+    if (out == NULL) {
+        return;
+    }
+    memset(out, 0, sizeof(*out));
+    if (conn == NULL || conn->ops == NULL ||
+        conn->ops->conn_stats == NULL) {
+        return;
+    }
+    conn->ops->conn_stats(conn, out);
+}
+
 int jnet_transport_is_reconnecting(const jnet_transport_conn *conn)
 {
     if (conn == NULL || conn->ops == NULL ||

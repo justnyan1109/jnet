@@ -16,7 +16,7 @@
 extern "C" {
 #endif
 
-#define JNET_TRANSPORT_ABI_VERSION 1u
+#define JNET_TRANSPORT_ABI_VERSION 2u
 
 typedef struct jnet_transport_conn jnet_transport_conn;
 typedef struct jnet_transport_listener jnet_transport_listener;
@@ -38,6 +38,16 @@ typedef void (*jnet_transport_close_cb)(void *ctx, const jnet_node_id *peer,
  * callbacks, or NULL to reject and destroy the connection. */
 typedef void *(*jnet_transport_accept_cb)(void *ctx,
                                           jnet_transport_conn *conn);
+
+typedef struct jnet_transport_stats {
+    uint64_t datagrams_sent;
+    uint64_t datagrams_received;
+    uint64_t bytes_sent;
+    uint64_t bytes_received;
+    uint64_t retransmits;
+    uint64_t duplicates;
+    uint64_t dropped;
+} jnet_transport_stats;
 
 typedef struct jnet_transport_conn_config {
     jnet_reactor *reactor;
@@ -105,6 +115,8 @@ struct jnet_transport_ops {
     jnet_status (*conn_peer_key)(const jnet_transport_conn *conn,
                                  uint8_t *sig_pk, size_t *sig_len,
                                  uint8_t *pq_pk, size_t *pq_len);
+    void (*conn_stats)(const jnet_transport_conn *conn,
+                       jnet_transport_stats *out);
     /* 1 when the handle stays alive and reconnects after a close. */
     int (*conn_reconnecting)(const jnet_transport_conn *conn);
 };
@@ -134,6 +146,8 @@ JNET_API uint16_t jnet_transport_epoch(const jnet_transport_conn *conn);
 JNET_API jnet_status jnet_transport_peer_key(const jnet_transport_conn *conn,
                                              uint8_t *sig_pk, size_t *sig_len,
                                              uint8_t *pq_pk, size_t *pq_len);
+JNET_API void jnet_transport_get_stats(const jnet_transport_conn *conn,
+                                       jnet_transport_stats *out);
 JNET_API int jnet_transport_is_reconnecting(const jnet_transport_conn *conn);
 
 #ifdef __cplusplus

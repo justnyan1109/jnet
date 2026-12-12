@@ -421,6 +421,8 @@ typedef struct jnet_node_peer_stats {
     uint64_t bytes_received; /* payload bytes delivered by the link */
     uint32_t rtt_ms;         /* EWMA, 0 = not measured yet */
     jnet_time_ms last_rx_ms;
+    jnet_transport_kind transport;
+    jnet_transport_stats transport_stats;
 } jnet_node_peer_stats;
 
 /* Enumerate per-peer counters in the same order as jnet_node_list_peers().
