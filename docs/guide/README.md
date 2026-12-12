@@ -13,8 +13,9 @@
 5. [API и метрики](api.md) — HTTP/Unix API, `jnetctl`, Prometheus.
 6. [Exit-узлы](exit.md) — доступ в интернет и списки доступа.
 7. [Приватность](privacy.md) — что скрыто, что видно и что можно включить.
-8. [Если что-то не работает](troubleshooting.md).
-9. [Разработка](development.md) — тесты, fuzz, сборка.
+8. [NAT и прямые линки](nat.md) — TCP/UDP, проброс портов, ограничения.
+9. [Если что-то не работает](troubleshooting.md).
+10. [Разработка](development.md) — тесты, fuzz, сборка.
 
 ## Словарь
 
