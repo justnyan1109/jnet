@@ -40,7 +40,7 @@
   с role-выбором по `node_id`;
 - реестр внешних transport providers (задел под QUIC);
 - ограничения NAT описаны в `docs/guide/nat.md`;
-- релиз `v0.2.0` и prerelease `v0.2.0-dev`.
+- релизы `v0.2.0`, `v0.2.0-dev` и `v0.2.1`.
 
 Дальше по плану: опциональный QUIC и NAT hole punching.
 
