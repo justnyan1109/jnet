@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.5-dev — 2026-12-13
+## 0.2.5 — 2026-12-13
 
 - `GET /v1/transport` и `jnetctl transport`;
 - `jnet_node_get_transport_summary()`;
