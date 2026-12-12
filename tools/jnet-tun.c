@@ -120,6 +120,16 @@ static void format_prefix(const uint8_t prefix[16], uint8_t bits,
 }
 #endif
 
+#ifdef _WIN32
+static void format_prefix(const uint8_t prefix[16], uint8_t bits,
+                          char *out, size_t cap)
+{
+    (void)prefix;
+    (void)bits;
+    snprintf(out, cap, "600::/7");
+}
+#endif
+
 typedef struct tun_exit_auth {
     jnet_node_id id;
     int authorized;
@@ -1159,9 +1169,11 @@ int main(int argc, char **argv)
     if (jnet_profile_flag) {
         jnet_profile_dump("jnet-tun final");
     }
+#ifndef _WIN32
     if (install_routes && tun_actual[0] != '\0') {
         remove_tun_routes(tun_actual, ipv6text, route_prefix);
     }
+#endif
     jnet_api_destroy(api);
     jnet_tun_destroy(st.tun);
     jnet_node_destroy(st.node);
