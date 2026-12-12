@@ -3,6 +3,7 @@
 ## 0.2.2-dev — 2026-12-13
 
 - `auto_punch`: автоматический `punch_peer` по входящему candidate;
+- несколько кандидатов на соседа с типом, priority и retry;
 - `--auto-punch` для `jnet-stack` и `jnet-tun`;
 - `node_auto_punch` regression на двух UDP-listener'ах;
 - тесты: 49 быстрых, 61 полный.
