@@ -346,6 +346,18 @@ typedef struct jnet_node_stream_stats {
 
 JNET_API jnet_node_stream_stats
 jnet_node_stream_get_stats(const jnet_node_stream *stream);
+
+typedef struct jnet_node_stream_info {
+    jnet_node_id peer;
+    uint32_t id;
+    jnet_node_stream_state state;
+    jnet_node_stream_stats stats;
+} jnet_node_stream_info;
+
+/* Copy the current stream table. Returns the total number of streams. */
+JNET_API size_t jnet_node_stream_list(const jnet_node *node,
+                                      jnet_node_stream_info *out,
+                                      size_t max);
 JNET_API const jnet_node_id *jnet_node_stream_peer(
     const jnet_node_stream *stream);
 JNET_API jnet_status jnet_node_tick(jnet_node *node, jnet_time_ms now_ms);

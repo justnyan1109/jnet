@@ -3566,6 +3566,35 @@ const jnet_node_id *jnet_node_stream_peer(const jnet_node_stream *stream)
     return stream != NULL ? &stream->peer : NULL;
 }
 
+size_t jnet_node_stream_list(const jnet_node *node,
+                             jnet_node_stream_info *out, size_t max)
+{
+    size_t total = 0;
+    size_t i;
+
+    if (node == NULL) {
+        return 0;
+    }
+    for (i = 0; i < node->cfg.max_streams && i < JNET_NODE_MAX_STREAMS; ++i) {
+        const jnet_node_stream *stream = node->streams[i];
+
+        if (stream == NULL) {
+            continue;
+        }
+        if (out != NULL && total < max) {
+            jnet_node_stream_info *info = &out[total];
+
+            memset(info, 0, sizeof(*info));
+            info->peer = stream->peer;
+            info->id = stream->id;
+            info->state = stream->state;
+            info->stats = jnet_node_stream_get_stats(stream);
+        }
+        ++total;
+    }
+    return total;
+}
+
 jnet_node_stream_stats jnet_node_stream_get_stats(
     const jnet_node_stream *stream)
 {

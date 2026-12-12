@@ -20,6 +20,7 @@ TLS нет: это локальный интерфейс.
 jnetctl status
 jnetctl peers
 jnetctl sessions
+jnetctl streams
 jnetctl map
 jnetctl routes
 jnetctl metrics
@@ -44,6 +45,7 @@ export JNET_API_TOKEN=secret
 ```sh
 curl -s http://127.0.0.1:7600/v1/status
 curl -s http://127.0.0.1:7600/v1/peers
+curl -s http://127.0.0.1:7600/v1/streams
 curl -s http://127.0.0.1:7600/v1/map
 curl -s http://127.0.0.1:7600/metrics
 curl -s --unix-socket /run/jnet.sock http://localhost/v1/health
@@ -98,6 +100,12 @@ curl -s 'http://127.0.0.1:7601/v1/map?offset=0&limit=32'
 hop для `dst`. Пустой список означает, что кэш пуст; маршрут может быть
 найден через lookup, но ещё не закэширован.
 
+### `/v1/streams`
+
+Активные потоки: `id`, `peer`, `peer_ipv6`, `state`, `cwnd`, `ssthresh`,
+`rwnd`, `srtt_ms`, `rttvar_ms`, `rto_ms`, `bytes_sent`, `bytes_acked`,
+`retransmits`, `sacked_segments`, `duplicate_acks`, `out_of_order`.
+
 ### `/v1/identity`
 
 `node_id` и IPv6-адрес.
@@ -110,6 +118,9 @@ hop для `dst`. Пустой список означает, что кэш пу
 jnet_up{role="tun"} 1
 jnet_peers{role="tun"} 2
 jnet_sessions{role="tun"} 2
+jnet_streams{role="tun"} 1
+jnet_stream_retransmits_total{role="tun"} 4
+jnet_stream_sacked_segments_total{role="tun"} 3
 jnet_peer_rtt_milliseconds{peer="...",link="1"} 2
 jnet_route_events_total{role="tun",event="lookup_ok"} 12
 jnet_route_events_total{role="tun",event="lookup_no_route"} 1

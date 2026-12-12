@@ -491,6 +491,70 @@ static int api_routes(const jnet_api *api, char *body, size_t cap)
     return api_append(body, cap, &used, "],\"total\":%zu}\n", total);
 }
 
+static const char *api_stream_state(jnet_node_stream_state state)
+{
+    switch (state) {
+    case JNET_NODE_STREAM_SYN_SENT: return "syn_sent";
+    case JNET_NODE_STREAM_OPENING:  return "opening";
+    case JNET_NODE_STREAM_OPEN:     return "open";
+    case JNET_NODE_STREAM_CLOSING:  return "closing";
+    case JNET_NODE_STREAM_RESET:    return "reset";
+    case JNET_NODE_STREAM_CLOSED:
+    default:                        return "closed";
+    }
+}
+
+static int api_streams(const jnet_api *api, char *body, size_t cap)
+{
+    jnet_node_stream_info *streams = NULL;
+    size_t total = jnet_node_stream_list(api->node, NULL, 0);
+    size_t max = total < API_MAP_MAX ? total : API_MAP_MAX;
+    size_t used = 0;
+    size_t i;
+
+    if (max != 0) {
+        streams = (jnet_node_stream_info *)calloc(max, sizeof(*streams));
+        if (streams == NULL) {
+            return 0;
+        }
+        (void)jnet_node_stream_list(api->node, streams, max);
+    }
+    if (!api_append(body, cap, &used, "{\"streams\":[")) {
+        free(streams);
+        return 0;
+    }
+    for (i = 0; i < max; ++i) {
+        const jnet_node_stream_stats *st = &streams[i].stats;
+        char peer[65];
+        char peer_v6[64] = "";
+
+        api_id_hex(&streams[i].peer, peer);
+        api_id_ipv6(&streams[i].peer, peer_v6);
+        if (!api_append(body, cap, &used,
+                        "%s{\"id\":%u,\"peer\":\"%s\","
+                        "\"peer_ipv6\":\"%s\",\"state\":\"%s\","
+                        "\"cwnd\":%zu,\"ssthresh\":%zu,\"rwnd\":%zu,"
+                        "\"srtt_ms\":%u,\"rttvar_ms\":%u,\"rto_ms\":%u,"
+                        "\"bytes_sent\":%llu,\"bytes_acked\":%llu,"
+                        "\"retransmits\":%llu,\"sacked_segments\":%llu,"
+                        "\"duplicate_acks\":%u,\"out_of_order\":%zu}",
+                        i == 0 ? "" : ",", (unsigned)streams[i].id,
+                        peer, peer_v6, api_stream_state(streams[i].state),
+                        st->cwnd, st->ssthresh, st->rwnd, st->srtt_ms,
+                        st->rttvar_ms, st->rto_ms,
+                        (unsigned long long)st->bytes_sent,
+                        (unsigned long long)st->bytes_acked,
+                        (unsigned long long)st->retransmits,
+                        (unsigned long long)st->sacked_segments,
+                        st->duplicate_acks, st->out_of_order_segments)) {
+            free(streams);
+            return 0;
+        }
+    }
+    free(streams);
+    return api_append(body, cap, &used, "],\"total\":%zu}\n", total);
+}
+
 static int api_metrics(const jnet_api *api, char *body, size_t cap)
 {
     size_t used = 0;
@@ -581,6 +645,43 @@ static int api_metrics(const jnet_api *api, char *body, size_t cap)
                             (unsigned long long)value)) {
                 return 0;
             }
+        }
+    }
+    {
+        size_t count = jnet_node_stream_list(api->node, NULL, 0);
+        jnet_node_stream_info *streams = NULL;
+        uint64_t retransmits = 0;
+        uint64_t sacked = 0;
+
+        if (count != 0) {
+            streams = (jnet_node_stream_info *)calloc(
+                count, sizeof(*streams));
+            if (streams != NULL) {
+                size_t written = jnet_node_stream_list(api->node, streams,
+                                                       count);
+                size_t j;
+
+                for (j = 0; j < written; ++j) {
+                    retransmits += streams[j].stats.retransmits;
+                    sacked += streams[j].stats.sacked_segments;
+                }
+                free(streams);
+            }
+        }
+        if (!api_append(body, cap, &used,
+                        "# HELP jnet_streams Current stream count.\n"
+                        "# TYPE jnet_streams gauge\n"
+                        "jnet_streams{role=\"%s\"} %zu\n"
+                        "# HELP jnet_stream_retransmits_total Stream retransmits.\n"
+                        "# TYPE jnet_stream_retransmits_total counter\n"
+                        "jnet_stream_retransmits_total{role=\"%s\"} %llu\n"
+                        "# HELP jnet_stream_sacked_segments_total SACKed stream segments.\n"
+                        "# TYPE jnet_stream_sacked_segments_total counter\n"
+                        "jnet_stream_sacked_segments_total{role=\"%s\"} %llu\n",
+                        api->role, count, api->role,
+                        (unsigned long long)retransmits, api->role,
+                        (unsigned long long)sacked)) {
+            return 0;
         }
     }
     return 1;
@@ -741,6 +842,8 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
                     ok = api_map(api, body, sizeof(body), offset, limit);
                 } else if (strcmp(path, "/v1/routes") == 0) {
                     ok = api_routes(api, body, sizeof(body));
+                } else if (strcmp(path, "/v1/streams") == 0) {
+                    ok = api_streams(api, body, sizeof(body));
                 } else if (strcmp(path, "/metrics") == 0) {
                     ok = api_metrics(api, body, sizeof(body));
                     content_type = "text/plain; version=0.0.4";
