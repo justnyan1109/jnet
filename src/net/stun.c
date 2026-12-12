@@ -8,8 +8,13 @@
 #include "jnet/reactor.h"
 
 #ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #else
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <sys/socket.h>
 #include <time.h>
 #endif
 
@@ -164,6 +169,34 @@ static void stun_read_cb(void *ctx, jnet_reactor_handle handle, int events)
     }
 }
 
+static jnet_status stun_resolve_ipv4(const char *server, char *ip,
+                                     size_t ip_cap)
+{
+    struct addrinfo hints;
+    struct addrinfo *result = NULL;
+    const struct sockaddr_in *addr;
+    int rc;
+
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_DGRAM;
+    rc = getaddrinfo(server, NULL, &hints, &result);
+    if (rc != 0 || result == NULL ||
+        result->ai_addrlen < sizeof(struct sockaddr_in)) {
+        if (result != NULL) {
+            freeaddrinfo(result);
+        }
+        return JNET_ERR_NOT_FOUND;
+    }
+    addr = (const struct sockaddr_in *)(const void *)result->ai_addr;
+    if (inet_ntop(AF_INET, &addr->sin_addr, ip, (socklen_t)ip_cap) == NULL) {
+        freeaddrinfo(result);
+        return JNET_ERR_IO;
+    }
+    freeaddrinfo(result);
+    return JNET_OK;
+}
+
 jnet_status jnet_stun_query(const char *server, uint16_t port,
                             jnet_time_ms timeout_ms, char *ip, size_t ip_cap,
                             uint16_t *mapped_port)
@@ -174,6 +207,7 @@ jnet_status jnet_stun_query(const char *server, uint16_t port,
     jnet_reactor_handle handle = 0;
     stun_query_ctx q;
     uint8_t request[20];
+    char resolved[64];
     uint16_t bound = 0;
     jnet_time_ms deadline;
     jnet_status status;
@@ -185,11 +219,15 @@ jnet_status jnet_stun_query(const char *server, uint16_t port,
     if (jnet_net_init() != JNET_OK) {
         return JNET_ERR_IO;
     }
+    status = stun_resolve_ipv4(server, resolved, sizeof(resolved));
+    if (status != JNET_OK) {
+        return status;
+    }
     memset(&q, 0, sizeof(q));
     q.ip = ip;
     q.ip_cap = ip_cap;
     q.mapped_port = mapped_port;
-    q.server_ip = server;
+    q.server_ip = resolved;
     q.server_port = port;
     if (jnet_crypto_random(q.transaction, sizeof(q.transaction)) != JNET_OK) {
         return JNET_ERR_IO;
@@ -208,8 +246,8 @@ jnet_status jnet_stun_query(const char *server, uint16_t port,
     q.socket_fd = socket_fd;
     if (jnet_socket_set_nonblock(socket_fd, 1) != JNET_OK ||
         jnet_socket_bind_any(socket_fd, 0, &bound) != JNET_OK ||
-        jnet_socket_sendto(socket_fd, request, sizeof(request), server, port) !=
-            JNET_OK) {
+        jnet_socket_sendto(socket_fd, request, sizeof(request), resolved,
+                           port) != JNET_OK) {
         jnet_socket_close(socket_fd);
         return JNET_ERR_IO;
     }
