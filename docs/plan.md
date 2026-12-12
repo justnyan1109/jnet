@@ -33,6 +33,7 @@
 - API `/v1/policy`, `POST /v1/block`, `/v1/unblock` и `/v1/config`;
 - UDP-тесты с потерями, дублями и перестановкой фрагментов;
 - STUN binding client (`jnet stun`) для discovery внешнего адреса;
+- реестр внешних transport providers (задел под QUIC);
 - ограничения NAT описаны в `docs/guide/nat.md`.
 
 Дальше по плану: опциональный QUIC и NAT hole punching.

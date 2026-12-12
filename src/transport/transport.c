@@ -4,6 +4,77 @@
 
 #include "transport_internal.h"
 
+#define JNET_MAX_TRANSPORTS 8u
+
+static const jnet_transport_ops *g_transports[JNET_MAX_TRANSPORTS];
+static size_t g_transport_count;
+
+static int transport_valid(const jnet_transport_ops *ops)
+{
+    return ops != NULL && ops->abi_version == JNET_TRANSPORT_ABI_VERSION &&
+           ops->name != NULL && ops->name[0] != '\0';
+}
+
+jnet_status jnet_transport_register(const jnet_transport_ops *ops)
+{
+    size_t i;
+
+    if (!transport_valid(ops) || ops->kind == JNET_TRANSPORT_TCP ||
+        ops->kind == JNET_TRANSPORT_UDP) {
+        return JNET_ERR_INVALID;
+    }
+    for (i = 0; i < g_transport_count; ++i) {
+        if (g_transports[i] == ops || g_transports[i]->kind == ops->kind ||
+            strcmp(g_transports[i]->name, ops->name) == 0) {
+            return JNET_ERR_EXISTS;
+        }
+    }
+    if (g_transport_count >= JNET_MAX_TRANSPORTS) {
+        return JNET_ERR_FULL;
+    }
+    g_transports[g_transport_count++] = ops;
+    return JNET_OK;
+}
+
+jnet_status jnet_transport_unregister(const jnet_transport_ops *ops)
+{
+    size_t i;
+
+    for (i = 0; i < g_transport_count; ++i) {
+        if (g_transports[i] == ops) {
+            size_t j;
+
+            for (j = i + 1u; j < g_transport_count; ++j) {
+                g_transports[j - 1u] = g_transports[j];
+            }
+            --g_transport_count;
+            g_transports[g_transport_count] = NULL;
+            return JNET_OK;
+        }
+    }
+    return JNET_ERR_NOT_FOUND;
+}
+
+const jnet_transport_ops *jnet_transport_ops_for(jnet_transport_kind kind)
+{
+    size_t i;
+
+    switch (kind) {
+    case JNET_TRANSPORT_TCP:
+        return jnet_transport_tcp();
+    case JNET_TRANSPORT_UDP:
+        return jnet_transport_udp();
+    default:
+        break;
+    }
+    for (i = 0; i < g_transport_count; ++i) {
+        if (g_transports[i]->kind == kind) {
+            return g_transports[i];
+        }
+    }
+    return NULL;
+}
+
 jnet_status jnet_transport_listen(const jnet_transport_ops *ops,
                                   const jnet_transport_listen_config *config,
                                   jnet_transport_listener **out,

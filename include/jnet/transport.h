@@ -128,6 +128,11 @@ JNET_API const jnet_transport_ops *jnet_transport_default(void);
 JNET_API const jnet_transport_ops *
 jnet_transport_ops_for(jnet_transport_kind kind);
 
+/* Optional external providers (for example QUIC). Register during startup,
+ * before nodes are created. TCP/UDP built-ins cannot be replaced. */
+JNET_API jnet_status jnet_transport_register(const jnet_transport_ops *ops);
+JNET_API jnet_status jnet_transport_unregister(const jnet_transport_ops *ops);
+
 JNET_API jnet_status jnet_transport_listen(const jnet_transport_ops *ops,
                                            const jnet_transport_listen_config *config,
                                            jnet_transport_listener **out,
