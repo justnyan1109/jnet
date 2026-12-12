@@ -37,7 +37,8 @@
 - `jnet_transport_ops` с TCP-адаптером;
 - reliable UDP-адаптер: фрагментация, ACK/retransmit, порядок, reconnect;
 - выбор `transport: "tcp" | "udp"`;
-- счётчики транспорта в `/v1/peers` и `/metrics`.
+- счётчики транспорта в `/v1/peers` и `/metrics`;
+- STUN binding client и `jnet stun`.
 
 ### Тесты
 

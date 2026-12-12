@@ -49,6 +49,7 @@ static void usage(const char *prog)
         "  identity       create or show an identity file\n"
         "  route          install/remove the overlay route\n"
         "  crypto         run crypto provider self-tests\n"
+        "  stun           discover the external IP:PORT via STUN\n"
         "  config         check or show a JSON config\n"
         "  version        print version\n"
         "\n"
@@ -262,6 +263,42 @@ static int cmd_route(int argc, char **argv){
     }
 }
 
+static int cmd_stun(int argc, char **argv)
+{
+    const char *endpoint = NULL;
+    char host[256];
+    char ip[64];
+    uint16_t port = 0;
+    uint16_t mapped_port = 0;
+    int i;
+
+    for (i = 0; i < argc; ++i) {
+        if (strcmp(argv[i], "--server") == 0 && i + 1 < argc) {
+            endpoint = argv[++i];
+        } else {
+            fprintf(stderr, "stun: unknown argument %s\n", argv[i]);
+            return 2;
+        }
+    }
+    if (endpoint == NULL ||
+        !jnet_json_parse_endpoint(endpoint, host, sizeof(host), &port)) {
+        fprintf(stderr, "usage: jnet stun --server IP:PORT\n");
+        return 2;
+    }
+    if (jnet_crypto_init() != JNET_OK) {
+        fprintf(stderr, "stun: crypto init failed\n");
+        return 1;
+    }
+    if (jnet_stun_query(host, port, 3000, ip, sizeof(ip), &mapped_port) !=
+        JNET_OK) {
+        fprintf(stderr, "stun: no response from %s:%u\n", host,
+                (unsigned)port);
+        return 1;
+    }
+    printf("mapped=%s:%u\n", ip, (unsigned)mapped_port);
+    return 0;
+}
+
 static int cmd_crypto(int argc, char **argv)
 {
     static const struct {
@@ -407,6 +444,9 @@ int main(int argc, char **argv)
     }
     if (strcmp(command, "crypto") == 0) {
         return cmd_crypto(argc - 2, &argv[2]);
+    }
+    if (strcmp(command, "stun") == 0) {
+        return cmd_stun(argc - 2, &argv[2]);
     }
     if (strcmp(command, "config") == 0) {
         return cmd_config(argc - 2, &argv[2]);

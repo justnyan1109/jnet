@@ -25,6 +25,7 @@
 #include "jnet/sim.h"
 #include "jnet/status.h"
 #include "jnet/stream.h"
+#include "jnet/stun.h"
 #include "jnet/tcp.h"
 #include "jnet/tcp_client.h"
 #include "jnet/transport.h"

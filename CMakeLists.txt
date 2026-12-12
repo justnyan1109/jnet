@@ -68,6 +68,7 @@ add_library(jnet
     src/locator/flood.c
     src/locator/dht_locator.c
     src/net/net.c
+    src/net/stun.c
     src/node/node.c
     src/sim/sim.c
     src/util/bloom.c
@@ -209,7 +210,7 @@ if(JNET_BUILD_TESTS)
     enable_testing()
     set(JNET_FAST_TESTS
         types crypto crypto_backends crypto_compose sigpipe route wire stream
-        stream_ooo stream_loss transport node_policy reactor io completion locator ironwood_codec sim path_seq
+        stream_ooo stream_loss transport stun node_policy reactor io completion locator ironwood_codec sim path_seq
         lookup_throttle route_full bloom dht dht_lookup dht_iter dht_msg
         fuzz_wire fuzz_route fuzz_session)
     foreach(test_name ${JNET_FAST_TESTS})

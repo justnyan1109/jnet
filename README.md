@@ -87,6 +87,7 @@ jnet не является готовым мессенджером, VPN или �
 - панель `jnet Access`;
 - exit-узел с allow/deny-списками и общим секретом;
 - `jnet`, `jnet-stack`, `jnet-socks`, `jnet-mesh`;
+- `jnet stun` для discovery внешнего адреса;
 - Python-клиент локального API.
 
 Проект находится в стадии `0.2.0-dev`. Формат провода и публичный API
