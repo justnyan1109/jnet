@@ -43,5 +43,8 @@ desktop.ini
 .env
 *.local
 
+# Local release packages
+dist/
+
 # OpenCode harness local state
 .opencode/
