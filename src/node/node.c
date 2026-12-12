@@ -1042,6 +1042,170 @@ static node_revocation *node_revocation_find(jnet_node *node,
     return NULL;
 }
 
+static int node_hex_decode(const char *text, uint8_t *out, size_t len)
+{
+    size_t i;
+
+    if (text == NULL || strlen(text) != len * 2u) {
+        return 0;
+    }
+    for (i = 0; i < len; ++i) {
+        int hi;
+        int lo;
+        char a = text[i * 2u];
+        char b = text[i * 2u + 1u];
+
+        hi = a >= '0' && a <= '9' ? a - '0'
+             : a >= 'a' && a <= 'f' ? a - 'a' + 10
+             : a >= 'A' && a <= 'F' ? a - 'A' + 10
+                                    : -1;
+        lo = b >= '0' && b <= '9' ? b - '0'
+             : b >= 'a' && b <= 'f' ? b - 'a' + 10
+             : b >= 'A' && b <= 'F' ? b - 'A' + 10
+                                    : -1;
+        if (hi < 0 || lo < 0) {
+            return 0;
+        }
+        out[i] = (uint8_t)((hi << 4) | lo);
+    }
+    return 1;
+}
+
+static void node_hex_encode(const uint8_t *data, size_t len, char *out)
+{
+    static const char hex[] = "0123456789abcdef";
+    size_t i;
+
+    for (i = 0; i < len; ++i) {
+        out[i * 2u] = hex[data[i] >> 4];
+        out[i * 2u + 1u] = hex[data[i] & 0x0Fu];
+    }
+    out[len * 2u] = '\0';
+}
+
+static void node_policy_save(jnet_node *node)
+{
+    char tmp[512];
+    FILE *file;
+    size_t i;
+
+    if (node == NULL || node->cfg.blocklist_file[0] == '\0') {
+        return;
+    }
+    if (snprintf(tmp, sizeof(tmp), "%s.tmp", node->cfg.blocklist_file) >=
+        (int)sizeof(tmp)) {
+        return;
+    }
+    file = fopen(tmp, "wb");
+    if (file == NULL) {
+        return;
+    }
+    fprintf(file, "# jnet policy v1\n");
+    for (i = 0; i < node->blocked_count; ++i) {
+        char id[65];
+
+        node_hex_encode(node->blocked[i].bytes, JNET_NODE_ID_SIZE, id);
+        fprintf(file, "block %s\n", id);
+    }
+    for (i = 0; i < node->revoked_count; ++i) {
+        const node_revocation *rev = &node->revoked[i];
+        char id[65];
+        char sig[NODE_REV_SIG_LEN * 2u + 1u];
+        char source[65];
+
+        node_hex_encode(rev->id.bytes, JNET_NODE_ID_SIZE, id);
+        node_hex_encode(rev->sig, NODE_REV_SIG_LEN, sig);
+        if (rev->has_source) {
+            node_hex_encode(rev->source.bytes, JNET_NODE_ID_SIZE, source);
+        } else {
+            snprintf(source, sizeof(source), "-");
+        }
+        fprintf(file, "revoke %s %s %s\n", id, sig, source);
+    }
+    if (fclose(file) != 0) {
+        return;
+    }
+#ifdef _WIN32
+    (void)remove(node->cfg.blocklist_file);
+#endif
+    (void)rename(tmp, node->cfg.blocklist_file);
+}
+
+static node_revocation *node_revocation_add(jnet_node *node,
+                                            const jnet_node_id *id,
+                                            const uint8_t *sig,
+                                            const jnet_node_id *source);
+
+static jnet_status node_policy_load(jnet_node *node)
+{
+    FILE *file;
+    char line[512];
+
+    if (node == NULL || node->cfg.blocklist_file[0] == '\0') {
+        return JNET_OK;
+    }
+    file = fopen(node->cfg.blocklist_file, "rb");
+    if (file == NULL) {
+        return JNET_OK;
+    }
+    while (fgets(line, sizeof(line), file) != NULL) {
+        if (line[0] == '#' || line[0] == '\n' || line[0] == '\r') {
+            continue;
+        }
+        if (strncmp(line, "block ", 6) == 0) {
+            char id_text[65];
+            jnet_node_id id;
+
+            if (sscanf(line + 6, "%64s", id_text) == 1 &&
+                node_hex_decode(id_text, id.bytes, JNET_NODE_ID_SIZE) &&
+                node->blocked_count < NODE_MAX_BLOCKED &&
+                !jnet_node_id_equal(&id, &node->self)) {
+                size_t i;
+                int duplicate = 0;
+
+                for (i = 0; i < node->blocked_count; ++i) {
+                    if (jnet_node_id_equal(&node->blocked[i], &id)) {
+                        duplicate = 1;
+                        break;
+                    }
+                }
+                if (!duplicate) {
+                    node->blocked[node->blocked_count++] = id;
+                }
+            }
+        } else if (strncmp(line, "revoke ", 7) == 0) {
+            char id_text[65];
+            char sig_text[129];
+            char source_text[65] = "-";
+            jnet_node_id id;
+            jnet_node_id source;
+            uint8_t sig[NODE_REV_SIG_LEN];
+            int fields;
+
+            fields = sscanf(line + 7, "%64s %128s %64s", id_text, sig_text,
+                            source_text);
+            if (fields >= 2 &&
+                node_hex_decode(id_text, id.bytes, JNET_NODE_ID_SIZE) &&
+                node_hex_decode(sig_text, sig, sizeof(sig))) {
+                node_revocation *rev;
+                jnet_node_id *source_ptr = NULL;
+
+                if (strcmp(source_text, "-") != 0 &&
+                    node_hex_decode(source_text, source.bytes,
+                                    JNET_NODE_ID_SIZE)) {
+                    source_ptr = &source;
+                }
+                rev = node_revocation_add(node, &id, sig, source_ptr);
+                if (rev != NULL) {
+                    rev->pending = 0;
+                }
+            }
+        }
+    }
+    fclose(file);
+    return JNET_OK;
+}
+
 static node_revocation *node_revocation_add(jnet_node *node,
                                             const jnet_node_id *id,
                                             const uint8_t *sig,
@@ -1124,6 +1288,7 @@ static int node_handle_revocation(jnet_node *node, const jnet_node_id *src,
                 link->blocked = 1;
             }
         }
+        node_policy_save(node);
         /* Forwarding is deferred: the deliver callback is not re-entrant. */
     }
     return 1;
@@ -2341,6 +2506,11 @@ jnet_status jnet_node_create(const jnet_node_config *config, jnet_node **out)
             free(node);
             return JNET_ERR_NOMEM;
         }
+    }
+    status = node_policy_load(node);
+    if (status != JNET_OK) {
+        jnet_node_destroy(node);
+        return status;
     }
     if (config->listen_port != 0) {
         status = jnet_node_listen(node, config->listen_port, NULL);
@@ -4708,6 +4878,7 @@ jnet_status jnet_node_revoke_self(jnet_node *node)
     if (rev == NULL) {
         return JNET_ERR_FULL;
     }
+    node_policy_save(node);
     /*
      * Best-effort immediate send; the normal gossip tick also re-sends the
      * advisory and link-up replays it, so a transient link outage does not
@@ -4740,6 +4911,7 @@ jnet_status jnet_node_block_peer(jnet_node *node, const jnet_node_id *peer)
             }
         }
     }
+    node_policy_save(node);
     return JNET_OK;
 }
 
@@ -4758,6 +4930,7 @@ jnet_status jnet_node_unblock_peer(jnet_node *node, const jnet_node_id *peer)
                             sizeof(node->blocked[0]));
             }
             --node->blocked_count;
+            node_policy_save(node);
             return JNET_OK;
         }
     }

@@ -51,6 +51,7 @@ jnet stack --config /etc/jnet/jnet.json
   "key_ttl_ms": 300000,
   "routing": "ironwood",
   "transport": "tcp",
+  "blocklist_file": "/var/lib/jnet/policy.txt",
 
   "address": {
     "prefix": "600::/7"
@@ -146,6 +147,7 @@ Cover-трафик и задержка — **opt-in**. По умолчанию �
 | `disable_e2e` | bool | raw payload без E2E |
 | `disable_sessions` | bool | не создавать сессии |
 | `control_token` | строка | токен служебного JCTL-канала |
+| `blocklist_file` | путь | opt-in persistent blocklist и revocations |
 | `address.prefix` | `600::/7` | IPv6-префикс overlay |
 
 `address.prefix` влияет на вычисление overlay-IPv6 и на автоматический
@@ -214,6 +216,20 @@ jnet identity rotate --id /var/lib/jnet/jnet.id
 Пароль проверяется до изменения файлов. Если запись нового ключа не удалась,
 старый файл восстанавливается. **`node_id` после ротации меняется**, поэтому
 соседям и картам нужно время, чтобы увидеть новый идентификатор.
+
+## Blocklist и revocations
+
+Если задан `blocklist_file`, локальные блокировки и полученные advisory
+revocations сохраняются между рестартами:
+
+```json
+{
+  "blocklist_file": "/var/lib/jnet/policy.txt"
+}
+```
+
+Файл обновляется атомарно через временный файл. Без этой настройки политика
+живёт только в памяти процесса.
 
 ## Установка маршрутов
 

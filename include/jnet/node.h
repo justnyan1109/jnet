@@ -195,6 +195,9 @@ typedef struct jnet_node_config {
     /* Shared secret for the JCTL stats channel. NULL/empty disables the
      * channel entirely; the request carries a length-prefixed token. */
     const char *control_token;
+    /* Opt-in persistent local blocklist and received revocations. Empty
+     * disables persistence. */
+    char blocklist_file[512];
     /* Optional IPv6 overlay prefix. bits=0 selects 0600::/7. */
     uint8_t address_prefix[16];
     uint8_t address_prefix_bits;

@@ -113,6 +113,8 @@ typedef struct jnet_tool_config {
     int have_transport;
     char control_token[512];
     int have_control_token;
+    char blocklist_file[512];
+    int have_blocklist_file;
 
     uint8_t address_prefix[16];
     uint8_t address_prefix_bits;

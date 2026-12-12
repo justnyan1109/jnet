@@ -461,6 +461,10 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
                              sizeof(cfg->control_token))) {
         cfg->have_control_token = 1;
     }
+    if (jnet_json_get_string(json, "blocklist_file", cfg->blocklist_file,
+                             sizeof(cfg->blocklist_file))) {
+        cfg->have_blocklist_file = 1;
+    }
     {
         char prefix[80];
 
@@ -569,6 +573,10 @@ void jnet_tool_config_apply_node(const jnet_tool_config *cfg,
     }
     if (cfg->have_control_token) {
         node_cfg->control_token = cfg->control_token;
+    }
+    if (cfg->have_blocklist_file) {
+        snprintf(node_cfg->blocklist_file, sizeof(node_cfg->blocklist_file),
+                 "%s", cfg->blocklist_file);
     }
     if (cfg->have_address_prefix) {
         memcpy(node_cfg->address_prefix, cfg->address_prefix,

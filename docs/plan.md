@@ -28,7 +28,8 @@
 - UDP-адаптер с фрагментацией, ACK/retransmit и сохранением порядка;
 - выбор транспорта через `transport: "tcp" | "udp"`;
 - счётчики транспорта в `/v1/peers` и `/metrics`;
-- измеренный idle-трафик стабильной пары: около 5.7 КБ/мин.
+- измеренный idle-трафик стабильной пары: около 5.7 КБ/мин;
+- opt-in persistence blocklist/revocations (`blocklist_file`).
 
 Дальше по плану: опциональный QUIC и NAT hole punching.
 
