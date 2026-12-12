@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.4-dev — 2026-12-13
+## 0.2.4 — 2026-12-13
 
 - параллельные punch-probes по всем direct-кандидатам;
 - NAT-счётчики: candidates, punch attempts, relay fallbacks;
