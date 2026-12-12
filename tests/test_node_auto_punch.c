@@ -139,7 +139,8 @@ int main(void)
 
     CHECK(jnet_node_listen(node_a, 0, &port_a) == JNET_OK);
     CHECK(jnet_node_listen(node_b, 0, &port_b) == JNET_OK);
-    candidate_len = make_candidate(candidate, "127.0.0.1", port_b,
+    candidate_len = make_candidate(candidate, "127.0.0.1",
+                                   (uint16_t)(port_b + 1u),
                                    JNET_NODE_CANDIDATE_SRFLX, 100);
     CHECK(jnet_node_channel_input(node_a, &id_b.id,
                                   JNET_NODE_CHANNEL_CANDIDATE, candidate,
@@ -157,6 +158,14 @@ int main(void)
     CHECK(state_a.got == 1 && state_b.got == 1);
     CHECK(state_a.kind == JNET_NODE_CANDIDATE_SRFLX);
     CHECK(state_b.priority == 10);
+    {
+        jnet_node_candidate_info infos[4];
+
+        CHECK(jnet_node_candidate_list(node_a, NULL, 0) == 2);
+        CHECK(jnet_node_candidate_list(node_a, infos, 4) == 2);
+        CHECK((infos[0].port == port_b && infos[1].port == port_b + 1u) ||
+              (infos[0].port == port_b + 1u && infos[1].port == port_b));
+    }
 
     end = now_ms() + 10000;
     while (now_ms() < end &&

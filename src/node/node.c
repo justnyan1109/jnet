@@ -1696,6 +1696,38 @@ static void node_candidate_tick(jnet_node *node, jnet_time_ms now)
     }
 }
 
+size_t jnet_node_candidate_list(const jnet_node *node,
+                                jnet_node_candidate_info *out, size_t max)
+{
+    size_t total = 0;
+    size_t i;
+
+    if (node == NULL) {
+        return 0;
+    }
+    for (i = 0; i < NODE_MAX_CANDIDATES; ++i) {
+        const node_candidate *slot = &node->candidates[i];
+
+        if (!slot->used) {
+            continue;
+        }
+        if (out != NULL && total < max) {
+            jnet_node_candidate_info *info = &out[total];
+
+            memset(info, 0, sizeof(*info));
+            info->peer = slot->peer;
+            snprintf(info->ip, sizeof(info->ip), "%s", slot->ip);
+            info->port = slot->port;
+            info->kind = slot->kind;
+            info->priority = slot->priority;
+            info->attempts = slot->attempts;
+            info->expires_ms = slot->expires;
+        }
+        ++total;
+    }
+    return total;
+}
+
 static int node_channel_payload(jnet_node *node, const jnet_node_id *peer,
                                 jnet_channel channel, const uint8_t *data,
                                 size_t len)

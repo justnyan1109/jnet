@@ -645,6 +645,57 @@ static int api_config(const jnet_api *api, char *body, size_t cap)
                     s.disable_bloom_data ? "true" : "false") > 0;
 }
 
+static const char *api_candidate_kind(uint8_t kind)
+{
+    switch (kind) {
+    case JNET_NODE_CANDIDATE_SRFLX: return "srflx";
+    case JNET_NODE_CANDIDATE_RELAY: return "relay";
+    case JNET_NODE_CANDIDATE_HOST:
+    default:                        return "host";
+    }
+}
+
+static int api_candidates(const jnet_api *api, char *body, size_t cap)
+{
+    jnet_node_candidate_info *items = NULL;
+    size_t total = jnet_node_candidate_list(api->node, NULL, 0);
+    size_t max = total < API_MAP_MAX ? total : API_MAP_MAX;
+    size_t used = 0;
+    size_t i;
+
+    if (max != 0) {
+        items = (jnet_node_candidate_info *)calloc(max, sizeof(*items));
+        if (items == NULL) {
+            return 0;
+        }
+        (void)jnet_node_candidate_list(api->node, items, max);
+    }
+    if (!api_append(body, cap, &used, "{\"candidates\":[")) {
+        free(items);
+        return 0;
+    }
+    for (i = 0; i < max; ++i) {
+        char peer[65];
+
+        api_id_hex(&items[i].peer, peer);
+        if (!api_append(body, cap, &used,
+                        "%s{\"peer\":\"%s\",\"ip\":\"%s\",\"port\":%u,"
+                        "\"kind\":\"%s\",\"priority\":%u,\"attempts\":%u,"
+                        "\"expires_ms\":%llu}",
+                        i == 0 ? "" : ",", peer, items[i].ip,
+                        (unsigned)items[i].port,
+                        api_candidate_kind(items[i].kind),
+                        (unsigned)items[i].priority,
+                        (unsigned)items[i].attempts,
+                        (unsigned long long)items[i].expires_ms)) {
+            free(items);
+            return 0;
+        }
+    }
+    free(items);
+    return api_append(body, cap, &used, "],\"total\":%zu}\n", total);
+}
+
 static int api_metrics(const jnet_api *api, char *body, size_t cap)
 {
     size_t used = 0;
@@ -985,6 +1036,8 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
                     ok = api_policy(api, body, sizeof(body));
                 } else if (strcmp(path, "/v1/config") == 0) {
                     ok = api_config(api, body, sizeof(body));
+                } else if (strcmp(path, "/v1/candidates") == 0) {
+                    ok = api_candidates(api, body, sizeof(body));
                 } else if (strcmp(path, "/metrics") == 0) {
                     ok = api_metrics(api, body, sizeof(body));
                     content_type = "text/plain; version=0.0.4";

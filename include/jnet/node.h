@@ -327,6 +327,21 @@ JNET_API jnet_status jnet_node_send_candidate(jnet_node *node,
 JNET_API jnet_status jnet_node_send_candidate_ex(
     jnet_node *node, const jnet_node_id *dst, const char *ip, uint16_t port,
     jnet_node_candidate_kind kind, uint16_t priority);
+
+typedef struct jnet_node_candidate_info {
+    jnet_node_id peer;
+    char ip[64];
+    uint16_t port;
+    uint8_t kind;
+    uint16_t priority;
+    uint8_t attempts;
+    jnet_time_ms expires_ms;
+} jnet_node_candidate_info;
+
+/* Copy the pending auto-punch candidate queue. Returns the total count. */
+JNET_API size_t jnet_node_candidate_list(const jnet_node *node,
+                                         jnet_node_candidate_info *out,
+                                         size_t max);
 /* Queue a small channel datagram for delayed delivery. The delay is applied
  * locally by jnet_node_tick(); useful for per-hop jitter in a mixnet relay.
  * delay_ms=0 is equivalent to jnet_node_send_channel(). */
