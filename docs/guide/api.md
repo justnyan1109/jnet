@@ -25,6 +25,7 @@ jnetctl map
 jnetctl routes
 jnetctl policy
 jnetctl candidates
+jnetctl transport
 jnetctl settings
 jnetctl metrics
 jnetctl add-peer 203.0.113.10:7500
@@ -148,6 +149,22 @@ hop для `dst`. Пустой список означает, что кэш пу
 
 Поля: `peer`, `ip`, `port`, `kind`, `priority`, `attempts`, `expires_ms`.
 `kind` — `host`, `srflx` или `relay`.
+
+### `/v1/transport`
+
+Сводка по активному транспорту:
+
+```json
+{
+  "transport": "udp",
+  "links": 2,
+  "datagrams_sent": 120,
+  "datagrams_received": 118,
+  "retransmits": 3,
+  "duplicates": 1,
+  "dropped": 0
+}
+```
 
 ### `/v1/identity`
 

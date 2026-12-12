@@ -183,6 +183,14 @@ int main(void)
         CHECK(stats.transport_stats.datagrams_sent != 0);
         CHECK(stats.transport_stats.datagrams_received != 0);
     }
+    {
+        jnet_node_transport_summary summary =
+            jnet_node_get_transport_summary(node_b);
+
+        CHECK(summary.transport == JNET_TRANSPORT_UDP);
+        CHECK(summary.links == 1);
+        CHECK(summary.stats.datagrams_sent != 0);
+    }
 
     CHECK(jnet_node_send_channel(node_a, jnet_node_local_id(node_b), 7,
                                  (const uint8_t *)"udp direct", 10) == JNET_OK);

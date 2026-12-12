@@ -645,6 +645,26 @@ static int api_config(const jnet_api *api, char *body, size_t cap)
                     s.disable_bloom_data ? "true" : "false") > 0;
 }
 
+static int api_transport(const jnet_api *api, char *body, size_t cap)
+{
+    jnet_node_transport_summary s = jnet_node_get_transport_summary(api->node);
+
+    return snprintf(body, cap,
+                    "{\"transport\":\"%s\",\"links\":%zu,"
+                    "\"datagrams_sent\":%llu,\"datagrams_received\":%llu,"
+                    "\"bytes_sent\":%llu,\"bytes_received\":%llu,"
+                    "\"retransmits\":%llu,\"duplicates\":%llu,"
+                    "\"dropped\":%llu}\n",
+                    api_transport_name(s.transport), s.links,
+                    (unsigned long long)s.stats.datagrams_sent,
+                    (unsigned long long)s.stats.datagrams_received,
+                    (unsigned long long)s.stats.bytes_sent,
+                    (unsigned long long)s.stats.bytes_received,
+                    (unsigned long long)s.stats.retransmits,
+                    (unsigned long long)s.stats.duplicates,
+                    (unsigned long long)s.stats.dropped) > 0;
+}
+
 static const char *api_candidate_kind(uint8_t kind)
 {
     switch (kind) {
@@ -1061,6 +1081,8 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
                     ok = api_config(api, body, sizeof(body));
                 } else if (strcmp(path, "/v1/candidates") == 0) {
                     ok = api_candidates(api, body, sizeof(body));
+                } else if (strcmp(path, "/v1/transport") == 0) {
+                    ok = api_transport(api, body, sizeof(body));
                 } else if (strcmp(path, "/metrics") == 0) {
                     ok = api_metrics(api, body, sizeof(body));
                     content_type = "text/plain; version=0.0.4";

@@ -1759,6 +1759,37 @@ jnet_node_nat_stats jnet_node_get_nat_stats(const jnet_node *node)
     return stats;
 }
 
+jnet_node_transport_summary
+jnet_node_get_transport_summary(const jnet_node *node)
+{
+    jnet_node_transport_summary summary;
+    size_t i;
+
+    memset(&summary, 0, sizeof(summary));
+    if (node == NULL) {
+        return summary;
+    }
+    summary.transport = node->cfg.transport;
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        const node_link *link = &node->links[i];
+        jnet_transport_stats stats;
+
+        if (!link->used || link->conn == NULL) {
+            continue;
+        }
+        ++summary.links;
+        jnet_transport_get_stats(link->conn, &stats);
+        summary.stats.datagrams_sent += stats.datagrams_sent;
+        summary.stats.datagrams_received += stats.datagrams_received;
+        summary.stats.bytes_sent += stats.bytes_sent;
+        summary.stats.bytes_received += stats.bytes_received;
+        summary.stats.retransmits += stats.retransmits;
+        summary.stats.duplicates += stats.duplicates;
+        summary.stats.dropped += stats.dropped;
+    }
+    return summary;
+}
+
 static int node_channel_payload(jnet_node *node, const jnet_node_id *peer,
                                 jnet_channel channel, const uint8_t *data,
                                 size_t len)

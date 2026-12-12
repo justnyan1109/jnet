@@ -350,6 +350,15 @@ typedef struct jnet_node_nat_stats {
 } jnet_node_nat_stats;
 
 JNET_API jnet_node_nat_stats jnet_node_get_nat_stats(const jnet_node *node);
+
+typedef struct jnet_node_transport_summary {
+    jnet_transport_kind transport;
+    size_t links;
+    jnet_transport_stats stats;
+} jnet_node_transport_summary;
+
+JNET_API jnet_node_transport_summary
+jnet_node_get_transport_summary(const jnet_node *node);
 /* Queue a small channel datagram for delayed delivery. The delay is applied
  * locally by jnet_node_tick(); useful for per-hop jitter in a mixnet relay.
  * delay_ms=0 is equivalent to jnet_node_send_channel(). */

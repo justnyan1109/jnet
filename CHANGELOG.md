@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5-dev — 2026-12-13
+
+- `GET /v1/transport` и `jnetctl transport`;
+- `jnet_node_get_transport_summary()`;
+- сводные счётчики транспорта по всем линкам.
+
 ## 0.2.4 — 2026-12-13
 
 - параллельные punch-probes по всем direct-кандидатам;
