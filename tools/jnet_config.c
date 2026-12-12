@@ -440,6 +440,23 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
             cfg->have_routing = 1;
         }
     }
+    {
+        char transport[16];
+
+        if (jnet_json_get_string(json, "transport", transport,
+                                 sizeof(transport))) {
+            if (strcmp(transport, "tcp") == 0) {
+                cfg->transport = JNET_TRANSPORT_TCP;
+            } else if (strcmp(transport, "udp") == 0) {
+                cfg->transport = JNET_TRANSPORT_UDP;
+            } else {
+                config_error(err, err_cap, "unknown transport");
+                free(json);
+                return 0;
+            }
+            cfg->have_transport = 1;
+        }
+    }
     if (jnet_json_get_string(json, "control_token", cfg->control_token,
                              sizeof(cfg->control_token))) {
         cfg->have_control_token = 1;
@@ -546,6 +563,9 @@ void jnet_tool_config_apply_node(const jnet_tool_config *cfg,
     }
     if (cfg->have_routing) {
         node_cfg->routing = (jnet_node_routing)cfg->routing;
+    }
+    if (cfg->have_transport) {
+        node_cfg->transport = (jnet_transport_kind)cfg->transport;
     }
     if (cfg->have_control_token) {
         node_cfg->control_token = cfg->control_token;

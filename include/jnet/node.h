@@ -11,6 +11,7 @@
 #include "jnet/route.h"
 #include "jnet/session.h"
 #include "jnet/status.h"
+#include "jnet/transport.h"
 #include "jnet/types.h"
 
 #ifdef __cplusplus
@@ -201,6 +202,7 @@ typedef struct jnet_node_config {
      * after Ironwood becomes the default. locator_ops overrides this field
      * when non-NULL. */
     jnet_node_routing routing;
+    jnet_transport_kind transport; /* default: JNET_TRANSPORT_TCP */
     const jnet_locator_ops *locator_ops; /* NULL selects from routing */
 
     jnet_node_message_cb on_message;

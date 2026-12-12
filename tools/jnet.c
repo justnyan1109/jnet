@@ -329,13 +329,14 @@ static int cmd_config(int argc, char **argv)
            "\"keepalive_ms\":%u,\"rtt_interval_ms\":%u,"
            "\"announce_interval_ms\":%u,\"heartbeat_interval_ms\":%u,"
            "\"parent_timeout_ms\":%u,\"max_streams\":%u,\"max_keys\":%u,"
-           "\"key_ttl_ms\":%u,\"routing\":%d}\n",
+           "\"key_ttl_ms\":%u,\"routing\":%d,\"transport\":\"%s\"}\n",
            (unsigned)cfg.mtu, cfg.install_routes ? "true" : "false",
            cfg.cover_interval_ms, (unsigned)cfg.cover_size,
            cfg.path_delay_max_ms, cfg.keepalive_ms, cfg.rtt_interval_ms,
            cfg.announce_interval_ms, cfg.heartbeat_interval_ms,
            cfg.parent_timeout_ms, (unsigned)cfg.max_streams,
-           (unsigned)cfg.max_keys, cfg.key_ttl_ms, cfg.routing);
+           (unsigned)cfg.max_keys, cfg.key_ttl_ms, cfg.routing,
+           cfg.transport == JNET_TRANSPORT_UDP ? "udp" : "tcp");
     return 0;
 }
 

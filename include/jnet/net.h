@@ -43,6 +43,12 @@ JNET_API jnet_status jnet_socket_sendto(jnet_socket socket,
                                         const char *ip, uint16_t port);
 JNET_API jnet_status jnet_socket_recvfrom(jnet_socket socket,
                                           void *data, size_t cap, size_t *len);
+/* Datagram receive with the source address. ip must hold at least 46 bytes. */
+JNET_API jnet_status jnet_socket_recvfrom_addr(jnet_socket socket,
+                                               void *data, size_t cap,
+                                               size_t *len,
+                                               char *ip, size_t ip_cap,
+                                               uint16_t *port);
 JNET_API jnet_status jnet_socket_accept(jnet_socket listener,
                                         jnet_socket *accepted);
 JNET_API jnet_status jnet_socket_read(jnet_socket socket, void *data, size_t cap,

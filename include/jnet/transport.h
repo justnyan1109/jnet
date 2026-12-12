@@ -110,6 +110,8 @@ struct jnet_transport_ops {
 };
 
 JNET_API const jnet_transport_ops *jnet_transport_tcp(void);
+/* Reliable ordered message transport over UDP with fragmentation. */
+JNET_API const jnet_transport_ops *jnet_transport_udp(void);
 JNET_API const jnet_transport_ops *jnet_transport_default(void);
 JNET_API const jnet_transport_ops *
 jnet_transport_ops_for(jnet_transport_kind kind);

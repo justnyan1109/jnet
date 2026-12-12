@@ -258,6 +258,33 @@ jnet_status jnet_socket_recvfrom(jnet_socket socket_fd, void *data, size_t cap,
     return JNET_OK;
 }
 
+jnet_status jnet_socket_recvfrom_addr(jnet_socket socket_fd, void *data,
+                                      size_t cap, size_t *len, char *ip,
+                                      size_t ip_cap, uint16_t *port)
+{
+    struct sockaddr_in addr;
+    jnet_socklen_t addr_len = sizeof(addr);
+    int received;
+
+    if (data == NULL || len == NULL || ip == NULL || ip_cap < 16u ||
+        port == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    memset(&addr, 0, sizeof(addr));
+    received = (int)recvfrom(JNET_OS_SOCKET(socket_fd), (char *)data, (int)cap,
+                             0, (struct sockaddr *)&addr, &addr_len);
+    if (received < 0) {
+        return JNET_ERR_AGAIN;
+    }
+    if (addr.sin_family != AF_INET ||
+        inet_ntop(AF_INET, &addr.sin_addr, ip, (socklen_t)ip_cap) == NULL) {
+        return JNET_ERR_PROTOCOL;
+    }
+    *port = ntohs(addr.sin_port);
+    *len = (size_t)received;
+    return JNET_OK;
+}
+
 jnet_status jnet_socket_accept(jnet_socket listener, jnet_socket *accepted)
 {
     jnet_os_socket fd = accept(JNET_OS_SOCKET(listener), NULL, NULL);

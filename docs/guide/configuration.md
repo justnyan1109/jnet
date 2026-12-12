@@ -50,6 +50,7 @@ jnet stack --config /etc/jnet/jnet.json
   "max_keys": 32,
   "key_ttl_ms": 300000,
   "routing": "ironwood",
+  "transport": "tcp",
 
   "address": {
     "prefix": "600::/7"
@@ -139,6 +140,7 @@ Cover-трафик и задержка — **opt-in**. По умолчанию �
 | `routing` | `ironwood` | основной backend |
 | `routing` | `tree_dht` | эталонное дерево + DHT |
 | `routing` | `tree_flood` | эталонное дерево + flood |
+| `transport` | `tcp` | прямой транспорт; `udp` — reliable UDP-адаптер |
 | `disable_bloom_data` | bool | отключить Bloom-подсказки |
 | `disable_route_ack` | bool | не ждать route-level ACK |
 | `disable_e2e` | bool | raw payload без E2E |

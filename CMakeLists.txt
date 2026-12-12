@@ -80,6 +80,7 @@ add_library(jnet
     src/transport/tcp_io.c
     src/transport/transport.c
     src/transport/transport_tcp.c
+    src/transport/transport_udp.c
     src/reactor/reactor_poll.c
     src/wire/wire.c
     src/wire/stream.c
@@ -456,6 +457,19 @@ if(JNET_BUILD_TESTS)
         endif()
         add_test(NAME node_stream COMMAND test_node_stream)
         set_tests_properties(node_stream PROPERTIES RUN_SERIAL TRUE)
+
+        add_executable(test_node_udp tests/test_node_udp.c)
+        target_link_libraries(test_node_udp PRIVATE jnet)
+        if(NOT MSVC)
+            target_compile_options(test_node_udp PRIVATE
+                -Wall -Wextra -Wpedantic -Wshadow
+            )
+            if(JNET_WARNINGS_AS_ERRORS)
+                target_compile_options(test_node_udp PRIVATE -Werror)
+            endif()
+        endif()
+        add_test(NAME node_udp COMMAND test_node_udp)
+        set_tests_properties(node_udp PROPERTIES RUN_SERIAL TRUE)
 
         if(JNET_BUILD_ALL_TESTS)
         add_executable(test_node_path tests/test_node_path.c)

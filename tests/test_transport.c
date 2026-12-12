@@ -1,6 +1,7 @@
 #include <jnet/jnet.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define CHECK(cond)                                                           \
@@ -17,7 +18,7 @@ typedef struct endpoint {
     int established;
     int got_message;
     jnet_node_id peer;
-    uint8_t data[256];
+    uint8_t data[8192];
     size_t len;
 } endpoint;
 
@@ -52,9 +53,8 @@ static void *on_accept(void *ctx, jnet_transport_conn *conn)
     return ep;
 }
 
-int main(void)
+static int run_case(const jnet_transport_ops *ops)
 {
-    const jnet_transport_ops *ops = jnet_transport_tcp();
     jnet_identity_config idcfg = jnet_identity_config_default();
     jnet_identity id_a;
     jnet_identity id_b;
@@ -69,11 +69,6 @@ int main(void)
     endpoint eb;
     uint16_t port = 0;
     int i;
-
-    CHECK(ops != NULL);
-    CHECK(ops->abi_version == JNET_TRANSPORT_ABI_VERSION);
-    CHECK(jnet_transport_default() == ops);
-    CHECK(jnet_transport_ops_for(JNET_TRANSPORT_TCP) == ops);
 
     memset(&ea, 0, sizeof(ea));
     memset(&eb, 0, sizeof(eb));
@@ -103,6 +98,7 @@ int main(void)
     ccfg.port = port;
     ccfg.reconnect_ms = 50;
     ccfg.reconnect_max_ms = 100;
+    ccfg.handshake_timeout_ms = 5000;
     ccfg.on_message = on_message;
     ccfg.on_state = on_state;
     ccfg.ctx = &eb;
@@ -137,6 +133,23 @@ int main(void)
     CHECK(eb.len == 11);
     CHECK(memcmp(eb.data, "from server", 11) == 0);
 
+    {
+        uint8_t big[7000];
+        size_t k;
+
+        for (k = 0; k < sizeof(big); ++k) {
+            big[k] = (uint8_t)(k * 17u + 3u);
+        }
+        ea.got_message = 0;
+        CHECK(jnet_transport_send(client, big, sizeof(big)) == JNET_OK);
+        for (k = 0; k < 200 && !ea.got_message; ++k) {
+            CHECK(jnet_reactor_run_once(reactor, 10) == JNET_OK);
+        }
+        CHECK(ea.got_message == 1);
+        CHECK(ea.len == sizeof(big));
+        CHECK(memcmp(ea.data, big, sizeof(big)) == 0);
+    }
+
     jnet_transport_conn_destroy(client);
     jnet_transport_conn_destroy(accepted);
     jnet_transport_listener_destroy(listener);
@@ -144,6 +157,37 @@ int main(void)
     jnet_identity_clear(&id_a);
     jnet_identity_clear(&id_b);
     jnet_net_cleanup();
+    return 0;
+}
+
+static void set_test_env(const char *name, const char *value)
+{
+#ifdef _WIN32
+    (void)_putenv_s(name, value);
+#else
+    if (value == NULL) {
+        (void)unsetenv(name);
+    } else {
+        (void)setenv(name, value, 1);
+    }
+#endif
+}
+
+int main(void)
+{
+    CHECK(jnet_transport_tcp() != NULL);
+    CHECK(jnet_transport_udp() != NULL);
+    CHECK(jnet_transport_ops_for(JNET_TRANSPORT_TCP) ==
+          jnet_transport_tcp());
+    CHECK(jnet_transport_ops_for(JNET_TRANSPORT_UDP) ==
+          jnet_transport_udp());
+    CHECK(jnet_transport_default() == jnet_transport_tcp());
+    CHECK(run_case(jnet_transport_tcp()) == 0);
+    set_test_env("JNET_UDP_LOSS_PPM", "50000");
+    set_test_env("JNET_UDP_DUP_PPM", "50000");
+    CHECK(run_case(jnet_transport_udp()) == 0);
+    set_test_env("JNET_UDP_LOSS_PPM", NULL);
+    set_test_env("JNET_UDP_DUP_PPM", NULL);
     printf("transport tests passed\n");
     return 0;
 }

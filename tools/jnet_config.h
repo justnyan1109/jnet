@@ -109,6 +109,8 @@ typedef struct jnet_tool_config {
 
     int routing;
     int have_routing;
+    int transport;
+    int have_transport;
     char control_token[512];
     int have_control_token;
 

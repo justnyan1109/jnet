@@ -250,6 +250,8 @@ struct jnet_node_stream {
     int accepted;
     int remote_closed;
     int fin_sent;
+    int needs_open_ack;
+    jnet_time_ms last_open_ack_ms;
     uint32_t tx_base_seq;
     size_t tx_sent_len;
     uint32_t rx_seq;
@@ -2247,7 +2249,8 @@ jnet_status jnet_node_create(const jnet_node_config *config, jnet_node **out)
         return JNET_ERR_INVALID;
     }
     if ((int)config->routing < JNET_NODE_ROUTING_TREE_DHT ||
-        (int)config->routing > JNET_NODE_ROUTING_IRONWOOD) {
+        (int)config->routing > JNET_NODE_ROUTING_IRONWOOD ||
+        jnet_transport_ops_for(config->transport) == NULL) {
         return JNET_ERR_INVALID;
     }
     node = (jnet_node *)calloc(1, sizeof(*node));
@@ -2368,10 +2371,6 @@ void jnet_node_destroy(jnet_node *node)
     if (node == NULL) {
         return;
     }
-    if (node->listener != NULL) {
-        jnet_transport_listener_destroy(node->listener);
-        node->listener = NULL;
-    }
     for (i = 0; i < NODE_MAX_SESSIONS; ++i) {
         node_session_release(node, &node->sessions[i], 0);
     }
@@ -2407,6 +2406,10 @@ void jnet_node_destroy(jnet_node *node)
         }
         node_link_txq_clear(link);
         link->used = 0;
+    }
+    if (node->listener != NULL) {
+        jnet_transport_listener_destroy(node->listener);
+        node->listener = NULL;
     }
     jnet_route_destroy(node->route);
     node->route = NULL;
@@ -2447,8 +2450,8 @@ jnet_status jnet_node_listen(jnet_node *node, uint16_t port,
     config.on_state = node_tcp_state;
     config.on_close = node_transport_close;
     config.ctx = node;
-    status = jnet_transport_listen(jnet_transport_default(), &config,
-                                   &listener, &bound);
+    status = jnet_transport_listen(jnet_transport_ops_for(node->cfg.transport),
+                                   &config, &listener, &bound);
     if (status != JNET_OK) {
         return status;
     }
@@ -2509,7 +2512,8 @@ static jnet_status node_add_peer(jnet_node *node, const char *host,
     config.on_state = node_tcp_state;
     config.on_close = node_transport_close;
     config.ctx = link;
-    status = jnet_transport_connect(jnet_transport_default(), &config, &conn);
+    status = jnet_transport_connect(jnet_transport_ops_for(node->cfg.transport),
+                                    &config, &conn);
     if (status != JNET_OK) {
         node_link_release(link);
         return status;
@@ -3054,6 +3058,11 @@ static void node_stream_pump(jnet_node_stream *stream, jnet_time_ms now)
         stream->state != JNET_NODE_STREAM_CLOSING) {
         return;
     }
+    if (stream->needs_open_ack &&
+        now - stream->last_open_ack_ms >= NODE_STREAM_OPEN_RETRY_MS / 2u) {
+        (void)node_stream_send_raw(stream, NODE_STREAM_OPEN_ACK, 0, 0, NULL, 0);
+        stream->last_open_ack_ms = now;
+    }
     node_stream_pace(stream, now);
     node_stream_check_rto(stream, now);
     while (stream->tx_sent_len < stream->tx_len &&
@@ -3334,11 +3343,13 @@ static int node_stream_input(jnet_node *node, const jnet_node_id *peer,
             stream->state == JNET_NODE_STREAM_OPEN) {
             (void)node_stream_send_raw(stream, NODE_STREAM_OPEN_ACK, 0, 0,
                                        NULL, 0);
+            stream->last_open_ack_ms = node->now_ms;
         }
         break;
     case NODE_STREAM_OPEN_ACK:
         if (stream->state == JNET_NODE_STREAM_SYN_SENT) {
             stream->state = JNET_NODE_STREAM_OPEN;
+            stream->needs_open_ack = 0;
             node_stream_notify(stream);
         }
         break;
@@ -3348,6 +3359,7 @@ static int node_stream_input(jnet_node *node, const jnet_node_id *peer,
             (void)node_stream_send_raw(stream, NODE_STREAM_RST, 0, 0, NULL, 0);
             break;
         }
+        stream->needs_open_ack = 0;
         if (seq == stream->rx_seq) {
             if (stream->rx_len + plen <= sizeof(stream->rx)) {
                 if (plen != 0) {
@@ -3423,7 +3435,9 @@ jnet_status jnet_node_stream_accept(jnet_node_stream *stream)
     }
     stream->accepted = 1;
     stream->state = JNET_NODE_STREAM_OPEN;
+    stream->needs_open_ack = 1;
     (void)node_stream_send_raw(stream, NODE_STREAM_OPEN_ACK, 0, 0, NULL, 0);
+    stream->last_open_ack_ms = stream->node->now_ms;
     node_stream_notify(stream);
     return JNET_OK;
 }

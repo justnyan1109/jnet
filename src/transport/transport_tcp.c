@@ -406,8 +406,11 @@ const jnet_transport_ops *jnet_transport_default(void)
 const jnet_transport_ops *jnet_transport_ops_for(jnet_transport_kind kind)
 {
     switch (kind) {
+    case JNET_TRANSPORT_UDP:
+        return jnet_transport_udp();
     case JNET_TRANSPORT_TCP:
-    default:
         return &tcp_ops;
+    default:
+        return NULL;
     }
 }
