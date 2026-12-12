@@ -34,6 +34,7 @@
 - UDP-тесты с потерями, дублями и перестановкой фрагментов;
 - STUN binding client (`jnet stun`) и discovery mapping для UDP-listener'а
   (`--stun-server`);
+- signaling внешних candidate-адресов через `jnet_node_send_candidate()`;
 - реестр внешних transport providers (задел под QUIC);
 - ограничения NAT описаны в `docs/guide/nat.md`.
 

@@ -21,9 +21,23 @@
 typedef struct endpoint {
     jnet_node_stream *incoming;
     int channel_got;
+    int candidate_got;
+    char candidate_ip[64];
+    uint16_t candidate_port;
     uint8_t data[20000];
     size_t len;
 } endpoint;
+
+static void on_candidate(void *ctx, const jnet_node_id *peer, const char *ip,
+                         uint16_t port)
+{
+    endpoint *ep = (endpoint *)ctx;
+
+    (void)peer;
+    ep->candidate_got = 1;
+    snprintf(ep->candidate_ip, sizeof(ep->candidate_ip), "%s", ip);
+    ep->candidate_port = port;
+}
 
 static void on_channel_message(void *ctx, const jnet_node_id *src,
                                jnet_channel channel, const uint8_t *data,
@@ -128,6 +142,7 @@ int main(void)
     config.transport = JNET_TRANSPORT_UDP;
     config.on_stream_open = on_stream_open;
     config.on_channel_message = on_channel_message;
+    config.on_candidate = on_candidate;
     config.ctx = &ep_a;
     config.rtt_interval_ms = 50;
     CHECK(jnet_node_create(&config, &node_a) == JNET_OK);
@@ -139,6 +154,7 @@ int main(void)
     config.transport = JNET_TRANSPORT_UDP;
     config.on_stream_open = on_stream_open;
     config.on_channel_message = on_channel_message;
+    config.on_candidate = on_candidate;
     config.ctx = &ep_b;
     config.rtt_interval_ms = 50;
     CHECK(jnet_node_create(&config, &node_b) == JNET_OK);
@@ -186,6 +202,16 @@ int main(void)
                                            jnet_node_local_id(node_b)));
     CHECK(jnet_node_session_is_established(node_b,
                                            jnet_node_local_id(node_a)));
+
+    CHECK(jnet_node_send_candidate(node_b, jnet_node_local_id(node_a),
+                                   "203.0.113.7", 4242) == JNET_OK);
+    end = test_now_ms() + 5000;
+    while (test_now_ms() < end && !ep_a.candidate_got) {
+        pair_step(&p);
+    }
+    CHECK(ep_a.candidate_got == 1);
+    CHECK(strcmp(ep_a.candidate_ip, "203.0.113.7") == 0);
+    CHECK(ep_a.candidate_port == 4242);
 
     CHECK(jnet_node_stream_open(node_b, jnet_node_local_id(node_a),
                                 &client) == JNET_OK);

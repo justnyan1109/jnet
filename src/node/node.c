@@ -1518,6 +1518,29 @@ static int node_path_input(jnet_node *node, const jnet_node_id *peer,
 static int node_track_input(jnet_node *node, const jnet_node_id *peer,
                             const uint8_t *data, size_t len);
 
+static void node_candidate_input(jnet_node *node, const jnet_node_id *peer,
+                                 const uint8_t *data, size_t len)
+{
+    char ip[64];
+    uint16_t port;
+    size_t ip_len;
+
+    if (node == NULL || peer == NULL || data == NULL || len < 4u ||
+        data[0] != 1u) {
+        return;
+    }
+    ip_len = data[1];
+    if (ip_len == 0 || ip_len >= sizeof(ip) || len != 2u + ip_len + 2u) {
+        return;
+    }
+    memcpy(ip, data + 2u, ip_len);
+    ip[ip_len] = '\0';
+    port = node_get_u16(data + 2u + ip_len);
+    if (port != 0 && node->cfg.on_candidate != NULL) {
+        node->cfg.on_candidate(node->cfg.ctx, peer, ip, port);
+    }
+}
+
 static int node_channel_payload(jnet_node *node, const jnet_node_id *peer,
                                 jnet_channel channel, const uint8_t *data,
                                 size_t len)
@@ -1535,6 +1558,10 @@ static int node_channel_payload(jnet_node *node, const jnet_node_id *peer,
     }
     if (channel == JNET_NODE_CHANNEL_STREAM) {
         (void)node_stream_input(node, peer, data, len);
+        return 1;
+    }
+    if (channel == JNET_NODE_CHANNEL_CANDIDATE) {
+        node_candidate_input(node, peer, data, len);
         return 1;
     }
     if (node->cfg.on_channel_message != NULL && peer != NULL) {
@@ -2880,6 +2907,28 @@ jnet_status jnet_node_send_channel(jnet_node *node, const jnet_node_id *dst,
     status = jnet_node_send(node, dst, frame, NODE_CHANNEL_HEADER + len);
     free(frame);
     return status;
+}
+
+jnet_status jnet_node_send_candidate(jnet_node *node,
+                                     const jnet_node_id *dst, const char *ip,
+                                     uint16_t port)
+{
+    uint8_t payload[2u + 63u + 2u];
+    size_t ip_len;
+
+    if (node == NULL || dst == NULL || ip == NULL || port == 0) {
+        return JNET_ERR_INVALID;
+    }
+    ip_len = strlen(ip);
+    if (ip_len == 0 || ip_len > 63u) {
+        return JNET_ERR_LIMIT;
+    }
+    payload[0] = 1u;
+    payload[1] = (uint8_t)ip_len;
+    memcpy(payload + 2u, ip, ip_len);
+    node_put_u16(payload + 2u + ip_len, port);
+    return jnet_node_send_channel(node, dst, JNET_NODE_CHANNEL_CANDIDATE,
+                                  payload, 2u + ip_len + 2u);
 }
 
 jnet_status jnet_node_channel_input(jnet_node *node, const jnet_node_id *src,

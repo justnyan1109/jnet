@@ -211,6 +211,15 @@ jnet_transport_send(conn, data, len);
 а не отдельного временного сокета. Это важно для будущего hole punching и для
 ручного проброса порта.
 
+Найденный адрес можно передать соседу через overlay:
+
+```c
+jnet_node_send_candidate(node, &peer, external_ip, external_port);
+```
+
+На другой стороне срабатывает `on_candidate`. Это signaling, а не punching:
+приложение само решает, пробовать ли прямое подключение.
+
 `jnet_transport_udp()` — message-oriented UDP-адаптер: шифрует кадры через
 `jnet_link`, режет их на датаграммы, собирает обратно, подтверждает и
 retransmit'ит потерянные сообщения. Порядок сообщений сохраняется. UDP
