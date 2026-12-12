@@ -1,6 +1,7 @@
 #include "jnet/link.h"
 #include "jnet/net.h"
 #include "jnet/reactor.h"
+#include "jnet/stun.h"
 #include "jnet/transport.h"
 
 #include <stdio.h>
@@ -66,6 +67,11 @@ typedef struct udp_listener {
     jnet_socket sock;
     jnet_reactor_handle handle;
     udp_conn *conns;
+    int stun_active;
+    uint8_t stun_tid[JNET_STUN_TRANSACTION_SIZE];
+    jnet_status stun_status;
+    char stun_ip[64];
+    uint16_t stun_port;
 } udp_listener;
 
 struct udp_conn {
@@ -999,6 +1005,20 @@ static void udp_listener_read(udp_listener *listener)
         if (status != JNET_OK) {
             break;
         }
+        if (listener->stun_active && len >= 20u && (packet[0] & 0xC0u) == 0) {
+            char mapped[64];
+            uint16_t mapped_port = 0;
+
+            if (jnet_stun_parse(packet, len, listener->stun_tid, mapped,
+                                sizeof(mapped), &mapped_port) == JNET_OK) {
+                snprintf(listener->stun_ip, sizeof(listener->stun_ip), "%s",
+                         mapped);
+                listener->stun_port = mapped_port;
+                listener->stun_status = JNET_OK;
+                listener->stun_active = 0;
+            }
+            continue;
+        }
         if (len < UDP_HEADER || packet[0] != UDP_MAGIC0 ||
             packet[1] != UDP_MAGIC1 || packet[2] != UDP_MAGIC2 ||
             packet[3] != UDP_MAGIC3 || packet[4] != UDP_VERSION) {
@@ -1088,6 +1108,62 @@ static jnet_status udp_listen(const jnet_transport_listen_config *config,
         return status;
     }
     *out = pub;
+    return JNET_OK;
+}
+
+static jnet_status udp_listener_stun(jnet_transport_listener *pub,
+                                     const char *server, uint16_t port,
+                                     jnet_time_ms timeout_ms, char *ip,
+                                     size_t ip_cap, uint16_t *mapped_port)
+{
+    udp_listener *listener;
+    uint8_t request[20];
+    char resolved[64];
+    jnet_time_ms deadline;
+    jnet_status status;
+
+    if (pub == NULL || server == NULL || ip == NULL || mapped_port == NULL ||
+        ip_cap < 16u) {
+        return JNET_ERR_INVALID;
+    }
+    listener = (udp_listener *)pub->state;
+    if (listener == NULL || listener->stun_active) {
+        return JNET_ERR_AGAIN;
+    }
+    status = jnet_stun_resolve(server, resolved, sizeof(resolved));
+    if (status != JNET_OK) {
+        return status;
+    }
+    if (jnet_crypto_random(listener->stun_tid, sizeof(listener->stun_tid)) !=
+        JNET_OK) {
+        return JNET_ERR_IO;
+    }
+    request[0] = 0;
+    request[1] = 1;
+    request[2] = 0;
+    request[3] = 0;
+    udp_wr32(request + 4, 0x2112A442u);
+    memcpy(request + 8, listener->stun_tid, sizeof(listener->stun_tid));
+    listener->stun_status = JNET_ERR_AGAIN;
+    listener->stun_active = 1;
+    if (jnet_socket_sendto(listener->sock, request, sizeof(request), resolved,
+                           port) != JNET_OK) {
+        listener->stun_active = 0;
+        return JNET_ERR_IO;
+    }
+    deadline = udp_now_ms() + (timeout_ms != 0 ? timeout_ms : 1000u);
+    while (listener->stun_active && udp_now_ms() < deadline) {
+        (void)jnet_reactor_run_once(listener->cfg.reactor, 50);
+    }
+    if (listener->stun_active) {
+        listener->stun_active = 0;
+        return JNET_ERR_TIMEOUT;
+    }
+    if (listener->stun_status != JNET_OK) {
+        return listener->stun_status;
+    }
+    snprintf(ip, ip_cap, "%s", listener->stun_ip);
+    *mapped_port = listener->stun_port;
     return JNET_OK;
 }
 
@@ -1312,6 +1388,7 @@ static const jnet_transport_ops udp_ops = {
     JNET_TRANSPORT_UDP,
     udp_listen,
     udp_listener_destroy,
+    udp_listener_stun,
     udp_connect,
     udp_conn_destroy_public,
     udp_conn_send,

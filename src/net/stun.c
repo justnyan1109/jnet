@@ -169,8 +169,7 @@ static void stun_read_cb(void *ctx, jnet_reactor_handle handle, int events)
     }
 }
 
-static jnet_status stun_resolve_ipv4(const char *server, char *ip,
-                                     size_t ip_cap)
+jnet_status jnet_stun_resolve(const char *server, char *ip, size_t ip_cap)
 {
     struct addrinfo hints;
     struct addrinfo *result = NULL;
@@ -219,7 +218,7 @@ jnet_status jnet_stun_query(const char *server, uint16_t port,
     if (jnet_net_init() != JNET_OK) {
         return JNET_ERR_IO;
     }
-    status = stun_resolve_ipv4(server, resolved, sizeof(resolved));
+    status = jnet_stun_resolve(server, resolved, sizeof(resolved));
     if (status != JNET_OK) {
         return status;
     }

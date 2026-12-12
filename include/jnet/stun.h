@@ -24,6 +24,10 @@ JNET_API jnet_status jnet_stun_query(const char *server, uint16_t port,
                                      char *ip, size_t ip_cap,
                                      uint16_t *mapped_port);
 
+/* Resolve a host name or IPv4 literal to a numeric IPv4 address. */
+JNET_API jnet_status jnet_stun_resolve(const char *server, char *ip,
+                                       size_t ip_cap);
+
 /* Parse a binding response. transaction is the 12-byte request id. */
 JNET_API jnet_status jnet_stun_parse(const uint8_t *data, size_t len,
                                      const uint8_t transaction[12],

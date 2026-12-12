@@ -390,6 +390,7 @@ static const jnet_transport_ops tcp_ops = {
     JNET_TRANSPORT_TCP,
     tcp_transport_listen,
     tcp_transport_listener_destroy,
+    NULL,
     tcp_transport_connect,
     tcp_transport_conn_destroy,
     tcp_transport_send,

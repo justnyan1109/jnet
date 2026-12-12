@@ -12,6 +12,54 @@
         }                                                                     \
     } while (0)
 
+typedef struct mock_stun {
+    jnet_socket sock;
+    jnet_reactor_handle handle;
+} mock_stun;
+
+static void wr16(uint8_t *p, uint16_t v)
+{
+    p[0] = (uint8_t)(v >> 8);
+    p[1] = (uint8_t)v;
+}
+
+static void wr32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v >> 24);
+    p[1] = (uint8_t)(v >> 16);
+    p[2] = (uint8_t)(v >> 8);
+    p[3] = (uint8_t)v;
+}
+
+static void mock_stun_cb(void *ctx, jnet_reactor_handle handle, int events)
+{
+    mock_stun *mock = (mock_stun *)ctx;
+    uint8_t request[512];
+    uint8_t response[64];
+    char host[64];
+    uint16_t port = 0;
+    size_t len = 0;
+
+    (void)handle;
+    if (!(events & JNET_REACTOR_READ) ||
+        jnet_socket_recvfrom_addr(mock->sock, request, sizeof(request), &len,
+                                  host, sizeof(host), &port) != JNET_OK ||
+        len < 20u) {
+        return;
+    }
+    memset(response, 0, sizeof(response));
+    wr16(response, 0x0101);
+    wr16(response + 2, 12);
+    wr32(response + 4, 0x2112A442u);
+    memcpy(response + 8, request + 8, 12);
+    wr16(response + 20, 0x0020);
+    wr16(response + 22, 8);
+    response[25] = 1;
+    wr16(response + 26, 4242u ^ 0x2112u);
+    wr32(response + 28, 0x7F000001u ^ 0x2112A442u);
+    (void)jnet_socket_sendto(mock->sock, response, 32, host, port);
+}
+
 typedef struct endpoint {
     jnet_reactor *reactor;
     jnet_transport_conn **accepted;
@@ -75,8 +123,13 @@ static int run_case(const jnet_transport_ops *ops)
     jnet_transport_conn_config ccfg;
     endpoint ea;
     endpoint eb;
+    mock_stun mock;
+    int have_mock = 0;
+    uint16_t mock_port = 0;
     uint16_t port = 0;
     int i;
+
+    memset(&mock, 0, sizeof(mock));
 
     memset(&ea, 0, sizeof(ea));
     memset(&eb, 0, sizeof(eb));
@@ -97,6 +150,15 @@ static int run_case(const jnet_transport_ops *ops)
     lcfg.ctx = &ea;
     CHECK(jnet_transport_listen(ops, &lcfg, &listener, &port) == JNET_OK);
     CHECK(port != 0);
+
+    if (ops->kind == JNET_TRANSPORT_UDP) {
+        mock.sock = jnet_socket_create_udp();
+        CHECK(mock.sock != JNET_SOCKET_INVALID);
+        CHECK(jnet_socket_bind_loopback(mock.sock, 0, &mock_port) == JNET_OK);
+        CHECK(jnet_reactor_add(reactor, mock.sock, JNET_REACTOR_READ,
+                               mock_stun_cb, &mock, &mock.handle) == JNET_OK);
+        have_mock = 1;
+    }
 
     memset(&ccfg, 0, sizeof(ccfg));
     ccfg.reactor = reactor;
@@ -210,6 +272,20 @@ static int run_case(const jnet_transport_ops *ops)
             CHECK(stats.bytes_sent != 0);
             CHECK(stats.bytes_received != 0);
         }
+    }
+
+    if (have_mock) {
+        char mapped_ip[32];
+        uint16_t mapped_port = 0;
+
+        CHECK(jnet_transport_listener_stun(listener, "127.0.0.1", mock_port,
+                                           1000, mapped_ip,
+                                           sizeof(mapped_ip),
+                                           &mapped_port) == JNET_OK);
+        CHECK(mapped_port == 4242);
+        CHECK(strcmp(mapped_ip, "127.0.0.1") == 0);
+        (void)jnet_reactor_remove(reactor, mock.handle);
+        jnet_socket_close(mock.sock);
     }
 
     jnet_transport_conn_destroy(client);

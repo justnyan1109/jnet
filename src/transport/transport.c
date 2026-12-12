@@ -106,6 +106,18 @@ jnet_status jnet_transport_connect(const jnet_transport_ops *ops,
     return ops->connect(config, out);
 }
 
+jnet_status jnet_transport_listener_stun(
+    jnet_transport_listener *listener, const char *server, uint16_t port,
+    jnet_time_ms timeout_ms, char *ip, size_t ip_cap, uint16_t *mapped_port)
+{
+    if (listener == NULL || listener->ops == NULL ||
+        listener->ops->listener_stun == NULL) {
+        return JNET_ERR_UNSUPPORTED;
+    }
+    return listener->ops->listener_stun(listener, server, port, timeout_ms, ip,
+                                        ip_cap, mapped_port);
+}
+
 void jnet_transport_conn_destroy(jnet_transport_conn *conn)
 {
     if (conn != NULL && conn->ops != NULL &&

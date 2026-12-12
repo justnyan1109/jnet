@@ -243,6 +243,13 @@ typedef struct jnet_node_settings {
 
 JNET_API jnet_node_settings jnet_node_get_settings(const jnet_node *node);
 
+/* Blocking STUN discovery for a UDP listener. Returns the mapped address of
+ * the listener itself, so it can be advertised for direct links. */
+JNET_API jnet_status jnet_node_stun(const jnet_node *node, const char *server,
+                                    uint16_t port, jnet_time_ms timeout_ms,
+                                    char *ip, size_t ip_cap,
+                                    uint16_t *mapped_port);
+
 JNET_API jnet_status jnet_node_create(const jnet_node_config *config,
                                       jnet_node **out);
 JNET_API void jnet_node_destroy(jnet_node *node);
