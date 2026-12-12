@@ -4831,6 +4831,42 @@ int jnet_node_peer_blocked(const jnet_node *node, const jnet_node_id *peer)
     return 0;
 }
 
+size_t jnet_node_blocked_list(const jnet_node *node, jnet_node_id *out,
+                              size_t max)
+{
+    size_t i;
+
+    if (node == NULL) {
+        return 0;
+    }
+    if (out != NULL) {
+        size_t written = node->blocked_count < max ? node->blocked_count : max;
+
+        for (i = 0; i < written; ++i) {
+            out[i] = node->blocked[i];
+        }
+    }
+    return node->blocked_count;
+}
+
+size_t jnet_node_revoked_list(const jnet_node *node, jnet_node_id *out,
+                              size_t max)
+{
+    size_t i;
+
+    if (node == NULL) {
+        return 0;
+    }
+    if (out != NULL) {
+        size_t written = node->revoked_count < max ? node->revoked_count : max;
+
+        for (i = 0; i < written; ++i) {
+            out[i] = node->revoked[i].id;
+        }
+    }
+    return node->revoked_count;
+}
+
 int jnet_node_peer_revoked(const jnet_node *node, const jnet_node_id *peer)
 {
     size_t i;

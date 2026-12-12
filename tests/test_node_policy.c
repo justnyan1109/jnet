@@ -59,6 +59,13 @@ int main(void)
     node = make_node(&id, reactor, io);
     CHECK(node != NULL);
     CHECK(jnet_node_peer_blocked(node, &blocked) == 1);
+    {
+        jnet_node_id listed[4];
+
+        CHECK(jnet_node_blocked_list(node, NULL, 0) == 1);
+        CHECK(jnet_node_blocked_list(node, listed, 4) == 1);
+        CHECK(jnet_node_id_equal(&listed[0], &blocked));
+    }
     CHECK(jnet_node_unblock_peer(node, &blocked) == JNET_OK);
     jnet_node_destroy(node);
 
@@ -92,6 +99,13 @@ int main(void)
     node = make_node(&id, reactor, io);
     CHECK(node != NULL);
     CHECK(jnet_node_peer_revoked(node, &revoked) == 1);
+    {
+        jnet_node_id listed[4];
+
+        CHECK(jnet_node_revoked_list(node, NULL, 0) == 1);
+        CHECK(jnet_node_revoked_list(node, listed, 4) == 1);
+        CHECK(jnet_node_id_equal(&listed[0], &revoked));
+    }
     jnet_node_destroy(node);
 
     remove(policy_path);

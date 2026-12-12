@@ -469,6 +469,12 @@ JNET_API jnet_status jnet_node_revoke_self(jnet_node *node);
 JNET_API int jnet_node_peer_revoked(const jnet_node *node,
                                     const jnet_node_id *peer);
 
+/* Copy local blocks and received revocations. Returns the total count. */
+JNET_API size_t jnet_node_blocked_list(const jnet_node *node,
+                                       jnet_node_id *out, size_t max);
+JNET_API size_t jnet_node_revoked_list(const jnet_node *node,
+                                       jnet_node_id *out, size_t max);
+
 JNET_API const jnet_node_id *jnet_node_local_id(const jnet_node *node);
 JNET_API uint16_t jnet_node_bound_port(const jnet_node *node);
 JNET_API size_t jnet_node_peer_count(const jnet_node *node);

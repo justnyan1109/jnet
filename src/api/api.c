@@ -577,6 +577,48 @@ static int api_streams(const jnet_api *api, char *body, size_t cap)
     return api_append(body, cap, &used, "],\"total\":%zu}\n", total);
 }
 
+static int api_policy(const jnet_api *api, char *body, size_t cap)
+{
+    jnet_node_id blocked[API_MAP_MAX];
+    jnet_node_id revoked[API_MAP_MAX];
+    size_t blocked_total = jnet_node_blocked_list(api->node, NULL, 0);
+    size_t revoked_total = jnet_node_revoked_list(api->node, NULL, 0);
+    size_t blocked_max = blocked_total < API_MAP_MAX ? blocked_total
+                                                     : API_MAP_MAX;
+    size_t revoked_max = revoked_total < API_MAP_MAX ? revoked_total
+                                                     : API_MAP_MAX;
+    size_t used = 0;
+    size_t i;
+
+    (void)jnet_node_blocked_list(api->node, blocked, blocked_max);
+    (void)jnet_node_revoked_list(api->node, revoked, revoked_max);
+    if (!api_append(body, cap, &used, "{\"blocked\":[")) {
+        return 0;
+    }
+    for (i = 0; i < blocked_max; ++i) {
+        char id[65];
+
+        api_id_hex(&blocked[i], id);
+        if (!api_append(body, cap, &used, "%s\"%s\"", i == 0 ? "" : ",", id)) {
+            return 0;
+        }
+    }
+    if (!api_append(body, cap, &used, "],\"revoked\":[")) {
+        return 0;
+    }
+    for (i = 0; i < revoked_max; ++i) {
+        char id[65];
+
+        api_id_hex(&revoked[i], id);
+        if (!api_append(body, cap, &used, "%s\"%s\"", i == 0 ? "" : ",", id)) {
+            return 0;
+        }
+    }
+    return api_append(body, cap, &used,
+                      "],\"blocked_total\":%zu,\"revoked_total\":%zu}\n",
+                      blocked_total, revoked_total);
+}
+
 static int api_metrics(const jnet_api *api, char *body, size_t cap)
 {
     size_t used = 0;
@@ -905,6 +947,8 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
                     ok = api_routes(api, body, sizeof(body));
                 } else if (strcmp(path, "/v1/streams") == 0) {
                     ok = api_streams(api, body, sizeof(body));
+                } else if (strcmp(path, "/v1/policy") == 0) {
+                    ok = api_policy(api, body, sizeof(body));
                 } else if (strcmp(path, "/metrics") == 0) {
                     ok = api_metrics(api, body, sizeof(body));
                     content_type = "text/plain; version=0.0.4";
@@ -943,6 +987,21 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
                     } else {
                         api_reply(conn, 404, "Not Found",
                                   "{\"ok\":false,\"error\":\"no session\"}");
+                    }
+                } else if ((strcmp(path, "/v1/block") == 0 ||
+                            strcmp(path, "/v1/unblock") == 0) &&
+                           jnet_json_get_string(request_body, "peer", host,
+                                                sizeof(host)) &&
+                           api_parse_id(host, &peer)) {
+                    status = strcmp(path, "/v1/block") == 0
+                                 ? jnet_node_block_peer(api->node, &peer)
+                                 : jnet_node_unblock_peer(api->node, &peer);
+                    if (status == JNET_OK) {
+                        snprintf(body, sizeof(body), "{\"ok\":true}\n");
+                        ok = 1;
+                    } else {
+                        api_reply(conn, 404, "Not Found",
+                                  "{\"ok\":false,\"error\":\"policy update failed\"}");
                     }
                 } else {
                     api_reply(conn, 400, "Bad Request",

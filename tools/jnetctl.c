@@ -23,9 +23,10 @@ static void usage(const char *prog)
         "\n"
         "commands:\n"
         "  health | status | identity | peers | sessions | streams\n"
-        "  map | routes | metrics\n"
+        "  map | routes | policy | metrics\n"
         "  add-peer HOST:PORT\n"
         "  close-session NODE_ID\n"
+        "  block NODE_ID | unblock NODE_ID\n"
         "\n"
         "default: --http 127.0.0.1:7600; token also from JNET_API_TOKEN\n",
         prog);
@@ -264,6 +265,22 @@ int main(int argc, char **argv)
         path = "/v1/map";
     } else if (strcmp(command, "routes") == 0) {
         path = "/v1/routes";
+    } else if (strcmp(command, "policy") == 0) {
+        path = "/v1/policy";
+    } else if (strcmp(command, "block") == 0 ||
+               strcmp(command, "unblock") == 0) {
+        jnet_node_id id;
+        char idtext[65];
+
+        if (arg == NULL || !parse_id(arg, &id)) {
+            fprintf(stderr, "%s wants 64-hex NODE_ID\n", command);
+            return 2;
+        }
+        memcpy(idtext, arg, 64u);
+        idtext[64] = '\0';
+        method = "POST";
+        path = strcmp(command, "block") == 0 ? "/v1/block" : "/v1/unblock";
+        snprintf(body, sizeof(body), "{\"peer\":\"%s\"}", idtext);
     } else if (strcmp(command, "metrics") == 0) {
         path = "/metrics";
     } else if (strcmp(command, "add-peer") == 0) {

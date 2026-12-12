@@ -23,9 +23,12 @@ jnetctl sessions
 jnetctl streams
 jnetctl map
 jnetctl routes
+jnetctl policy
 jnetctl metrics
 jnetctl add-peer 203.0.113.10:7500
 jnetctl close-session <node-id>
+jnetctl block <node-id>
+jnetctl unblock <node-id>
 ```
 
 Если задан токен:
@@ -107,6 +110,19 @@ hop для `dst`. Пустой список означает, что кэш пу
 `rwnd`, `srtt_ms`, `rttvar_ms`, `rto_ms`, `bytes_sent`, `bytes_acked`,
 `retransmits`, `sacked_segments`, `duplicate_acks`, `out_of_order`.
 
+### `/v1/policy`
+
+Локальные блокировки и полученные revocations:
+
+```json
+{
+  "blocked": ["<node-id>"],
+  "revoked": ["<node-id>"],
+  "blocked_total": 1,
+  "revoked_total": 1
+}
+```
+
 ### `/v1/identity`
 
 `node_id` и IPv6-адрес.
@@ -144,6 +160,16 @@ curl -s -X POST http://127.0.0.1:7600/v1/sessions/close \
   -H 'Content-Type: application/json' \
   -d '{"peer":"<64-hex-node-id>"}'
 ```
+
+```sh
+curl -s -X POST http://127.0.0.1:7600/v1/block \
+  -H 'Authorization: Bearer secret' \
+  -H 'Content-Type: application/json' \
+  -d '{"peer":"<64-hex-node-id>"}'
+```
+
+`POST /v1/unblock` снимает локальную блокировку. Обе операции сохраняются в
+`blocklist_file`, если он задан.
 
 ## Панель
 

@@ -29,7 +29,8 @@
 - выбор транспорта через `transport: "tcp" | "udp"`;
 - счётчики транспорта в `/v1/peers` и `/metrics`;
 - измеренный idle-трафик стабильной пары: около 5.7 КБ/мин;
-- opt-in persistence blocklist/revocations (`blocklist_file`).
+- opt-in persistence blocklist/revocations (`blocklist_file`);
+- API `/v1/policy`, `POST /v1/block` и `/v1/unblock`.
 
 Дальше по плану: опциональный QUIC и NAT hole punching.
 
