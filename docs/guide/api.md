@@ -135,6 +135,8 @@ hop для `dst`. Пустой список означает, что кэш пу
 jnet_up{role="tun"} 1
 jnet_peers{role="tun"} 2
 jnet_sessions{role="tun"} 2
+jnet_blocked_peers{role="tun"} 1
+jnet_revoked_peers{role="tun"} 0
 jnet_streams{role="tun"} 1
 jnet_stream_retransmits_total{role="tun"} 4
 jnet_stream_sacked_segments_total{role="tun"} 3

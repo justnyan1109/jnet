@@ -639,10 +639,18 @@ static int api_metrics(const jnet_api *api, char *body, size_t cap)
                     "jnet_peers{role=\"%s\"} %zu\n"
                     "# HELP jnet_sessions Current E2E sessions.\n"
                     "# TYPE jnet_sessions gauge\n"
-                    "jnet_sessions{role=\"%s\"} %zu\n",
+                    "jnet_sessions{role=\"%s\"} %zu\n"
+                    "# HELP jnet_blocked_peers Local policy blocks.\n"
+                    "# TYPE jnet_blocked_peers gauge\n"
+                    "jnet_blocked_peers{role=\"%s\"} %zu\n"
+                    "# HELP jnet_revoked_peers Received revocation advisories.\n"
+                    "# TYPE jnet_revoked_peers gauge\n"
+                    "jnet_revoked_peers{role=\"%s\"} %zu\n",
                     api->role, api->role, uptime, api->role,
                     jnet_node_list_peers(api->node, NULL, 0), api->role,
-                    jnet_node_session_count(api->node))) {
+                    jnet_node_session_count(api->node), api->role,
+                    jnet_node_blocked_list(api->node, NULL, 0), api->role,
+                    jnet_node_revoked_list(api->node, NULL, 0))) {
         return 0;
     }
     if (!api_append(body, cap, &used,
