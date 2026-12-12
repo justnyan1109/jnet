@@ -38,6 +38,7 @@
 - исходящие UDP-линки через listener-сокет для сохранения NAT mapping;
 - `jnet_node_punch()` и `jnet_node_punch_peer()` для manual NAT punching
   с role-выбором по `node_id`;
+- multi-candidate очередь и RELAY fallback через обычный линк к relay;
 - реестр внешних transport providers (задел под QUIC);
 - ограничения NAT описаны в `docs/guide/nat.md`;
 - релизы `v0.2.0`, `v0.2.0-dev`, `v0.2.1` и `v0.2.2`.

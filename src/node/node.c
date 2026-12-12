@@ -1667,7 +1667,7 @@ static void node_candidate_tick(jnet_node *node, jnet_time_ms now)
             }
             continue;
         }
-        if (now >= slot->expires || slot->kind == JNET_NODE_CANDIDATE_RELAY ||
+        if (now >= slot->expires ||
             slot->attempts >= NODE_CANDIDATE_MAX_ATTEMPTS) {
             slot->used = 0;
             continue;
@@ -1676,7 +1676,6 @@ static void node_candidate_tick(jnet_node *node, jnet_time_ms now)
             node_candidate *it = &node->candidates[j];
 
             if (!it->used || !jnet_node_id_equal(&it->peer, &slot->peer) ||
-                it->kind == JNET_NODE_CANDIDATE_RELAY ||
                 it->attempts >= NODE_CANDIDATE_MAX_ATTEMPTS ||
                 now >= it->expires) {
                 continue;
@@ -1688,8 +1687,12 @@ static void node_candidate_tick(jnet_node *node, jnet_time_ms now)
             }
         }
         if (best == slot && now >= slot->next_try) {
-            (void)jnet_node_punch_peer(node, &slot->peer, slot->ip,
-                                       slot->port);
+            if (slot->kind == JNET_NODE_CANDIDATE_RELAY) {
+                (void)jnet_node_add_peer(node, slot->ip, slot->port);
+            } else {
+                (void)jnet_node_punch_peer(node, &slot->peer, slot->ip,
+                                           slot->port);
+            }
             ++slot->attempts;
             slot->next_try = now + NODE_CANDIDATE_RETRY_MS;
         }

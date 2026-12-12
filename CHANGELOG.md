@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.3-dev — 2026-12-13
+
+- `/v1/candidates` и `jnet_node_candidate_list()`;
+- RELAY-кандидаты подключают узел к relay как fallback;
+- `node_relay` regression с тремя UDP-узлами;
+- `node_auto_punch` дополнительно проверяет очередь кандидатов;
+- тесты: 50 быстрых, 62 полных.
+
 ## 0.2.2 — 2026-12-13
 
 - `auto_punch`: автоматический `punch_peer` по входящему candidate;
