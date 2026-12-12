@@ -1194,8 +1194,9 @@ static void udp_listener_destroy(jnet_transport_listener *listener)
     free(state);
 }
 
-static jnet_status udp_connect(const jnet_transport_conn_config *config,
-                               jnet_transport_conn **out)
+static jnet_status udp_connect_internal(
+    const jnet_transport_conn_config *config, udp_listener *listener,
+    jnet_transport_conn **out)
 {
     udp_conn *conn;
     jnet_transport_conn *pub;
@@ -1215,6 +1216,7 @@ static jnet_status udp_connect(const jnet_transport_conn_config *config,
         return JNET_ERR_NOMEM;
     }
     conn->pub = pub;
+    conn->listener = listener;
     conn->cfg = *config;
     conn->outbound = 1;
     conn->sock = JNET_SOCKET_INVALID;
@@ -1230,32 +1232,39 @@ static jnet_status udp_connect(const jnet_transport_conn_config *config,
     if (conn->conn_id == 0) {
         conn->conn_id = 1;
     }
-    conn->sock = jnet_socket_create_udp();
-    if (conn->sock == JNET_SOCKET_INVALID) {
-        free(pub);
-        free(conn);
-        return JNET_ERR_IO;
+    if (listener != NULL) {
+        conn->next = listener->conns;
+        listener->conns = conn;
+    } else {
+        conn->sock = jnet_socket_create_udp();
+        if (conn->sock == JNET_SOCKET_INVALID) {
+            free(pub);
+            free(conn);
+            return JNET_ERR_IO;
+        }
+        (void)jnet_socket_set_nonblock(conn->sock, 1);
+        status = jnet_socket_bind_any(conn->sock, 0, &bound);
+        if (status == JNET_OK) {
+            status = jnet_socket_connect(conn->sock, config->host,
+                                         config->port);
+        }
+        if (status != JNET_OK) {
+            jnet_socket_close(conn->sock);
+            free(pub);
+            free(conn);
+            return status;
+        }
+        status = jnet_reactor_add(config->reactor, conn->sock,
+                                  JNET_REACTOR_READ, udp_read_cb, conn,
+                                  &handle);
+        if (status != JNET_OK) {
+            jnet_socket_close(conn->sock);
+            free(pub);
+            free(conn);
+            return status;
+        }
+        conn->read_handle = handle;
     }
-    (void)jnet_socket_set_nonblock(conn->sock, 1);
-    status = jnet_socket_bind_any(conn->sock, 0, &bound);
-    if (status == JNET_OK) {
-        status = jnet_socket_connect(conn->sock, config->host, config->port);
-    }
-    if (status != JNET_OK) {
-        jnet_socket_close(conn->sock);
-        free(pub);
-        free(conn);
-        return status;
-    }
-    status = jnet_reactor_add(config->reactor, conn->sock, JNET_REACTOR_READ,
-                              udp_read_cb, conn, &handle);
-    if (status != JNET_OK) {
-        jnet_socket_close(conn->sock);
-        free(pub);
-        free(conn);
-        return status;
-    }
-    conn->read_handle = handle;
     pub->ops = jnet_transport_udp();
     pub->state = conn;
     status = udp_create_link(conn, 1);
@@ -1279,6 +1288,22 @@ static jnet_status udp_connect(const jnet_transport_conn_config *config,
     udp_arm_timer(conn);
     *out = pub;
     return JNET_OK;
+}
+
+static jnet_status udp_connect(const jnet_transport_conn_config *config,
+                               jnet_transport_conn **out)
+{
+    return udp_connect_internal(config, NULL, out);
+}
+
+static jnet_status udp_listener_connect(jnet_transport_listener *listener,
+                                        const jnet_transport_conn_config *config,
+                                        jnet_transport_conn **out)
+{
+    if (listener == NULL || listener->state == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    return udp_connect_internal(config, (udp_listener *)listener->state, out);
 }
 
 static void udp_conn_destroy_public(jnet_transport_conn *conn)
@@ -1389,6 +1414,7 @@ static const jnet_transport_ops udp_ops = {
     udp_listen,
     udp_listener_destroy,
     udp_listener_stun,
+    udp_listener_connect,
     udp_connect,
     udp_conn_destroy_public,
     udp_conn_send,

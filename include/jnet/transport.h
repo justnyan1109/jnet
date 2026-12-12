@@ -16,7 +16,7 @@
 extern "C" {
 #endif
 
-#define JNET_TRANSPORT_ABI_VERSION 3u
+#define JNET_TRANSPORT_ABI_VERSION 4u
 
 typedef struct jnet_transport_conn jnet_transport_conn;
 typedef struct jnet_transport_listener jnet_transport_listener;
@@ -109,6 +109,10 @@ struct jnet_transport_ops {
                                  const char *server, uint16_t port,
                                  jnet_time_ms timeout_ms, char *ip,
                                  size_t ip_cap, uint16_t *mapped_port);
+    /* Optional: connect using the listener's existing socket/mapping. */
+    jnet_status (*listener_connect)(jnet_transport_listener *listener,
+                                    const jnet_transport_conn_config *config,
+                                    jnet_transport_conn **out);
     jnet_status (*connect)(const jnet_transport_conn_config *config,
                            jnet_transport_conn **out);
     void (*conn_destroy)(jnet_transport_conn *conn);
@@ -146,6 +150,9 @@ JNET_API void jnet_transport_listener_destroy(jnet_transport_listener *listener)
 JNET_API jnet_status jnet_transport_listener_stun(
     jnet_transport_listener *listener, const char *server, uint16_t port,
     jnet_time_ms timeout_ms, char *ip, size_t ip_cap, uint16_t *mapped_port);
+JNET_API jnet_status jnet_transport_listener_connect(
+    jnet_transport_listener *listener,
+    const jnet_transport_conn_config *config, jnet_transport_conn **out);
 JNET_API jnet_status jnet_transport_connect(const jnet_transport_ops *ops,
                                             const jnet_transport_conn_config *config,
                                             jnet_transport_conn **out);

@@ -391,6 +391,7 @@ static const jnet_transport_ops tcp_ops = {
     tcp_transport_listen,
     tcp_transport_listener_destroy,
     NULL,
+    NULL,
     tcp_transport_connect,
     tcp_transport_conn_destroy,
     tcp_transport_send,

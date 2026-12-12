@@ -112,6 +112,7 @@ int main(void)
     endpoint ep_a;
     endpoint ep_b;
     uint16_t port = 0;
+    uint16_t port_b = 0;
     uint8_t out[16000];
     uint8_t in[8192];
     size_t sent_total = 0;
@@ -161,6 +162,7 @@ int main(void)
     p.nodes[1] = node_b;
 
     CHECK(jnet_node_listen(node_a, 0, &port) == JNET_OK);
+    CHECK(jnet_node_listen(node_b, 0, &port_b) == JNET_OK);
     CHECK(jnet_node_connect(node_b, "127.0.0.1", port) == JNET_OK);
 
     end = test_now_ms() + 20000;

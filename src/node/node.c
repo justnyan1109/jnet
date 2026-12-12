@@ -2749,8 +2749,14 @@ static jnet_status node_add_peer(jnet_node *node, const char *host,
     config.on_state = node_tcp_state;
     config.on_close = node_transport_close;
     config.ctx = link;
-    status = jnet_transport_connect(jnet_transport_ops_for(node->cfg.transport),
-                                    &config, &conn);
+    if (node->listener != NULL &&
+        node->cfg.transport == JNET_TRANSPORT_UDP) {
+        status = jnet_transport_listener_connect(node->listener, &config,
+                                                 &conn);
+    } else {
+        status = jnet_transport_connect(
+            jnet_transport_ops_for(node->cfg.transport), &config, &conn);
+    }
     if (status != JNET_OK) {
         node_link_release(link);
         return status;

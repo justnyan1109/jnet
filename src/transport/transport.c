@@ -118,6 +118,18 @@ jnet_status jnet_transport_listener_stun(
                                         ip_cap, mapped_port);
 }
 
+jnet_status jnet_transport_listener_connect(
+    jnet_transport_listener *listener,
+    const jnet_transport_conn_config *config, jnet_transport_conn **out)
+{
+    if (listener == NULL || listener->ops == NULL ||
+        listener->ops->listener_connect == NULL || config == NULL ||
+        out == NULL) {
+        return JNET_ERR_UNSUPPORTED;
+    }
+    return listener->ops->listener_connect(listener, config, out);
+}
+
 void jnet_transport_conn_destroy(jnet_transport_conn *conn)
 {
     if (conn != NULL && conn->ops != NULL &&
