@@ -16,7 +16,7 @@
 extern "C" {
 #endif
 
-#define JNET_TRANSPORT_ABI_VERSION 4u
+#define JNET_TRANSPORT_ABI_VERSION 5u
 
 typedef struct jnet_transport_conn jnet_transport_conn;
 typedef struct jnet_transport_listener jnet_transport_listener;
@@ -113,6 +113,9 @@ struct jnet_transport_ops {
     jnet_status (*listener_connect)(jnet_transport_listener *listener,
                                     const jnet_transport_conn_config *config,
                                     jnet_transport_conn **out);
+    /* Optional: send a NAT-opening probe from the listener socket. */
+    jnet_status (*listener_punch)(jnet_transport_listener *listener,
+                                  const char *ip, uint16_t port);
     jnet_status (*connect)(const jnet_transport_conn_config *config,
                            jnet_transport_conn **out);
     void (*conn_destroy)(jnet_transport_conn *conn);
@@ -153,6 +156,8 @@ JNET_API jnet_status jnet_transport_listener_stun(
 JNET_API jnet_status jnet_transport_listener_connect(
     jnet_transport_listener *listener,
     const jnet_transport_conn_config *config, jnet_transport_conn **out);
+JNET_API jnet_status jnet_transport_listener_punch(
+    jnet_transport_listener *listener, const char *ip, uint16_t port);
 JNET_API jnet_status jnet_transport_connect(const jnet_transport_ops *ops,
                                             const jnet_transport_conn_config *config,
                                             jnet_transport_conn **out);

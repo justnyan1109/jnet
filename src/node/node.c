@@ -2407,6 +2407,14 @@ jnet_status jnet_node_stun(const jnet_node *node, const char *server,
                                         timeout_ms, ip, ip_cap, mapped_port);
 }
 
+jnet_status jnet_node_punch(jnet_node *node, const char *ip, uint16_t port)
+{
+    if (node == NULL || node->listener == NULL) {
+        return JNET_ERR_UNSUPPORTED;
+    }
+    return jnet_transport_listener_punch(node->listener, ip, port);
+}
+
 /*
  * The exact-Ironwood backend is still experimental and wire-incompatible with
  * the compact default, so it stays behind an explicit opt-in. Tests select it

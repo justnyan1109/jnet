@@ -130,6 +130,16 @@ jnet_status jnet_transport_listener_connect(
     return listener->ops->listener_connect(listener, config, out);
 }
 
+jnet_status jnet_transport_listener_punch(
+    jnet_transport_listener *listener, const char *ip, uint16_t port)
+{
+    if (listener == NULL || listener->ops == NULL ||
+        listener->ops->listener_punch == NULL || ip == NULL || port == 0) {
+        return JNET_ERR_UNSUPPORTED;
+    }
+    return listener->ops->listener_punch(listener, ip, port);
+}
+
 void jnet_transport_conn_destroy(jnet_transport_conn *conn)
 {
     if (conn != NULL && conn->ops != NULL &&

@@ -36,6 +36,10 @@
 #define UDP_REASM_TTL_MS 5000u
 #define UDP_MAX_DATAGRAM 2048u
 
+static const uint8_t udp_punch_magic[8] = {
+    'J', 'P', 'U', 'N', 'C', 'H', '0', '1'
+};
+
 typedef struct udp_msg {
     int used;
     uint32_t seq;
@@ -1005,6 +1009,10 @@ static void udp_listener_read(udp_listener *listener)
         if (status != JNET_OK) {
             break;
         }
+        if (len == sizeof(udp_punch_magic) &&
+            memcmp(packet, udp_punch_magic, sizeof(udp_punch_magic)) == 0) {
+            continue;
+        }
         if (listener->stun_active && len >= 20u && (packet[0] & 0xC0u) == 0) {
             char mapped[64];
             uint16_t mapped_port = 0;
@@ -1165,6 +1173,22 @@ static jnet_status udp_listener_stun(jnet_transport_listener *pub,
     snprintf(ip, ip_cap, "%s", listener->stun_ip);
     *mapped_port = listener->stun_port;
     return JNET_OK;
+}
+
+static jnet_status udp_listener_punch(jnet_transport_listener *pub,
+                                      const char *ip, uint16_t port)
+{
+    udp_listener *listener;
+
+    if (pub == NULL || ip == NULL || port == 0) {
+        return JNET_ERR_INVALID;
+    }
+    listener = (udp_listener *)pub->state;
+    if (listener == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    return jnet_socket_sendto(listener->sock, udp_punch_magic,
+                              sizeof(udp_punch_magic), ip, port);
 }
 
 static void udp_listener_destroy(jnet_transport_listener *listener)
@@ -1415,6 +1439,7 @@ static const jnet_transport_ops udp_ops = {
     udp_listener_destroy,
     udp_listener_stun,
     udp_listener_connect,
+    udp_listener_punch,
     udp_connect,
     udp_conn_destroy_public,
     udp_conn_send,

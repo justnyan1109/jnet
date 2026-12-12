@@ -254,6 +254,12 @@ JNET_API jnet_status jnet_node_stun(const jnet_node *node, const char *server,
                                     char *ip, size_t ip_cap,
                                     uint16_t *mapped_port);
 
+/* Send a NAT-opening probe from the UDP listener socket. This only opens the
+ * local mapping; the application still coordinates candidates and decides
+ * which side calls jnet_node_connect(). */
+JNET_API jnet_status jnet_node_punch(jnet_node *node, const char *ip,
+                                     uint16_t port);
+
 JNET_API jnet_status jnet_node_create(const jnet_node_config *config,
                                       jnet_node **out);
 JNET_API void jnet_node_destroy(jnet_node *node);
