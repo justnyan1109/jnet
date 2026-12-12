@@ -2415,6 +2415,24 @@ jnet_status jnet_node_punch(jnet_node *node, const char *ip, uint16_t port)
     return jnet_transport_listener_punch(node->listener, ip, port);
 }
 
+jnet_status jnet_node_punch_peer(jnet_node *node, const jnet_node_id *peer,
+                                 const char *ip, uint16_t port)
+{
+    jnet_status status;
+
+    if (node == NULL || peer == NULL || ip == NULL || port == 0) {
+        return JNET_ERR_INVALID;
+    }
+    status = jnet_node_punch(node, ip, port);
+    if (status != JNET_OK) {
+        return status;
+    }
+    if (memcmp(node->self.bytes, peer->bytes, JNET_NODE_ID_SIZE) < 0) {
+        return jnet_node_connect(node, ip, port);
+    }
+    return JNET_OK;
+}
+
 /*
  * The exact-Ironwood backend is still experimental and wire-incompatible with
  * the compact default, so it stays behind an explicit opt-in. Tests select it

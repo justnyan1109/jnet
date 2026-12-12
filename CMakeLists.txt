@@ -472,6 +472,19 @@ if(JNET_BUILD_TESTS)
         add_test(NAME node_udp COMMAND test_node_udp)
         set_tests_properties(node_udp PROPERTIES RUN_SERIAL TRUE)
 
+        add_executable(test_node_punch tests/test_node_punch.c)
+        target_link_libraries(test_node_punch PRIVATE jnet)
+        if(NOT MSVC)
+            target_compile_options(test_node_punch PRIVATE
+                -Wall -Wextra -Wpedantic -Wshadow
+            )
+            if(JNET_WARNINGS_AS_ERRORS)
+                target_compile_options(test_node_punch PRIVATE -Werror)
+            endif()
+        endif()
+        add_test(NAME node_punch COMMAND test_node_punch)
+        set_tests_properties(node_punch PROPERTIES RUN_SERIAL TRUE)
+
         if(JNET_BUILD_ALL_TESTS)
         add_executable(test_node_path tests/test_node_path.c)
         target_link_libraries(test_node_path PRIVATE jnet)

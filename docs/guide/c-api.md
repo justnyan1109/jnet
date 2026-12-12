@@ -219,13 +219,13 @@ jnet_transport_send(conn, data, len);
 
 ```c
 jnet_node_send_candidate(node, &peer, external_ip, external_port);
-jnet_node_punch(node, peer_ip, peer_port);
+jnet_node_punch_peer(node, &peer, peer_ip, peer_port);
 ```
 
-На другой стороне срабатывает `on_candidate`. `jnet_node_punch()` посылает
-probe с listener-сокета, чтобы открыть NAT-mapping. Автоматического
-simultaneous open нет: приложение решает, какая сторона вызывает
-`jnet_node_connect()`.
+Обе стороны вызывают `jnet_node_punch_peer()` со своим кандидатом соседа.
+Каждая отправляет punch-probe с listener-сокета; узел с меньшим `node_id`
+дополнительно открывает исходящий линк. Это уже рабочий manual hole-punch
+flow. Автоматического ICE и relay-fallback пока нет.
 
 `jnet_transport_udp()` — message-oriented UDP-адаптер: шифрует кадры через
 `jnet_link`, режет их на датаграммы, собирает обратно, подтверждает и

@@ -36,7 +36,8 @@
   (`--stun-server`);
 - signaling внешних candidate-адресов через `jnet_node_send_candidate()`;
 - исходящие UDP-линки через listener-сокет для сохранения NAT mapping;
-- `jnet_node_punch()` для NAT-opening probe с listener-сокета;
+- `jnet_node_punch()` и `jnet_node_punch_peer()` для manual NAT punching
+  с role-выбором по `node_id`;
 - реестр внешних transport providers (задел под QUIC);
 - ограничения NAT описаны в `docs/guide/nat.md`;
 - релиз `v0.2.0` и prerelease `v0.2.0-dev`.

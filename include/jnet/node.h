@@ -260,6 +260,12 @@ JNET_API jnet_status jnet_node_stun(const jnet_node *node, const char *server,
 JNET_API jnet_status jnet_node_punch(jnet_node *node, const char *ip,
                                      uint16_t port);
 
+/* Both peers call this with the other side's candidate. Both send a punch
+ * probe; the lower node_id additionally starts the outbound link. */
+JNET_API jnet_status jnet_node_punch_peer(jnet_node *node,
+                                          const jnet_node_id *peer,
+                                          const char *ip, uint16_t port);
+
 JNET_API jnet_status jnet_node_create(const jnet_node_config *config,
                                       jnet_node **out);
 JNET_API void jnet_node_destroy(jnet_node *node);
