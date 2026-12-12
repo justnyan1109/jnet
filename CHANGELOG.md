@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.2.0-dev — 2026-12-12
+
+### Конфиг и identity
+
+- полный JSON-конфиг и `jnet config check/show`;
+- `transport`, `heartbeat_interval_ms`, `max_streams`, `max_keys`,
+  `key_ttl_ms`, `blocklist_file`;
+- `jnet identity rotate` с backup и восстановлением при ошибке;
+- opt-in сохранение blocklist и revocations между рестартами.
+
+### Маршрутизация
+
+- установка/удаление host-маршрута через Linux `ip` и Windows `netsh`;
+- снимок route cache, `/v1/routes` и route-метрики;
+- лёгкий heartbeat без Bloom, полный announce раз в 30 с;
+- idle-трафик стабильной пары около 5.7 КБ/мин;
+- настраиваемый key cache и масштабные тесты до 8000 узлов.
+
+### Поток
+
+- SACK и out-of-order reassembly;
+- выборочный retransmit, cwnd/rwnd, RTT/RTO и pacing;
+- буферы 128 КиБ и `jnet_node_stream_get_stats()`;
+- `/v1/streams` и stream-метрики;
+- тесты out-of-order, 5% потерь и multi-hop 16 КиБ.
+
+### Криптография
+
+- ML-DSA-65 verify KAT из NIST ACVP;
+- runtime self-tests и `jnet crypto check`;
+- понятная ошибка при отсутствии ML-DSA/OpenSSL/liboqs.
+
+### Транспорт
+
+- `jnet_transport_ops` с TCP-адаптером;
+- reliable UDP-адаптер: фрагментация, ACK/retransmit, порядок, reconnect;
+- выбор `transport: "tcp" | "udp"`;
+- счётчики транспорта в `/v1/peers` и `/metrics`.
+
+### Тесты
+
+- 46 быстрых тестов, 58 в полном наборе;
+- ASAN-прогоны identity, policy, transport и UDP stream;
+- idle-traffic regression.
+
 ## 0.1.0-dev — 2026-12-11
 
 Первый публичный снимок. API и формат провода ещё могут меняться.

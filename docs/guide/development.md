@@ -41,10 +41,16 @@ cmake --build build-full -j4
 ctest --test-dir build-full --output-on-failure
 ```
 
+Быстрый набор содержит 46 тестов, полный — 58.
+
 Основные группы:
 
 - `node` — два узла: соседи, сессии, каналы, карта;
 - `node_stream` — надёжный поток;
+- `node_udp` — UDP-транспорт, сессия и поток;
+- `node_idle` — idle-трафик стабильной пары;
+- `node_policy` — persistent blocklist/revocations;
+- `transport` — TCP/UDP адаптеры, потери и дубли;
 - `node_path` — явный маршрут и receipt;
 - `node_cover` — фоновый трафик;
 - `node_multihop` — несколько промежуточных узлов;
