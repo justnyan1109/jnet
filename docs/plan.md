@@ -11,6 +11,7 @@
 - `jnet config check/show`;
 - безопасная загрузка identity без перезаписи при неверном пароле;
 - проверка ошибок сохранения identity;
+- `jnet identity rotate` с backup и восстановлением при ошибке;
 - модуль `jnet_route_os` для Linux/Windows;
 - установка и удаление маршрута с self IPv6 `/128`;
 - пагинация `/v1/map`;

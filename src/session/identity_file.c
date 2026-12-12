@@ -550,3 +550,57 @@ done:
     }
     return status;
 }
+
+jnet_status jnet_identity_rotate(const char *path, const char *passphrase,
+                                 const jnet_identity_file_config *config,
+                                 jnet_identity *out)
+{
+    jnet_identity_config idcfg;
+    jnet_identity current;
+    jnet_identity next;
+    char *backup = NULL;
+    jnet_status status;
+
+    if (path == NULL || passphrase == NULL || out == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    memset(&current, 0, sizeof(current));
+    memset(&next, 0, sizeof(next));
+    status = jnet_identity_load(path, passphrase, &current);
+    if (status != JNET_OK) {
+        return status;
+    }
+    idcfg = jnet_identity_config_default();
+    status = jnet_identity_generate(&next, &idcfg);
+    if (status != JNET_OK) {
+        jnet_identity_clear(&current);
+        return status;
+    }
+    backup = (char *)malloc(strlen(path) + 5u);
+    if (backup == NULL) {
+        jnet_identity_clear(&current);
+        jnet_identity_clear(&next);
+        return JNET_ERR_NOMEM;
+    }
+    sprintf(backup, "%s.bak", path);
+    if (!id_replace_file(path, backup)) {
+        status = JNET_ERR_IO;
+        goto done;
+    }
+    status = jnet_identity_save(path, &next, passphrase, config);
+    if (status != JNET_OK) {
+        (void)id_replace_file(backup, path);
+        goto done;
+    }
+    *out = next;
+    memset(&next, 0, sizeof(next));
+    status = JNET_OK;
+
+done:
+    if (status != JNET_OK) {
+        jnet_identity_clear(&next);
+    }
+    jnet_identity_clear(&current);
+    free(backup);
+    return status;
+}

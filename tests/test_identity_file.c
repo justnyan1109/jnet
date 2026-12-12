@@ -125,6 +125,32 @@ int main(void)
     CHECK(jnet_node_id_equal(&id.id, &loaded.id));
     remove_unicode_path();
 
+    {
+        jnet_identity rotated;
+        jnet_identity previous;
+        char backup[128];
+
+        memset(&rotated, 0, sizeof(rotated));
+        memset(&previous, 0, sizeof(previous));
+        CHECK(jnet_identity_rotate(test_path, "correct horse battery", &fcfg,
+                                   &rotated) == JNET_OK);
+        CHECK(!jnet_node_id_equal(&rotated.id, &id.id));
+        memset(&loaded, 0, sizeof(loaded));
+        CHECK(jnet_identity_load(test_path, "correct horse battery", &loaded) ==
+              JNET_OK);
+        CHECK(jnet_node_id_equal(&loaded.id, &rotated.id));
+        snprintf(backup, sizeof(backup), "%s.bak", test_path);
+        CHECK(jnet_identity_load(backup, "correct horse battery", &previous) ==
+              JNET_OK);
+        CHECK(jnet_node_id_equal(&previous.id, &id.id));
+        memset(&previous, 0, sizeof(previous));
+        CHECK(jnet_identity_rotate(test_path, "wrong passphrase", &fcfg,
+                                   &previous) == JNET_ERR_AUTH);
+        CHECK(jnet_node_id_is_zero(&previous.id));
+        jnet_identity_clear(&rotated);
+        jnet_identity_clear(&previous);
+    }
+
     memset(&loaded, 0, sizeof(loaded));
     CHECK(jnet_identity_load(test_path, "wrong passphrase", &loaded) == JNET_ERR_AUTH);
     CHECK(jnet_node_id_is_zero(&loaded.id));
@@ -155,6 +181,12 @@ int main(void)
     CHECK(nonzero);
 
     remove(test_path);
+    {
+        char backup[128];
+
+        snprintf(backup, sizeof(backup), "%s.bak", test_path);
+        remove(backup);
+    }
     jnet_identity_clear(&id);
     jnet_identity_clear(&loaded);
     printf("identity file tests passed\n");

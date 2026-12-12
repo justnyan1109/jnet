@@ -124,6 +124,7 @@ static int cmd_identity(int argc, char **argv)
 {
     const char *path = NULL;
     const char *passphrase = getenv("JNET_PASSPHRASE");
+    const char *action = NULL;
     jnet_identity_config cfg;
     jnet_identity_file_config fcfg;
     jnet_identity id;
@@ -135,6 +136,8 @@ static int cmd_identity(int argc, char **argv)
     for (i = 0; i < argc; ++i) {
         if (strcmp(argv[i], "--id") == 0 && i + 1 < argc) {
             path = argv[++i];
+        } else if (action == NULL && strcmp(argv[i], "rotate") == 0) {
+            action = argv[i];
         } else {
             fprintf(stderr, "identity: unknown argument %s\n", argv[i]);
             return 2;
@@ -152,6 +155,40 @@ static int cmd_identity(int argc, char **argv)
     }
     cfg = jnet_identity_config_default();
     fcfg = jnet_identity_file_config_default();
+    if (action != NULL && strcmp(action, "rotate") == 0) {
+        jnet_identity previous;
+        char backup[JNET_PATH_MAX];
+        char previous_node[JNET_ADDRESS_TEXT_MAX];
+
+        if (!file_exists(path)) {
+            fprintf(stderr, "identity: %s does not exist\n", path);
+            return 1;
+        }
+        if (jnet_identity_load(path, passphrase, &previous) != JNET_OK) {
+            fprintf(stderr,
+                    "identity: cannot load %s (wrong passphrase or bad file)\n",
+                    path);
+            return 1;
+        }
+        (void)jnet_address_format(&previous.id, previous_node,
+                                  sizeof(previous_node));
+        jnet_identity_clear(&previous);
+        if (jnet_identity_rotate(path, passphrase, &fcfg, &id) != JNET_OK) {
+            fprintf(stderr, "identity: rotation failed for %s\n", path);
+            return 1;
+        }
+        (void)jnet_address_format(&id.id, node, sizeof(node));
+        if (jnet_address_ipv6(&id.id, addr) == JNET_OK) {
+            (void)jnet_address_ipv6_format(addr, ipv6, sizeof(ipv6));
+        } else {
+            ipv6[0] = '\0';
+        }
+        snprintf(backup, sizeof(backup), "%s.bak", path);
+        printf("identity=%s\nprevious=%s\nnode=%s\nipv6=%s\nbackup=%s\n",
+               path, previous_node, node, ipv6, backup);
+        jnet_identity_clear(&id);
+        return 0;
+    }
     if (file_exists(path)) {
         if (jnet_identity_load(path, passphrase, &id) != JNET_OK) {
             fprintf(stderr,

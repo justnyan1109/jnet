@@ -33,6 +33,16 @@ JNET_API jnet_status jnet_identity_load(const char *path,
                                         const char *passphrase,
                                         jnet_identity *identity);
 
+/*
+ * Generate a new identity, move the current file to PATH.bak and write the new
+ * key to PATH. The current passphrase is verified before any file is changed.
+ * The old file is restored if the new save fails. The node_id changes.
+ */
+JNET_API jnet_status jnet_identity_rotate(const char *path,
+                                          const char *passphrase,
+                                          const jnet_identity_file_config *config,
+                                          jnet_identity *out);
+
 #ifdef __cplusplus
 }
 #endif
