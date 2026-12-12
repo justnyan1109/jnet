@@ -55,6 +55,7 @@ typedef struct udp_reasm {
     uint64_t mask;
     uint8_t *data;
     jnet_time_ms last_ms;
+    jnet_time_ms ready_ms;
 } udp_reasm;
 
 typedef struct udp_conn udp_conn;
@@ -156,6 +157,7 @@ static int udp_test_loaded;
 static uint32_t udp_test_loss_ppm;
 static uint32_t udp_test_dup_ppm;
 static uint32_t udp_test_reorder_ppm;
+static uint32_t udp_test_delay_ms;
 
 static uint32_t udp_test_random(void)
 {
@@ -168,6 +170,7 @@ static void udp_test_load(void)
     const char *loss;
     const char *dup;
     const char *reorder;
+    const char *delay;
 
     if (udp_test_loaded) {
         return;
@@ -177,11 +180,13 @@ static void udp_test_load(void)
     loss = getenv("JNET_UDP_LOSS_PPM");
     dup = getenv("JNET_UDP_DUP_PPM");
     reorder = getenv("JNET_UDP_REORDER_PPM");
+    delay = getenv("JNET_UDP_DELAY_MS");
     udp_test_loss_ppm = loss != NULL ? (uint32_t)strtoul(loss, NULL, 10) : 0;
     udp_test_dup_ppm = dup != NULL ? (uint32_t)strtoul(dup, NULL, 10) : 0;
     udp_test_reorder_ppm = reorder != NULL
                                ? (uint32_t)strtoul(reorder, NULL, 10)
                                : 0;
+    udp_test_delay_ms = delay != NULL ? (uint32_t)strtoul(delay, NULL, 10) : 0;
 }
 
 static jnet_status udp_send_raw(udp_conn *conn, const uint8_t *data, size_t len)
@@ -463,6 +468,7 @@ static void udp_deliver(udp_conn *conn, const uint8_t *data, size_t len)
 
 static void udp_drain_reasm(udp_conn *conn)
 {
+    jnet_time_ms now = udp_now_ms();
     int progress;
 
     do {
@@ -474,6 +480,9 @@ static void udp_drain_reasm(udp_conn *conn)
             udp_reasm *seg = &conn->reasm[i];
 
             if (!seg->used || !seg->complete) {
+                continue;
+            }
+            if (now < seg->ready_ms) {
                 continue;
             }
             if (seg->seq < conn->rx_next) {
@@ -574,7 +583,14 @@ static void udp_handle_fragment(udp_conn *conn, const uint8_t *packet,
     ++seg->frags;
     if (seg->frags == frag_count) {
         seg->complete = 1;
+        udp_test_load();
+        if (udp_test_delay_ms != 0) {
+            seg->ready_ms = now + udp_test_delay_ms;
+        }
         udp_drain_reasm(conn);
+        if (seg->ready_ms > now) {
+            udp_arm_timer(conn);
+        }
     }
 }
 
@@ -742,6 +758,14 @@ static void udp_tick(udp_conn *conn)
         now >= conn->handshake_deadline) {
         udp_fail(conn, JNET_ERR_TIMEOUT);
         return;
+    }
+    udp_drain_reasm(conn);
+    for (i = 0; i < UDP_REASM_SLOTS; ++i) {
+        const udp_reasm *seg = &conn->reasm[i];
+
+        if (seg->used && seg->complete && now < seg->ready_ms) {
+            pending = 1;
+        }
     }
     if (conn->tx_count != 0) {
         udp_msg *msg = udp_oldest_unacked(conn);
