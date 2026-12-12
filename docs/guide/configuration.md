@@ -278,10 +278,13 @@ jnet route remove --tun jnet0
 jnet stack --listen 7501 --transport udp
 jnet stack --connect 203.0.113.10:7500 --routing tree_dht
 jnet tun --config /etc/jnet/jnet.json --blocklist /var/lib/jnet/policy.txt
+jnet stack --listen 7500 --transport udp \
+  --stun-server stun.cloudflare.com:3478
 ```
 
 Поддерживаются `--transport tcp|udp`,
-`--routing ironwood|tree_dht|tree_flood` и `--blocklist PATH`.
+`--routing ironwood|tree_dht|tree_flood`, `--blocklist PATH` и
+`--stun-server HOST:PORT`. STUN печатает `external=IP:PORT` для UDP-listener'а.
 
 ## Проверка конфига
 

@@ -32,7 +32,8 @@
 - opt-in persistence blocklist/revocations (`blocklist_file`);
 - API `/v1/policy`, `POST /v1/block`, `/v1/unblock` и `/v1/config`;
 - UDP-тесты с потерями, дублями и перестановкой фрагментов;
-- STUN binding client (`jnet stun`) для discovery внешнего адреса;
+- STUN binding client (`jnet stun`) и discovery mapping для UDP-listener'а
+  (`--stun-server`);
 - реестр внешних transport providers (задел под QUIC);
 - ограничения NAT описаны в `docs/guide/nat.md`.
 

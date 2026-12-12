@@ -39,6 +39,18 @@ jnet stun --server stun.cloudflare.com:3478
 mapped=95.26.100.193:47782
 ```
 
+Для UDP-узла можно узнать mapping именно listener-сокета:
+
+```sh
+jnet stack --listen 7500 --transport udp \
+  --stun-server stun.cloudflare.com:3478
+```
+
+```text
+listen=7500
+external=95.26.100.193:48626
+```
+
 Имя сервера резолвится в IPv4. Это только discovery: полученный адрес пока не
 используется для автоматического hole punching.
 

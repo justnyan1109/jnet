@@ -644,7 +644,7 @@ static void usage(const char *prog)
         "          [--cover-ms N] [--cover-size N]\n"
         "          [--path-delay-ms N]\n"
         "          [--transport tcp|udp] [--routing ironwood|tree_dht|tree_flood]\n"
-        "          [--blocklist PATH]\n"
+        "          [--blocklist PATH] [--stun-server HOST:PORT]\n"
         "  Example:\n"
         "    %s --listen 7500 --tun jnet0\n"
         "  IPv4 internet exit:\n"
@@ -691,6 +691,9 @@ int main(int argc, char **argv)
     int have_routing = 0;
     char blocklist[512] = "";
     int have_blocklist = 0;
+    char stun_host[256] = "";
+    uint16_t stun_port = 0;
+    int have_stun = 0;
     int install_routes = 0;
     jnet_api *api = NULL;
     jnet_time_ms start;
@@ -950,6 +953,13 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--blocklist") == 0 && i + 1 < argc) {
             snprintf(blocklist, sizeof(blocklist), "%s", argv[++i]);
             have_blocklist = 1;
+        } else if (strcmp(argv[i], "--stun-server") == 0 && i + 1 < argc) {
+            if (!jnet_json_parse_endpoint(argv[++i], stun_host,
+                                          sizeof(stun_host), &stun_port)) {
+                fprintf(stderr, "bad --stun-server (want HOST:PORT)\n");
+                return 2;
+            }
+            have_stun = 1;
         } else {
             usage(argv[0]);
             return 2;
@@ -1058,6 +1068,20 @@ int main(int argc, char **argv)
             return 1;
         }
         printf("listen=%u\n", (unsigned)bound);
+    }
+    if (have_stun) {
+        char external[64];
+        uint16_t external_port = 0;
+        jnet_status stun_status = jnet_node_stun(
+            st.node, stun_host, stun_port, 3000, external, sizeof(external),
+            &external_port);
+
+        if (stun_status == JNET_OK) {
+            printf("external=%s:%u\n", external, (unsigned)external_port);
+        } else {
+            fprintf(stderr,
+                    "stun: mapping unavailable (need a UDP listener)\n");
+        }
     }
 
     tcfg.name = tun_name;
