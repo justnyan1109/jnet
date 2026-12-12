@@ -83,7 +83,13 @@ curl -s -H 'Authorization: Bearer secret' \
 
 Карта сети: `id`, `parent`, `root`, `coords`, `depth`, `latency_ms`,
 `last_seen_ms`, `flags` и `ipv6`. Поле `total` показывает полное число
-записей, даже если в ответ попали не все (сейчас до 96).
+записей. Поддерживается пагинация:
+
+```sh
+curl -s 'http://127.0.0.1:7601/v1/map?offset=0&limit=32'
+```
+
+`truncated=true` означает, что есть ещё записи.
 
 ### `/v1/identity`
 

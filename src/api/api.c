@@ -318,7 +318,28 @@ static int api_sessions(const jnet_api *api, char *body, size_t cap)
 
 #define API_MAP_MAX 96u
 
-static int api_map(const jnet_api *api, char *body, size_t cap)
+static size_t api_query_size(const char *query, const char *name, size_t def)
+{
+    size_t name_len = strlen(name);
+    const char *p = query;
+
+    while (p != NULL && *p != '\0') {
+        const char *end = strchr(p, '&');
+        size_t part_len = end != NULL ? (size_t)(end - p) : strlen(p);
+
+        if (part_len > name_len && p[name_len] == '=' &&
+            strncmp(p, name, name_len) == 0) {
+            unsigned long v = strtoul(p + name_len + 1, NULL, 10);
+
+            return (size_t)v;
+        }
+        p = end != NULL ? end + 1 : NULL;
+    }
+    return def;
+}
+
+static int api_map(const jnet_api *api, char *body, size_t cap,
+                   size_t offset, size_t limit)
 {
     jnet_map_entry *entries = NULL;
     size_t total = jnet_node_map_snapshot(api->node, NULL, 0);
@@ -327,6 +348,9 @@ static int api_map(const jnet_api *api, char *body, size_t cap)
     size_t emitted = 0;
     size_t i;
 
+    if (limit == 0 || limit > API_MAP_MAX) {
+        limit = API_MAP_MAX;
+    }
     if (max != 0) {
         entries = (jnet_map_entry *)calloc(max, sizeof(*entries));
         if (entries == NULL) {
@@ -334,11 +358,12 @@ static int api_map(const jnet_api *api, char *body, size_t cap)
         }
         (void)jnet_node_map_snapshot(api->node, entries, max);
     }
-    if (!api_append(body, cap, &used, "{\"map\":[")) {
+    if (!api_append(body, cap, &used,
+                    "{\"map\":[")) {
         free(entries);
         return 0;
     }
-    for (i = 0; i < max; ++i) {
+    for (i = offset; i < max && emitted < limit; ++i) {
         char id[65];
         char parent[65] = "";
         char root[65] = "";
@@ -389,8 +414,9 @@ static int api_map(const jnet_api *api, char *body, size_t cap)
     }
     free(entries);
     return api_append(body, cap, &used,
-                      "],\"total\":%zu,\"truncated\":%s}\n", emitted,
-                      total > max ? "true" : "false");
+                      "],\"total\":%zu,\"offset\":%zu,\"truncated\":%s}\n",
+                      total, offset,
+                      total > offset + emitted ? "true" : "false");
 }
 
 static int api_metrics(const jnet_api *api, char *body, size_t cap)
@@ -608,7 +634,14 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
                 } else if (strcmp(path, "/v1/sessions") == 0) {
                     ok = api_sessions(api, body, sizeof(body));
                 } else if (strcmp(path, "/v1/map") == 0) {
-                    ok = api_map(api, body, sizeof(body));
+                    size_t offset = api_query_size(query != NULL ? query + 1
+                                                                : "",
+                                                   "offset", 0);
+                    size_t limit = api_query_size(query != NULL ? query + 1
+                                                               : "",
+                                                  "limit", API_MAP_MAX);
+
+                    ok = api_map(api, body, sizeof(body), offset, limit);
                 } else if (strcmp(path, "/metrics") == 0) {
                     ok = api_metrics(api, body, sizeof(body));
                     content_type = "text/plain; version=0.0.4";
