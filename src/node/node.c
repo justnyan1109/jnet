@@ -2663,6 +2663,7 @@ jnet_node_settings jnet_node_get_settings(const jnet_node *node)
     settings.disable_sessions = node->cfg.disable_sessions;
     settings.disable_route_ack = node->cfg.disable_route_ack;
     settings.disable_bloom_data = node->cfg.disable_bloom_data;
+    settings.auto_punch = node->cfg.auto_punch;
     return settings;
 }
 

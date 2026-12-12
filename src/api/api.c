@@ -632,7 +632,7 @@ static int api_config(const jnet_api *api, char *body, size_t cap)
                     "\"max_streams\":%u,\"max_keys\":%u,"
                     "\"disable_e2e\":%s,\"disable_sessions\":%s,"
                     "\"disable_route_ack\":%s,"
-                    "\"disable_bloom_data\":%s}\n",
+                    "\"disable_bloom_data\":%s,\"auto_punch\":%s}\n",
                     api_transport_name(s.transport), (int)s.routing,
                     (unsigned)s.announce_interval_ms,
                     (unsigned)s.heartbeat_interval_ms,
@@ -642,7 +642,8 @@ static int api_config(const jnet_api *api, char *body, size_t cap)
                     (unsigned)s.max_keys, s.disable_e2e ? "true" : "false",
                     s.disable_sessions ? "true" : "false",
                     s.disable_route_ack ? "true" : "false",
-                    s.disable_bloom_data ? "true" : "false") > 0;
+                    s.disable_bloom_data ? "true" : "false",
+                    s.auto_punch ? "true" : "false") > 0;
 }
 
 static int api_transport(const jnet_api *api, char *body, size_t cap)

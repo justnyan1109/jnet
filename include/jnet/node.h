@@ -263,6 +263,7 @@ typedef struct jnet_node_settings {
     uint8_t disable_sessions;
     uint8_t disable_route_ack;
     uint8_t disable_bloom_data;
+    uint8_t auto_punch;
 } jnet_node_settings;
 
 JNET_API jnet_node_settings jnet_node_get_settings(const jnet_node *node);
