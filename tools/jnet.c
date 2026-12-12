@@ -180,28 +180,7 @@ static int cmd_identity(int argc, char **argv)
     return 0;
 }
 
-#ifndef _WIN32
-static int run_ip(char *const args[])
-{
-    pid_t pid = fork();
-    int status = 0;
-
-    if (pid < 0) {
-        return -1;
-    }
-    if (pid == 0) {
-        execvp("ip", args);
-        _exit(127);
-    }
-    if (waitpid(pid, &status, 0) < 0) {
-        return -1;
-    }
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-}
-#endif
-
-static int cmd_route(int argc, char **argv)
-{
+static int cmd_route(int argc, char **argv){
     const char *action = NULL;
     const char *tun = "jnet0";
     const char *prefix = "600::/7";
@@ -225,27 +204,13 @@ static int cmd_route(int argc, char **argv)
         fprintf(stderr, "usage: jnet route install|remove [--tun NAME]\n");
         return 2;
     }
-#ifdef _WIN32
-    (void)action;
-    (void)tun;
-    (void)prefix;
-    fprintf(stderr, "route: ip route management is POSIX-only\n");
-    return 1;
-#else
     {
-        char *link_args[] = { "ip", "link", "set", "dev", (char *)tun, "up",
-                              NULL };
-        char *route_args[] = { "ip", "-6", "route",
-                               (char *)(strcmp(action, "install") == 0
-                                            ? "replace"
-                                            : "del"),
-                               (char *)prefix, "dev", (char *)tun, NULL };
+        jnet_status status =
+            strcmp(action, "install") == 0
+                ? jnet_route_os_install(tun, NULL, prefix)
+                : jnet_route_os_remove(tun, NULL, prefix);
 
-        if (run_ip(link_args) != 0) {
-            fprintf(stderr, "route: cannot bring %s up\n", tun);
-            return 1;
-        }
-        if (run_ip(route_args) != 0) {
+        if (status != JNET_OK) {
             fprintf(stderr, "route: cannot %s %s dev %s\n", action, prefix,
                     tun);
             return 1;
@@ -253,7 +218,6 @@ static int cmd_route(int argc, char **argv)
         printf("%s %s dev %s\n", action, prefix, tun);
         return 0;
     }
-#endif
 }
 
 static int cmd_config(int argc, char **argv)

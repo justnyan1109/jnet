@@ -42,47 +42,21 @@
 #define TUN_PACKET_MAX 65536
 
 #ifndef _WIN32
-static int run_ip(char *const argv[])
-{
-    pid_t pid = fork();
-    int status = 0;
-
-    if (pid < 0) {
-        return -1;
-    }
-    if (pid == 0) {
-        execvp("ip", argv);
-        _exit(127);
-    }
-    if (waitpid(pid, &status, 0) < 0) {
-        return -1;
-    }
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-}
-
 static int install_tun_routes(const char *name, const char *self_ipv6,
                               const char *prefix)
 {
-    char addr_arg[96];
-    char *link_args[] = { "ip", "link", "set", "dev", (char *)name, "up",
-                          NULL };
-    char *route_args[] = { "ip", "-6", "route", "replace", (char *)prefix,
-                           "dev", (char *)name, NULL };
-    char *addr_args[] = { "ip", "-6", "addr", "replace", addr_arg,
-                          "dev", (char *)name, NULL };
+    uint8_t addr[16];
+    const uint8_t *addr_ptr = NULL;
+    jnet_status status;
 
-    if (run_ip(link_args) != 0) {
-        fprintf(stderr, "warning: ip link set %s up failed\n", name);
+    if (self_ipv6 != NULL && self_ipv6[0] != '\0' &&
+        jnet_address_ipv6_parse(self_ipv6, addr) == JNET_OK) {
+        addr_ptr = addr;
     }
-    if (self_ipv6 != NULL && self_ipv6[0] != '\0') {
-        snprintf(addr_arg, sizeof(addr_arg), "%s/128", self_ipv6);
-        if (run_ip(addr_args) != 0) {
-            fprintf(stderr, "warning: ip -6 addr replace %s failed\n",
-                    addr_arg);
-        }
-    }
-    if (run_ip(route_args) != 0) {
-        fprintf(stderr, "warning: ip -6 route replace %s dev %s failed\n",
+    status = jnet_route_os_install(name, addr_ptr, prefix);
+    if (status != JNET_OK) {
+        fprintf(stderr,
+                "warning: cannot install route %s on %s (needs root/CAP_NET_ADMIN)\n",
                 prefix, name);
         return -1;
     }
@@ -93,42 +67,24 @@ static int install_tun_routes(const char *name, const char *self_ipv6,
 static void remove_tun_routes(const char *name, const char *self_ipv6,
                               const char *prefix)
 {
-    char addr_arg[96];
-    char *route_args[] = { "ip", "-6", "route", "del", (char *)prefix,
-                           "dev", (char *)name, NULL };
+    uint8_t addr[16];
+    const uint8_t *addr_ptr = NULL;
 
-    (void)run_ip(route_args);
-    if (self_ipv6 != NULL && self_ipv6[0] != '\0') {
-        char *addr_args[] = { "ip", "-6", "addr", "del", addr_arg,
-                              "dev", (char *)name, NULL };
-
-        snprintf(addr_arg, sizeof(addr_arg), "%s/128", self_ipv6);
-        (void)run_ip(addr_args);
+    if (self_ipv6 != NULL && self_ipv6[0] != '\0' &&
+        jnet_address_ipv6_parse(self_ipv6, addr) == JNET_OK) {
+        addr_ptr = addr;
     }
+    (void)jnet_route_os_remove(name, addr_ptr, prefix);
 }
+#endif
 
 static void format_prefix(const uint8_t prefix[16], uint8_t bits,
                           char *out, size_t cap)
 {
-    char addr[64];
-
-    if (jnet_address_ipv6_format(prefix, addr, sizeof(addr)) == JNET_OK) {
-        snprintf(out, cap, "%s/%u", addr, (unsigned)bits);
-    } else {
+    if (jnet_route_os_format_prefix(prefix, bits, out, cap) != JNET_OK) {
         snprintf(out, cap, "600::/7");
     }
 }
-#endif
-
-#ifdef _WIN32
-static void format_prefix(const uint8_t prefix[16], uint8_t bits,
-                          char *out, size_t cap)
-{
-    (void)prefix;
-    (void)bits;
-    snprintf(out, cap, "600::/7");
-}
-#endif
 
 typedef struct tun_exit_auth {
     jnet_node_id id;

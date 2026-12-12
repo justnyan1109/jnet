@@ -86,14 +86,18 @@ add_library(jnet
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(jnet PRIVATE src/tun/tun_linux.c)
+    target_sources(jnet PRIVATE src/route_os/route_os_linux.c)
 elseif(WIN32)
     target_sources(jnet PRIVATE src/tun/tun_windows.c)
+    target_sources(jnet PRIVATE src/route_os/route_os_windows.c)
     target_include_directories(jnet PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/wintun/api
     )
 else()
     target_sources(jnet PRIVATE src/tun/tun_stub.c)
+    target_sources(jnet PRIVATE src/route_os/route_os_stub.c)
 endif()
+target_sources(jnet PRIVATE src/route_os/route_os_common.c)
 
 if(WIN32)
     target_link_libraries(jnet PRIVATE ws2_32)

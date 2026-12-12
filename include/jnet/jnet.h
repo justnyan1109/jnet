@@ -20,6 +20,7 @@
 #include "jnet/node.h"
 #include "jnet/reactor.h"
 #include "jnet/route.h"
+#include "jnet/route_os.h"
 #include "jnet/session.h"
 #include "jnet/sim.h"
 #include "jnet/status.h"
