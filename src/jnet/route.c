@@ -121,6 +121,16 @@ size_t jnet_route_map_snapshot(const jnet_route *route, jnet_map_entry *out,
     return route->ops->map_snapshot(route->state, out, max);
 }
 
+size_t jnet_route_snapshot(const jnet_route *route, jnet_route_entry *out,
+                           size_t max)
+{
+    if (route == NULL || route->ops == NULL ||
+        route->ops->route_snapshot == NULL) {
+        return 0;
+    }
+    return route->ops->route_snapshot(route->state, out, max);
+}
+
 int jnet_route_has_route(const jnet_route *route, const jnet_node_id *dst)
 {
     if (route == NULL || dst == NULL || route->ops == NULL ||

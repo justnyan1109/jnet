@@ -2798,6 +2798,34 @@ static size_t iw_map_snapshot(void *state, jnet_map_entry *out, size_t max)
     return total;
 }
 
+static size_t iw_route_snapshot(void *state, jnet_route_entry *out,
+                                size_t max)
+{
+    iw_state *s = (iw_state *)state;
+    size_t total = 0;
+    size_t written = 0;
+    size_t i;
+
+    if (s == NULL) {
+        return 0;
+    }
+    for (i = 0; i < IW_MAX_PATHS; ++i) {
+        const iw_path_entry *p = &s->paths[i];
+
+        if (!p->used || p->expires <= s->now) {
+            continue;
+        }
+        ++total;
+        if (out != NULL && written < max) {
+            out[written].dst = p->dst;
+            out[written].next = p->next;
+            out[written].expires_ms = p->expires;
+            ++written;
+        }
+    }
+    return total;
+}
+
 static int iw_has_route(void *state, const jnet_node_id *dst)
 {
     iw_state *s = (iw_state *)state;
@@ -2837,6 +2865,7 @@ static const jnet_route_algo_ops ironwood_ops = {
     iw_fini,
     iw_event,
     iw_map_snapshot,
+    iw_route_snapshot,
     iw_has_route
 };
 

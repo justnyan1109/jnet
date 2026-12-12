@@ -2240,6 +2240,7 @@ static const jnet_route_algo_ops tree_ops = {
     tree_fini,
     tree_event,
     NULL,
+    NULL,
     NULL
 };
 

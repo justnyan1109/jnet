@@ -22,7 +22,7 @@ static void usage(const char *prog)
         "usage: %s [--http HOST:PORT] [--unix PATH] [--token TOKEN] COMMAND\n"
         "\n"
         "commands:\n"
-        "  health | status | identity | peers | sessions | map | metrics\n"
+        "  health | status | identity | peers | sessions | map | routes | metrics\n"
         "  add-peer HOST:PORT\n"
         "  close-session NODE_ID\n"
         "\n"
@@ -259,6 +259,8 @@ int main(int argc, char **argv)
         path = "/v1/sessions";
     } else if (strcmp(command, "map") == 0) {
         path = "/v1/map";
+    } else if (strcmp(command, "routes") == 0) {
+        path = "/v1/routes";
     } else if (strcmp(command, "metrics") == 0) {
         path = "/metrics";
     } else if (strcmp(command, "add-peer") == 0) {

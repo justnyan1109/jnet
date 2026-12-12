@@ -947,6 +947,10 @@ int main(int argc, char **argv)
         }
     } else {
         if (jnet_identity_generate(&identity, &idcfg) != JNET_OK) {
+            if (!jnet_crypto_supports(JNET_ALG_SIG_MLDSA65)) {
+                fprintf(stderr,
+                        "identity: ML-DSA-65 unavailable; use OpenSSL 3.5+, liboqs, or JNET_CRYPTO=classic\n");
+            }
             fprintf(stderr, "identity failed\n");
             return 1;
         }

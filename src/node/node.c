@@ -3883,6 +3883,15 @@ uint64_t jnet_node_route_stat(const jnet_node *node, jnet_route_stat stat)
     return node->route_stats[stat];
 }
 
+size_t jnet_node_route_snapshot(const jnet_node *node, jnet_route_entry *out,
+                                size_t max)
+{
+    if (node == NULL) {
+        return 0;
+    }
+    return jnet_route_snapshot(node->route, out, max);
+}
+
 jnet_status jnet_node_set_map_flags(jnet_node *node, const jnet_node_id *id,
                                     uint32_t flags)
 {

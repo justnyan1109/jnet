@@ -21,6 +21,7 @@ jnetctl status
 jnetctl peers
 jnetctl sessions
 jnetctl map
+jnetctl routes
 jnetctl metrics
 jnetctl add-peer 203.0.113.10:7500
 jnetctl close-session <node-id>
@@ -90,6 +91,12 @@ curl -s 'http://127.0.0.1:7601/v1/map?offset=0&limit=32'
 ```
 
 `truncated=true` означает, что есть ещё записи.
+
+### `/v1/routes`
+
+Кэш маршрутов: `dst`, `dst_ipv6`, `next` и `expires_ms`. `next` — следующий
+hop для `dst`. Пустой список означает, что кэш пуст; маршрут может быть
+найден через lookup, но ещё не закэширован.
 
 ### `/v1/identity`
 

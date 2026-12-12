@@ -282,6 +282,10 @@ JNET_API int jnet_node_has_route(const jnet_node *node,
 /* Monotonic route diagnostics counter; returns 0 for unknown/zero stats. */
 JNET_API uint64_t jnet_node_route_stat(const jnet_node *node,
                                        jnet_route_stat stat);
+/* Copy cached destination -> next-hop entries. Returns the total count. */
+JNET_API size_t jnet_node_route_snapshot(const jnet_node *node,
+                                         jnet_route_entry *out,
+                                         size_t max);
 /* Local capability annotation for the map (federation/relay/storage/beacon/
  * client). This is app-supplied metadata, not wire-authenticated by jnet. */
 JNET_API jnet_status jnet_node_set_map_flags(jnet_node *node,

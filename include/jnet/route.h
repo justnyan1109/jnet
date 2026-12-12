@@ -13,7 +13,7 @@
 extern "C" {
 #endif
 
-#define JNET_ROUTE_ABI_VERSION 4u
+#define JNET_ROUTE_ABI_VERSION 5u
 #define JNET_MAP_MAX_COORDS 32u
 #define JNET_MAP_FLAG_SELF 0x01u
 #define JNET_MAP_FLAG_PEER 0x02u
@@ -41,6 +41,13 @@ typedef struct jnet_map_entry {
     uint32_t flags;
     uint8_t ipv6[16];
 } jnet_map_entry;
+
+/* A cached path-cache entry: destination and next hop. */
+typedef struct jnet_route_entry {
+    jnet_node_id dst;
+    jnet_node_id next;
+    jnet_time_ms expires_ms;
+} jnet_route_entry;
 
 /*
  * Pure routing model.
@@ -188,6 +195,8 @@ typedef struct jnet_route_algo_ops {
     /* Optional: copy a bounded map snapshot. Return the total number of
      * entries, even when out/max are smaller. */
     size_t (*map_snapshot)(void *state, jnet_map_entry *out, size_t max);
+    /* Optional: copy cached destination -> next-hop entries. */
+    size_t (*route_snapshot)(void *state, jnet_route_entry *out, size_t max);
     /* Optional: 1 when the backend already has a next hop/coords for dst. */
     int (*has_route)(void *state, const jnet_node_id *dst);
 } jnet_route_algo_ops;
@@ -209,6 +218,9 @@ JNET_API const char *jnet_route_name(const jnet_route *route);
  * return 0. */
 JNET_API size_t jnet_route_map_snapshot(const jnet_route *route,
                                         jnet_map_entry *out, size_t max);
+/* Copy cached destination -> next-hop entries. */
+JNET_API size_t jnet_route_snapshot(const jnet_route *route,
+                                    jnet_route_entry *out, size_t max);
 /* 1 when a cached next hop/direct link/coords exist for dst. This is a
  * fast-path check, not a guarantee that the destination is alive. */
 JNET_API int jnet_route_has_route(const jnet_route *route,

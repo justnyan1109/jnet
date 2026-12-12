@@ -451,6 +451,46 @@ static const char *api_route_stat_name(jnet_route_stat stat)
     }
 }
 
+static int api_routes(const jnet_api *api, char *body, size_t cap)
+{
+    jnet_route_entry *entries = NULL;
+    size_t total = jnet_node_route_snapshot(api->node, NULL, 0);
+    size_t max = total < API_MAP_MAX ? total : API_MAP_MAX;
+    size_t used = 0;
+    size_t i;
+
+    if (max != 0) {
+        entries = (jnet_route_entry *)calloc(max, sizeof(*entries));
+        if (entries == NULL) {
+            return 0;
+        }
+        (void)jnet_node_route_snapshot(api->node, entries, max);
+    }
+    if (!api_append(body, cap, &used, "{\"routes\":[")) {
+        free(entries);
+        return 0;
+    }
+    for (i = 0; i < max; ++i) {
+        char dst[65];
+        char next[65];
+        char dst_v6[64] = "";
+
+        api_id_hex(&entries[i].dst, dst);
+        api_id_hex(&entries[i].next, next);
+        api_id_ipv6(&entries[i].dst, dst_v6);
+        if (!api_append(body, cap, &used,
+                        "%s{\"dst\":\"%s\",\"dst_ipv6\":\"%s\","
+                        "\"next\":\"%s\",\"expires_ms\":%llu}",
+                        i == 0 ? "" : ",", dst, dst_v6, next,
+                        (unsigned long long)entries[i].expires_ms)) {
+            free(entries);
+            return 0;
+        }
+    }
+    free(entries);
+    return api_append(body, cap, &used, "],\"total\":%zu}\n", total);
+}
+
 static int api_metrics(const jnet_api *api, char *body, size_t cap)
 {
     size_t used = 0;
@@ -699,6 +739,8 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
                                                   "limit", API_MAP_MAX);
 
                     ok = api_map(api, body, sizeof(body), offset, limit);
+                } else if (strcmp(path, "/v1/routes") == 0) {
+                    ok = api_routes(api, body, sizeof(body));
                 } else if (strcmp(path, "/metrics") == 0) {
                     ok = api_metrics(api, body, sizeof(body));
                     content_type = "text/plain; version=0.0.4";

@@ -3901,6 +3901,34 @@ static jnet_status iwf_event(void *state_ptr, const jnet_route_event *event)
     }
 }
 
+static size_t iwf_route_snapshot(void *state, jnet_route_entry *out,
+                                 size_t max)
+{
+    iwf_state *s = (iwf_state *)state;
+    size_t total = 0;
+    size_t written = 0;
+    size_t i;
+
+    if (s == NULL) {
+        return 0;
+    }
+    for (i = 0; i < IW_MAX_PATHS; ++i) {
+        const iwf_path_entry *p = &s->paths[i];
+
+        if (!p->used || p->expires <= s->now) {
+            continue;
+        }
+        ++total;
+        if (out != NULL && written < max) {
+            out[written].dst = p->dst;
+            out[written].next = p->next;
+            out[written].expires_ms = p->expires;
+            ++written;
+        }
+    }
+    return total;
+}
+
 static const jnet_route_algo_ops ironwood_full_ops = {
     "ironwood_full",
     JNET_ROUTE_ABI_VERSION,
@@ -3909,6 +3937,7 @@ static const jnet_route_algo_ops ironwood_full_ops = {
     iwf_fini,
     iwf_event,
     NULL,
+    iwf_route_snapshot,
     NULL
 };
 
