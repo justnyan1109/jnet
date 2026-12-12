@@ -28,20 +28,23 @@ typedef socklen_t jnet_socklen_t;
 #define JNET_CLOSE_SOCKET(s) close((int)(s))
 #endif
 
+#ifdef _WIN32
+static int g_wsa_initialized;
+#endif
+
 jnet_status jnet_net_init(void)
 {
     jnet_profile_init();
     jnet_trace_init();
 #ifdef _WIN32
-    static int initialized = 0;
     WSADATA data;
-    if (initialized) {
+    if (g_wsa_initialized) {
         return JNET_OK;
     }
     if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
         return JNET_ERR_IO;
     }
-    initialized = 1;
+    g_wsa_initialized = 1;
 #endif
     return JNET_OK;
 }
@@ -49,7 +52,10 @@ jnet_status jnet_net_init(void)
 void jnet_net_cleanup(void)
 {
 #ifdef _WIN32
-    WSACleanup();
+    if (g_wsa_initialized) {
+        WSACleanup();
+        g_wsa_initialized = 0;
+    }
 #endif
 }
 
