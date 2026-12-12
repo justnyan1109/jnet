@@ -41,7 +41,7 @@
 - multi-candidate очередь и RELAY fallback через обычный линк к relay;
 - реестр внешних transport providers (задел под QUIC);
 - ограничения NAT описаны в `docs/guide/nat.md`;
-- релизы `v0.2.0`, `v0.2.0-dev`, `v0.2.1` и `v0.2.2`.
+- релизы `v0.2.0`, `v0.2.0-dev`, `v0.2.1`, `v0.2.2` и `v0.2.3`.
 
 Дальше по плану: опциональный QUIC и NAT hole punching.
 
