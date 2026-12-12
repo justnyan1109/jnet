@@ -38,6 +38,21 @@ typedef struct pair {
     jnet_node *nodes[2];
 } pair;
 
+typedef struct candidate_state {
+    int got;
+    uint8_t kind;
+    uint16_t priority;
+} candidate_state;
+
+static void on_candidate_ex(void *ctx, const jnet_node_candidate *cand)
+{
+    candidate_state *state = (candidate_state *)ctx;
+
+    state->got = 1;
+    state->kind = cand->kind;
+    state->priority = cand->priority;
+}
+
 static void step(pair *p)
 {
     jnet_time_ms now = now_ms();
@@ -49,7 +64,7 @@ static void step(pair *p)
 }
 
 static jnet_node *make_node(jnet_identity *id, jnet_reactor *reactor,
-                            jnet_io *io)
+                            jnet_io *io, candidate_state *state)
 {
     jnet_node_config cfg = jnet_node_config_default(id);
     jnet_node *node = NULL;
@@ -58,6 +73,8 @@ static jnet_node *make_node(jnet_identity *id, jnet_reactor *reactor,
     cfg.io = io;
     cfg.transport = JNET_TRANSPORT_UDP;
     cfg.auto_punch = 1;
+    cfg.on_candidate_ex = on_candidate_ex;
+    cfg.ctx = state;
     if (jnet_node_create(&cfg, &node) != JNET_OK) {
         return NULL;
     }
@@ -68,12 +85,15 @@ static size_t make_candidate(uint8_t *out, const char *ip, uint16_t port)
 {
     size_t len = strlen(ip);
 
-    out[0] = 1u;
-    out[1] = (uint8_t)len;
-    memcpy(out + 2, ip, len);
-    out[2 + len] = (uint8_t)(port >> 8);
-    out[3 + len] = (uint8_t)port;
-    return 4u + len;
+    out[0] = 2u;
+    out[1] = JNET_NODE_CANDIDATE_SRFLX;
+    out[2] = 0u;
+    out[3] = 10u;
+    out[4] = (uint8_t)len;
+    memcpy(out + 5, ip, len);
+    out[5 + len] = (uint8_t)(port >> 8);
+    out[6 + len] = (uint8_t)port;
+    return 7u + len;
 }
 
 int main(void)
@@ -88,6 +108,8 @@ int main(void)
     jnet_io *io_b = NULL;
     jnet_node *node_a = NULL;
     jnet_node *node_b = NULL;
+    candidate_state state_a;
+    candidate_state state_b;
     uint8_t candidate[64];
     size_t candidate_len;
     pair p;
@@ -96,6 +118,8 @@ int main(void)
     jnet_time_ms end;
 
     memset(&p, 0, sizeof(p));
+    memset(&state_a, 0, sizeof(state_a));
+    memset(&state_b, 0, sizeof(state_b));
     CHECK(jnet_net_init() == JNET_OK);
     CHECK(jnet_crypto_init() == JNET_OK);
     CHECK(jnet_identity_generate(&id_a, &idcfg) == JNET_OK);
@@ -104,8 +128,8 @@ int main(void)
     CHECK(jnet_reactor_create(&rcfg, &reactor_b) == JNET_OK);
     CHECK(jnet_io_create("poll", &io_a) == JNET_OK);
     CHECK(jnet_io_create("poll", &io_b) == JNET_OK);
-    node_a = make_node(&id_a, reactor_a, io_a);
-    node_b = make_node(&id_b, reactor_b, io_b);
+    node_a = make_node(&id_a, reactor_a, io_a, &state_a);
+    node_b = make_node(&id_b, reactor_b, io_b, &state_b);
     CHECK(node_a != NULL && node_b != NULL);
     p.reactors[0] = reactor_a;
     p.reactors[1] = reactor_b;
@@ -122,6 +146,9 @@ int main(void)
     CHECK(jnet_node_channel_input(node_b, &id_a.id,
                                   JNET_NODE_CHANNEL_CANDIDATE, candidate,
                                   candidate_len) == JNET_OK);
+    CHECK(state_a.got == 1 && state_b.got == 1);
+    CHECK(state_a.kind == JNET_NODE_CANDIDATE_SRFLX);
+    CHECK(state_b.priority == 10);
 
     end = now_ms() + 10000;
     while (now_ms() < end &&

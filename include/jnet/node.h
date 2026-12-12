@@ -82,8 +82,24 @@ typedef void (*jnet_node_stream_open_cb)(void *ctx, const jnet_node_id *peer,
                                          jnet_node_stream *stream);
 typedef void (*jnet_node_stream_state_cb)(void *ctx, jnet_node_stream *stream,
                                           jnet_node_stream_state state);
+typedef enum jnet_node_candidate_kind {
+    JNET_NODE_CANDIDATE_HOST = 0,
+    JNET_NODE_CANDIDATE_SRFLX = 1,
+    JNET_NODE_CANDIDATE_RELAY = 2
+} jnet_node_candidate_kind;
+
+typedef struct jnet_node_candidate {
+    jnet_node_id peer;
+    char ip[64];
+    uint16_t port;
+    uint8_t kind;
+    uint16_t priority; /* lower is better */
+} jnet_node_candidate;
+
 typedef void (*jnet_node_candidate_cb)(void *ctx, const jnet_node_id *peer,
                                        const char *ip, uint16_t port);
+typedef void (*jnet_node_candidate_ex_cb)(void *ctx,
+                                          const jnet_node_candidate *cand);
 
 /* Optional outbound filter, primarily for lossy-network tests. Return 0 to
  * drop this channel datagram; returning 1 sends it normally. */
@@ -222,6 +238,7 @@ typedef struct jnet_node_config {
     jnet_node_stream_open_cb on_stream_open;
     jnet_node_stream_state_cb on_stream_state;
     jnet_node_candidate_cb on_candidate;
+    jnet_node_candidate_ex_cb on_candidate_ex;
     jnet_node_map_event_cb on_map_event;
     jnet_node_lookup_cb on_lookup_done;
     jnet_node_send_filter_cb send_filter;
@@ -307,6 +324,9 @@ JNET_API jnet_status jnet_node_send_channel(jnet_node *node,
 JNET_API jnet_status jnet_node_send_candidate(jnet_node *node,
                                               const jnet_node_id *dst,
                                               const char *ip, uint16_t port);
+JNET_API jnet_status jnet_node_send_candidate_ex(
+    jnet_node *node, const jnet_node_id *dst, const char *ip, uint16_t port,
+    jnet_node_candidate_kind kind, uint16_t priority);
 /* Queue a small channel datagram for delayed delivery. The delay is applied
  * locally by jnet_node_tick(); useful for per-hop jitter in a mixnet relay.
  * delay_ms=0 is equivalent to jnet_node_send_channel(). */

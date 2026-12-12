@@ -313,6 +313,8 @@ typedef struct node_candidate {
     jnet_node_id peer;
     char ip[64];
     uint16_t port;
+    uint8_t kind;
+    uint16_t priority;
     jnet_time_ms expires;
 } node_candidate;
 
@@ -1548,26 +1550,43 @@ static int node_has_peer_link(const jnet_node *node,
 static void node_candidate_input(jnet_node *node, const jnet_node_id *peer,
                                  const uint8_t *data, size_t len)
 {
-    char ip[64];
-    uint16_t port;
+    jnet_node_candidate cand;
     size_t ip_len;
+    size_t ip_off;
 
-    if (node == NULL || peer == NULL || data == NULL || len < 4u ||
-        data[0] != 1u) {
+    if (node == NULL || peer == NULL || data == NULL || len < 4u) {
         return;
     }
-    ip_len = data[1];
-    if (ip_len == 0 || ip_len >= sizeof(ip) || len != 2u + ip_len + 2u) {
+    memset(&cand, 0, sizeof(cand));
+    cand.peer = *peer;
+    if (data[0] == 1u) {
+        ip_off = 2u;
+        ip_len = data[1];
+        cand.kind = JNET_NODE_CANDIDATE_HOST;
+        cand.priority = 0;
+    } else if (data[0] == 2u && len >= 7u) {
+        ip_off = 5u;
+        ip_len = data[4];
+        cand.kind = data[1];
+        cand.priority = node_get_u16(data + 2u);
+    } else {
         return;
     }
-    memcpy(ip, data + 2u, ip_len);
-    ip[ip_len] = '\0';
-    port = node_get_u16(data + 2u + ip_len);
-    if (port == 0) {
+    if (ip_len == 0 || ip_len >= sizeof(cand.ip) ||
+        len != ip_off + ip_len + 2u) {
+        return;
+    }
+    memcpy(cand.ip, data + ip_off, ip_len);
+    cand.ip[ip_len] = '\0';
+    cand.port = node_get_u16(data + ip_off + ip_len);
+    if (cand.port == 0) {
         return;
     }
     if (node->cfg.on_candidate != NULL) {
-        node->cfg.on_candidate(node->cfg.ctx, peer, ip, port);
+        node->cfg.on_candidate(node->cfg.ctx, peer, cand.ip, cand.port);
+    }
+    if (node->cfg.on_candidate_ex != NULL) {
+        node->cfg.on_candidate_ex(node->cfg.ctx, &cand);
     }
     if (node->cfg.auto_punch && node->listener != NULL &&
         !node_has_peer_link(node, peer)) {
@@ -1588,10 +1607,16 @@ static void node_candidate_input(jnet_node *node, const jnet_node_id *peer,
         if (slot == NULL) {
             slot = &node->candidates[0];
         }
+        if (slot->used && slot->priority <= cand.priority &&
+            now < slot->expires) {
+            return;
+        }
         slot->used = 1;
         slot->peer = *peer;
-        snprintf(slot->ip, sizeof(slot->ip), "%s", ip);
-        slot->port = port;
+        snprintf(slot->ip, sizeof(slot->ip), "%s", cand.ip);
+        slot->port = cand.port;
+        slot->kind = cand.kind;
+        slot->priority = cand.priority;
         slot->expires = now + NODE_CANDIDATE_TTL_MS;
     }
 }
@@ -3016,6 +3041,30 @@ jnet_status jnet_node_send_channel(jnet_node *node, const jnet_node_id *dst,
     status = jnet_node_send(node, dst, frame, NODE_CHANNEL_HEADER + len);
     free(frame);
     return status;
+}
+
+jnet_status jnet_node_send_candidate_ex(
+    jnet_node *node, const jnet_node_id *dst, const char *ip, uint16_t port,
+    jnet_node_candidate_kind kind, uint16_t priority)
+{
+    uint8_t payload[5u + 63u + 2u];
+    size_t ip_len;
+
+    if (node == NULL || dst == NULL || ip == NULL || port == 0) {
+        return JNET_ERR_INVALID;
+    }
+    ip_len = strlen(ip);
+    if (ip_len == 0 || ip_len > 63u) {
+        return JNET_ERR_LIMIT;
+    }
+    payload[0] = 2u;
+    payload[1] = (uint8_t)kind;
+    node_put_u16(payload + 2u, priority);
+    payload[4] = (uint8_t)ip_len;
+    memcpy(payload + 5u, ip, ip_len);
+    node_put_u16(payload + 5u + ip_len, port);
+    return jnet_node_send_channel(node, dst, JNET_NODE_CHANNEL_CANDIDATE,
+                                  payload, 5u + ip_len + 2u);
 }
 
 jnet_status jnet_node_send_candidate(jnet_node *node,
