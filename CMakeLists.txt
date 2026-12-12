@@ -226,7 +226,7 @@ if(JNET_BUILD_TESTS)
     if(JNET_BUILD_ALL_TESTS)
         set(JNET_EXTRA_TESTS
             sim_star sim_50 sim_random sim_ironwood sim_lookup_scale
-            sim_coords)
+            sim_coords node_idle)
         foreach(test_name ${JNET_EXTRA_TESTS})
             add_executable(test_${test_name} tests/test_${test_name}.c)
             target_link_libraries(test_${test_name} PRIVATE jnet)
