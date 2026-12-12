@@ -85,6 +85,8 @@ typedef struct node_link {
 #define NODE_RECEIPT_MAGIC3 0x31u /* '1' */
 #define NODE_MAX_DELIVERY 32u
 #define NODE_DELIVERY_TIMEOUT_MS 5000u
+#define NODE_MAX_CANDIDATES 4u
+#define NODE_CANDIDATE_TTL_MS 15000u
 #define NODE_MAX_ASSEMBLIES 16u
 #define NODE_MAX_SESSIONS 16u
 #define NODE_MAX_E2E 128u
@@ -306,6 +308,14 @@ typedef struct node_receipt {
     uint64_t id;
 } node_receipt;
 
+typedef struct node_candidate {
+    int used;
+    jnet_node_id peer;
+    char ip[64];
+    uint16_t port;
+    jnet_time_ms expires;
+} node_candidate;
+
 typedef struct node_map_meta {
     int used;
     jnet_node_id id;
@@ -334,6 +344,7 @@ struct jnet_node {
     jnet_node_stream *streams[JNET_NODE_MAX_STREAMS];
     uint32_t next_stream_id;
     node_delayed delayed[JNET_NODE_MAX_DELAYED];
+    node_candidate candidates[NODE_MAX_CANDIDATES];
     node_delivery deliveries[NODE_MAX_DELIVERY];
     node_receipt receipts[NODE_MAX_DELIVERY];
     node_map_meta map_meta[JNET_NODE_MAX_LINKS];
@@ -1518,6 +1529,22 @@ static int node_path_input(jnet_node *node, const jnet_node_id *peer,
 static int node_track_input(jnet_node *node, const jnet_node_id *peer,
                             const uint8_t *data, size_t len);
 
+static int node_has_peer_link(const jnet_node *node,
+                              const jnet_node_id *peer)
+{
+    size_t i;
+
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        const node_link *link = &node->links[i];
+
+        if (link->used && link->has_peer &&
+            jnet_node_id_equal(&link->peer, peer)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void node_candidate_input(jnet_node *node, const jnet_node_id *peer,
                                  const uint8_t *data, size_t len)
 {
@@ -1536,8 +1563,58 @@ static void node_candidate_input(jnet_node *node, const jnet_node_id *peer,
     memcpy(ip, data + 2u, ip_len);
     ip[ip_len] = '\0';
     port = node_get_u16(data + 2u + ip_len);
-    if (port != 0 && node->cfg.on_candidate != NULL) {
+    if (port == 0) {
+        return;
+    }
+    if (node->cfg.on_candidate != NULL) {
         node->cfg.on_candidate(node->cfg.ctx, peer, ip, port);
+    }
+    if (node->cfg.auto_punch && node->listener != NULL &&
+        !node_has_peer_link(node, peer)) {
+        node_candidate *slot = NULL;
+        jnet_time_ms now = node_now(node);
+        size_t i;
+
+        for (i = 0; i < NODE_MAX_CANDIDATES; ++i) {
+            if (node->candidates[i].used &&
+                jnet_node_id_equal(&node->candidates[i].peer, peer)) {
+                slot = &node->candidates[i];
+                break;
+            }
+            if (!node->candidates[i].used && slot == NULL) {
+                slot = &node->candidates[i];
+            }
+        }
+        if (slot == NULL) {
+            slot = &node->candidates[0];
+        }
+        slot->used = 1;
+        slot->peer = *peer;
+        snprintf(slot->ip, sizeof(slot->ip), "%s", ip);
+        slot->port = port;
+        slot->expires = now + NODE_CANDIDATE_TTL_MS;
+    }
+}
+
+static void node_candidate_tick(jnet_node *node, jnet_time_ms now)
+{
+    size_t i;
+
+    for (i = 0; i < NODE_MAX_CANDIDATES; ++i) {
+        node_candidate *slot = &node->candidates[i];
+
+        if (!slot->used) {
+            continue;
+        }
+        if (now >= slot->expires) {
+            slot->used = 0;
+            continue;
+        }
+        if (!node_has_peer_link(node, &slot->peer)) {
+            (void)jnet_node_punch_peer(node, &slot->peer, slot->ip,
+                                       slot->port);
+        }
+        slot->used = 0;
     }
 }
 
@@ -5324,6 +5401,7 @@ jnet_status jnet_node_tick(jnet_node *node, jnet_time_ms now_ms)
     node_receipt_tick(node);
     node_cover_tick(node, now_ms);
     node_e2e_flush(node, now_ms);
+    node_candidate_tick(node, now_ms);
     node_gossip_tick(node, now_ms);
     JNET_PROF_TIME(JNET_PROF_TICK, t0);
     JNET_PROF_ADD(JNET_PROF_TICK, 1, 0);

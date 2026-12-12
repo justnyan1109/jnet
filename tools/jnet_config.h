@@ -102,6 +102,8 @@ typedef struct jnet_tool_config {
     int have_disable_bloom_data;
     uint8_t disable_route_ack;
     int have_disable_route_ack;
+    uint8_t auto_punch;
+    int have_auto_punch;
     uint8_t disable_e2e;
     int have_disable_e2e;
     uint8_t disable_sessions;

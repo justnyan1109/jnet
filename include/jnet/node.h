@@ -188,6 +188,9 @@ typedef struct jnet_node_config {
     /* L3 tunnels can skip route-level DATA_ACK/pending: TCP above retransmits.
      * Keep 0 for message-based tools that rely on route delivery. */
     uint8_t disable_route_ack;
+    /* Opt-in: automatically punch when a candidate arrives and no direct link
+     * to that peer exists. Both sides must enable it. */
+    uint8_t auto_punch;
     uint8_t disable_sessions;   /* default: E2E sessions enabled; payloads
                                  * starting with "JSES" are reserved for
                                  * session framing and "JCTL" requests for

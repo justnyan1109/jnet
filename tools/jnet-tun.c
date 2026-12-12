@@ -644,7 +644,8 @@ static void usage(const char *prog)
         "          [--cover-ms N] [--cover-size N]\n"
         "          [--path-delay-ms N]\n"
         "          [--transport tcp|udp] [--routing ironwood|tree_dht|tree_flood]\n"
-        "          [--blocklist PATH] [--stun-server HOST:PORT]\n"
+        "          [--blocklist PATH] [--auto-punch]\n"
+        "          [--stun-server HOST:PORT]\n"
         "  Example:\n"
         "    %s --listen 7500 --tun jnet0\n"
         "  IPv4 internet exit:\n"
@@ -691,6 +692,7 @@ int main(int argc, char **argv)
     int have_routing = 0;
     char blocklist[512] = "";
     int have_blocklist = 0;
+    int auto_punch_flag = -1;
     char stun_host[256] = "";
     uint16_t stun_port = 0;
     int have_stun = 0;
@@ -953,6 +955,8 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--blocklist") == 0 && i + 1 < argc) {
             snprintf(blocklist, sizeof(blocklist), "%s", argv[++i]);
             have_blocklist = 1;
+        } else if (strcmp(argv[i], "--auto-punch") == 0) {
+            auto_punch_flag = 1;
         } else if (strcmp(argv[i], "--stun-server") == 0 && i + 1 < argc) {
             if (!jnet_json_parse_endpoint(argv[++i], stun_host,
                                           sizeof(stun_host), &stun_port)) {
@@ -1048,6 +1052,9 @@ int main(int argc, char **argv)
     if (have_blocklist) {
         snprintf(ncfg.blocklist_file, sizeof(ncfg.blocklist_file), "%s",
                  blocklist);
+    }
+    if (auto_punch_flag >= 0) {
+        ncfg.auto_punch = (uint8_t)auto_punch_flag;
     }
     ncfg.on_session_message = on_session_message;
     ncfg.on_peer = on_peer;

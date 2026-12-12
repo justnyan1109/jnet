@@ -413,6 +413,7 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
               &cfg->have_disable_bloom_data },
             { "disable_route_ack", &cfg->disable_route_ack,
               &cfg->have_disable_route_ack },
+            { "auto_punch", &cfg->auto_punch, &cfg->have_auto_punch },
             { "disable_e2e", &cfg->disable_e2e, &cfg->have_disable_e2e },
             { "disable_sessions", &cfg->disable_sessions,
               &cfg->have_disable_sessions }
@@ -558,6 +559,9 @@ void jnet_tool_config_apply_node(const jnet_tool_config *cfg,
     }
     if (cfg->have_disable_route_ack) {
         node_cfg->disable_route_ack = cfg->disable_route_ack;
+    }
+    if (cfg->have_auto_punch) {
+        node_cfg->auto_punch = cfg->auto_punch;
     }
     if (cfg->have_disable_e2e) {
         node_cfg->disable_e2e = cfg->disable_e2e;

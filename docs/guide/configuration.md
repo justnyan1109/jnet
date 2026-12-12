@@ -147,6 +147,7 @@ Cover-трафик и задержка — **opt-in**. По умолчанию �
 | `disable_e2e` | bool | raw payload без E2E |
 | `disable_sessions` | bool | не создавать сессии |
 | `control_token` | строка | токен служебного JCTL-канала |
+| `auto_punch` | bool | автоматически punch'ить по входящему candidate |
 | `blocklist_file` | путь | opt-in persistent blocklist и revocations |
 | `address.prefix` | `600::/7` | IPv6-префикс overlay |
 
@@ -283,8 +284,9 @@ jnet stack --listen 7500 --transport udp \
 ```
 
 Поддерживаются `--transport tcp|udp`,
-`--routing ironwood|tree_dht|tree_flood`, `--blocklist PATH` и
-`--stun-server HOST:PORT`. STUN печатает `external=IP:PORT` для UDP-listener'а.
+`--routing ironwood|tree_dht|tree_flood`, `--blocklist PATH`, `--auto-punch`
+и `--stun-server HOST:PORT`. STUN печатает `external=IP:PORT` для
+UDP-listener'а.
 
 ## Проверка конфига
 

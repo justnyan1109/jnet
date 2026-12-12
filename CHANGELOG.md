@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2-dev — 2026-12-13
+
+- `auto_punch`: автоматический `punch_peer` по входящему candidate;
+- `--auto-punch` для `jnet-stack` и `jnet-tun`;
+- `node_auto_punch` regression на двух UDP-listener'ах;
+- тесты: 49 быстрых, 61 полный.
+
 ## 0.2.1 — 2026-12-13
 
 ### NAT и транспорт

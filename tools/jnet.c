@@ -27,7 +27,7 @@
 #endif
 
 #ifndef JNET_VERSION
-#define JNET_VERSION "0.2.1"
+#define JNET_VERSION "0.2.2"
 #endif
 
 #define JNET_PATH_MAX 4096
@@ -404,7 +404,7 @@ static int cmd_config(int argc, char **argv)
            "\"announce_interval_ms\":%u,\"heartbeat_interval_ms\":%u,"
            "\"parent_timeout_ms\":%u,\"max_streams\":%u,\"max_keys\":%u,"
            "\"key_ttl_ms\":%u,\"routing\":%d,\"transport\":\"%s\","
-           "\"blocklist_file\":\"%s\"}\n",
+           "\"auto_punch\":%s,\"blocklist_file\":\"%s\"}\n",
            (unsigned)cfg.mtu, cfg.install_routes ? "true" : "false",
            cfg.cover_interval_ms, (unsigned)cfg.cover_size,
            cfg.path_delay_max_ms, cfg.keepalive_ms, cfg.rtt_interval_ms,
@@ -412,7 +412,7 @@ static int cmd_config(int argc, char **argv)
            cfg.parent_timeout_ms, (unsigned)cfg.max_streams,
            (unsigned)cfg.max_keys, cfg.key_ttl_ms, cfg.routing,
            cfg.transport == JNET_TRANSPORT_UDP ? "udp" : "tcp",
-           cfg.blocklist_file);
+           cfg.auto_punch ? "true" : "false", cfg.blocklist_file);
     return 0;
 }
 

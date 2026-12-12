@@ -58,6 +58,14 @@ external=95.26.100.193:48626
 сокет. Поэтому STUN-mapping относится и к новым прямым подключениям, а не
 только к входящим.
 
+Если включён `auto_punch`, узел сам вызывает `jnet_node_punch_peer()` при
+получении candidate и отсутствии прямого линка. CLI:
+
+```sh
+jnet stack --transport udp --listen 7500 \
+  --auto-punch --stun-server stun.cloudflare.com:3478
+```
+
 `jnet_node_punch_peer()` посылает probe с listener-сокета и использует
 `node_id` для выбора роли: меньший id открывает исходящий линк, больший ждёт
 входящий. Если оба узла обменялись кандидатами и вызвали функцию, можно

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(jnet VERSION 0.2.1 LANGUAGES C)
+project(jnet VERSION 0.2.2 LANGUAGES C)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     # Debug builds are not needed for the normal test/bench loop and are
@@ -484,6 +484,19 @@ if(JNET_BUILD_TESTS)
         endif()
         add_test(NAME node_punch COMMAND test_node_punch)
         set_tests_properties(node_punch PROPERTIES RUN_SERIAL TRUE)
+
+        add_executable(test_node_auto_punch tests/test_node_auto_punch.c)
+        target_link_libraries(test_node_auto_punch PRIVATE jnet)
+        if(NOT MSVC)
+            target_compile_options(test_node_auto_punch PRIVATE
+                -Wall -Wextra -Wpedantic -Wshadow
+            )
+            if(JNET_WARNINGS_AS_ERRORS)
+                target_compile_options(test_node_auto_punch PRIVATE -Werror)
+            endif()
+        endif()
+        add_test(NAME node_auto_punch COMMAND test_node_auto_punch)
+        set_tests_properties(node_auto_punch PROPERTIES RUN_SERIAL TRUE)
 
         if(JNET_BUILD_ALL_TESTS)
         add_executable(test_node_path tests/test_node_path.c)
