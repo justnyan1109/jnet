@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.4-dev — 2026-12-13
+
+- параллельные punch-probes по всем direct-кандидатам;
+- NAT-счётчики: candidates, punch attempts, relay fallbacks;
+- метрики `jnet_nat_*_total`;
+- стабилизация `node_udp` под нагрузкой.
+
 ## 0.2.3 — 2026-12-13
 
 - `/v1/candidates` и `jnet_node_candidate_list()`;

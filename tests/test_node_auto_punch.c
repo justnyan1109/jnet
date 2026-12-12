@@ -175,6 +175,12 @@ int main(void)
     }
     CHECK(jnet_node_peer_count(node_a) == 1);
     CHECK(jnet_node_peer_count(node_b) == 1);
+    {
+        jnet_node_nat_stats stats = jnet_node_get_nat_stats(node_a);
+
+        CHECK(stats.candidates_received >= 2);
+        CHECK(stats.punch_attempts != 0);
+    }
 
     jnet_node_destroy(node_b);
     jnet_node_destroy(node_a);

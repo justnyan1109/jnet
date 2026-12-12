@@ -149,6 +149,9 @@ jnet_stream_sacked_segments_total{role="tun"} 3
 jnet_peer_rtt_milliseconds{peer="...",link="1"} 2
 jnet_transport_datagrams_sent_total{peer="...",transport="udp"} 120
 jnet_transport_retransmits_total{peer="...",transport="udp"} 3
+jnet_nat_candidates_received_total{role="tun"} 4
+jnet_nat_punch_attempts_total{role="tun"} 6
+jnet_nat_relay_fallbacks_total{role="tun"} 0
 jnet_route_events_total{role="tun",event="lookup_ok"} 12
 jnet_route_events_total{role="tun",event="lookup_no_route"} 1
 ```

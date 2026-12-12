@@ -356,6 +356,7 @@ struct jnet_node {
     node_map_meta map_meta[JNET_NODE_MAX_LINKS];
     uint64_t next_delivery_id;
     uint64_t route_stats[JNET_ROUTE_STAT_SIGNED_INFO_BAD + 1];
+    jnet_node_nat_stats nat_stats;
     jnet_time_ms last_cover_ms;
     jnet_map_entry map_prev[JNET_NODE_MAX_LINKS];
     size_t map_prev_count;
@@ -1586,6 +1587,7 @@ static void node_candidate_input(jnet_node *node, const jnet_node_id *peer,
     if (cand.port == 0) {
         return;
     }
+    ++node->nat_stats.candidates_received;
     if (node->cfg.on_candidate != NULL) {
         node->cfg.on_candidate(node->cfg.ctx, peer, cand.ip, cand.port);
     }
@@ -1689,6 +1691,7 @@ static void node_candidate_tick(jnet_node *node, jnet_time_ms now)
         if (best == slot && now >= slot->next_try) {
             if (slot->kind == JNET_NODE_CANDIDATE_RELAY) {
                 (void)jnet_node_add_peer(node, slot->ip, slot->port);
+                ++node->nat_stats.relay_fallbacks;
             } else {
                 for (j = 0; j < NODE_MAX_CANDIDATES; ++j) {
                     node_candidate *it = &node->candidates[j];
@@ -1699,6 +1702,7 @@ static void node_candidate_tick(jnet_node *node, jnet_time_ms now)
                         it->attempts < NODE_CANDIDATE_MAX_ATTEMPTS &&
                         now < it->expires) {
                         (void)jnet_node_punch(node, it->ip, it->port);
+                        ++node->nat_stats.punch_attempts;
                     }
                 }
                 if (memcmp(node->self.bytes, slot->peer.bytes,
@@ -1742,6 +1746,17 @@ size_t jnet_node_candidate_list(const jnet_node *node,
         ++total;
     }
     return total;
+}
+
+jnet_node_nat_stats jnet_node_get_nat_stats(const jnet_node *node)
+{
+    jnet_node_nat_stats stats;
+
+    memset(&stats, 0, sizeof(stats));
+    if (node != NULL) {
+        stats = node->nat_stats;
+    }
+    return stats;
 }
 
 static int node_channel_payload(jnet_node *node, const jnet_node_id *peer,

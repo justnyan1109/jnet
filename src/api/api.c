@@ -730,6 +730,29 @@ static int api_metrics(const jnet_api *api, char *body, size_t cap)
                     jnet_node_revoked_list(api->node, NULL, 0))) {
         return 0;
     }
+    {
+        jnet_node_nat_stats nat = jnet_node_get_nat_stats(api->node);
+
+        if (!api_append(body, cap, &used,
+                        "# HELP jnet_nat_candidates_received_total Candidate "
+                        "records accepted.\n"
+                        "# TYPE jnet_nat_candidates_received_total counter\n"
+                        "jnet_nat_candidates_received_total{role=\"%s\"} %llu\n"
+                        "# HELP jnet_nat_punch_attempts_total Punch probes "
+                        "sent.\n"
+                        "# TYPE jnet_nat_punch_attempts_total counter\n"
+                        "jnet_nat_punch_attempts_total{role=\"%s\"} %llu\n"
+                        "# HELP jnet_nat_relay_fallbacks_total RELAY candidate "
+                        "fallbacks.\n"
+                        "# TYPE jnet_nat_relay_fallbacks_total counter\n"
+                        "jnet_nat_relay_fallbacks_total{role=\"%s\"} %llu\n",
+                        api->role,
+                        (unsigned long long)nat.candidates_received, api->role,
+                        (unsigned long long)nat.punch_attempts, api->role,
+                        (unsigned long long)nat.relay_fallbacks)) {
+            return 0;
+        }
+    }
     if (!api_append(body, cap, &used,
                     "# HELP jnet_peer_up Peer link state.\n"
                     "# TYPE jnet_peer_up gauge\n"

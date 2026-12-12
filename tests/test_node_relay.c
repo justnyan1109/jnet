@@ -129,6 +129,7 @@ int main(void)
     CHECK(jnet_node_peer_count(nodes[0]) == 1);
     CHECK(jnet_node_peer_count(nodes[1]) == 1);
     CHECK(jnet_node_peer_count(nodes[2]) == 2);
+    CHECK(jnet_node_get_nat_stats(nodes[0]).relay_fallbacks != 0);
 
     for (i = 0; i < 3; ++i) {
         jnet_node_destroy(nodes[i]);

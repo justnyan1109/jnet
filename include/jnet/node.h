@@ -342,6 +342,14 @@ typedef struct jnet_node_candidate_info {
 JNET_API size_t jnet_node_candidate_list(const jnet_node *node,
                                          jnet_node_candidate_info *out,
                                          size_t max);
+
+typedef struct jnet_node_nat_stats {
+    uint64_t candidates_received;
+    uint64_t punch_attempts;
+    uint64_t relay_fallbacks;
+} jnet_node_nat_stats;
+
+JNET_API jnet_node_nat_stats jnet_node_get_nat_stats(const jnet_node *node);
 /* Queue a small channel datagram for delayed delivery. The delay is applied
  * locally by jnet_node_tick(); useful for per-hop jitter in a mixnet relay.
  * delay_ms=0 is equivalent to jnet_node_send_channel(). */

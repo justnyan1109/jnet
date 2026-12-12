@@ -27,7 +27,7 @@
 #endif
 
 #ifndef JNET_VERSION
-#define JNET_VERSION "0.2.3"
+#define JNET_VERSION "0.2.4"
 #endif
 
 #define JNET_PATH_MAX 4096
