@@ -60,7 +60,7 @@ typedef void (*jnet_node_channel_msg_cb)(void *ctx,
 #define JNET_NODE_MAX_PATH 8u
 #define JNET_NODE_PATH_MAX 3072u
 #define JNET_NODE_TRACKED_MAX 4096u
-#define JNET_NODE_MAX_STREAMS 16u
+#define JNET_NODE_MAX_STREAMS 64u
 #define JNET_NODE_STREAM_SEGMENT 4096u
 #define JNET_NODE_MAX_DELAYED 32u
 #define JNET_NODE_DELAY_MAX 4096u
@@ -80,6 +80,12 @@ typedef void (*jnet_node_stream_open_cb)(void *ctx, const jnet_node_id *peer,
                                          jnet_node_stream *stream);
 typedef void (*jnet_node_stream_state_cb)(void *ctx, jnet_node_stream *stream,
                                           jnet_node_stream_state state);
+
+/* Optional outbound filter, primarily for lossy-network tests. Return 0 to
+ * drop this channel datagram; returning 1 sends it normally. */
+typedef int (*jnet_node_send_filter_cb)(void *ctx, const jnet_node_id *dst,
+                                        jnet_channel channel,
+                                        const uint8_t *data, size_t len);
 
 typedef enum jnet_map_event {
     JNET_MAP_NODE_ADDED = 1,
@@ -163,9 +169,15 @@ typedef struct jnet_node_config {
 
     /* Route tuning. Zero selects jnet_route_config_default() values. */
     jnet_time_ms announce_interval_ms;
+    jnet_time_ms heartbeat_interval_ms;
     jnet_time_ms parent_timeout_ms;
     jnet_time_ms lookup_timeout_ms;
     uint16_t max_links;
+    /* Concurrent streams. 0 selects 16, hard cap JNET_NODE_MAX_STREAMS. */
+    uint16_t max_streams;
+    /* Self-certifying key-directory cache. 0 selects 16 entries and 5 min. */
+    uint16_t max_keys;
+    jnet_time_ms key_ttl_ms;
     uint8_t lookup_ttl;
     uint8_t max_hops;
     uint8_t disable_bloom_data; /* default: Bloom-guided forwarding */
@@ -200,6 +212,7 @@ typedef struct jnet_node_config {
     jnet_node_stream_state_cb on_stream_state;
     jnet_node_map_event_cb on_map_event;
     jnet_node_lookup_cb on_lookup_done;
+    jnet_node_send_filter_cb send_filter;
     void *ctx;
 } jnet_node_config;
 
@@ -315,6 +328,24 @@ JNET_API jnet_status jnet_node_stream_close(jnet_node_stream *stream);
 JNET_API void jnet_node_stream_free(jnet_node_stream *stream);
 JNET_API jnet_node_stream_state
 jnet_node_stream_get_state(const jnet_node_stream *stream);
+
+typedef struct jnet_node_stream_stats {
+    size_t cwnd;
+    size_t ssthresh;
+    size_t rwnd;
+    uint32_t srtt_ms;
+    uint32_t rttvar_ms;
+    uint32_t rto_ms;
+    uint64_t bytes_sent;
+    uint64_t bytes_acked;
+    uint64_t retransmits;
+    uint64_t sacked_segments;
+    uint32_t duplicate_acks;
+    size_t out_of_order_segments;
+} jnet_node_stream_stats;
+
+JNET_API jnet_node_stream_stats
+jnet_node_stream_get_stats(const jnet_node_stream *stream);
 JNET_API const jnet_node_id *jnet_node_stream_peer(
     const jnet_node_stream *stream);
 JNET_API jnet_status jnet_node_tick(jnet_node *node, jnet_time_ms now_ms);

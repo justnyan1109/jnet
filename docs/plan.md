@@ -16,10 +16,16 @@
 - пагинация `/v1/map`;
 - снимок route cache и `/v1/routes`;
 - метрики маршрутов в `/metrics`;
-- понятная ошибка при отсутствии ML-DSA/OpenSSL/liboqs.
+- понятная ошибка при отсутствии ML-DSA/OpenSSL/liboqs;
+- ML-DSA-65 verify KAT (ACVP) и runtime self-tests + `jnet crypto check`;
+- поток: SACK, out-of-order reassembly, выборочные retransmit, cwnd/rwnd,
+  RTT/RTO и pacing; тесты out-of-order и 5% потерь;
+- лёгкий heartbeat без Bloom; полный announce раз в 30 с и при изменениях;
+- настраиваемый key cache (`max_keys`, `key_ttl_ms`) и масштабные тесты
+  маршрутизации до 8000 узлов.
 
-Дальше по плану: ML-DSA KAT, поток с SACK/cwnd/pacing, лёгкий heartbeat,
-масштабирование маршрутизации и транспортные адаптеры.
+Дальше по плану: транспортные адаптеры (UDP/QUIC), расширение метрик потока
+и оставшиеся проверки масштабирования.
 
 ## Границы
 
@@ -90,12 +96,14 @@ jnet не становится:
 - `keepalive_ms`;
 - `rtt_interval_ms`;
 - `announce_interval_ms`;
+- `heartbeat_interval_ms`;
 - `parent_timeout_ms`;
 - `stream_idle_ms`;
 - `lookup_timeout_ms`;
 - `max_links`;
 - `max_streams`;
 - `max_keys`;
+- `key_ttl_ms`;
 - `routing` (`ironwood`, `ironwood_full`, `tree`);
 - `disable_e2e`;
 - `disable_route_ack`;
@@ -349,6 +357,7 @@ Acceptance:
 - `max_links`;
 - `max_streams`;
 - `max_keys`;
+- `key_ttl_ms`;
 - `max_map_entries`;
 - `max_pending_datagrams`;
 - `max_delayed_packets`;

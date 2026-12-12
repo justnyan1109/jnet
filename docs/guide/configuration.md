@@ -43,8 +43,12 @@ jnet stack --config /etc/jnet/jnet.json
 
   "keepalive_ms": 5000,
   "rtt_interval_ms": 5000,
-  "announce_interval_ms": 10000,
+  "announce_interval_ms": 30000,
+  "heartbeat_interval_ms": 5000,
   "parent_timeout_ms": 30000,
+  "max_streams": 24,
+  "max_keys": 32,
+  "key_ttl_ms": 300000,
   "routing": "ironwood",
 
   "address": {
@@ -113,8 +117,12 @@ Cover-трафик и задержка — **opt-in**. По умолчанию �
 |---|---|---|
 | `keepalive_ms` | `5000` | keepalive линка |
 | `rtt_interval_ms` | `5000` | период RTT-проб; `0` — выключить |
-| `announce_interval_ms` | `10000` | фоновый announce; изменения анонсируются сразу |
-| `parent_timeout_ms` | `30000` | таймаут parent при отсутствии announce |
+| `announce_interval_ms` | `30000` | полный announce; изменения анонсируются сразу |
+| `heartbeat_interval_ms` | `5000` | лёгкий heartbeat без Bloom; `0` — выключить |
+| `parent_timeout_ms` | `30000` | таймаут parent при отсутствии announce или heartbeat |
+| `max_streams` | `16` | одновременных потоков, до `64` |
+| `max_keys` | `16` | размер key cache, до `64` |
+| `key_ttl_ms` | `300000` | TTL записи key cache |
 | `stream_idle_ms` | `0` | закрыть idle-поток; `0` — не закрывать |
 | `lookup_timeout_ms` | `3000` | таймаут поиска пути |
 | `idle_timeout_ms` | `0` | idle timeout линка |
@@ -249,6 +257,17 @@ jnet tun --config /etc/jnet/jnet.json --seconds 1
 ```text
 config: tun.mtu out of range
 ```
+
+## Проверка криптографии
+
+```sh
+jnet crypto check
+```
+
+Команда запускает короткие self-tests для SHA-256, X25519, ML-KEM-768,
+Ed25519, ML-DSA-65/87 и ChaCha20-Poly1305 и печатает выбранный backend.
+Отсутствующий алгоритм отображается как `missing`, сломанный — как `FAILED`.
+ML-DSA-65 дополнительно проверяется по ACVP KAT в тестах.
 
 Частые ошибки:
 

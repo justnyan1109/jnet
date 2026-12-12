@@ -71,6 +71,8 @@ typedef struct jnet_tool_config {
     int have_rtt_interval;
     uint32_t announce_interval_ms;
     int have_announce_interval;
+    uint32_t heartbeat_interval_ms;
+    int have_heartbeat_interval;
     uint32_t parent_timeout_ms;
     int have_parent_timeout;
     uint32_t stream_idle_ms;
@@ -86,6 +88,12 @@ typedef struct jnet_tool_config {
 
     uint16_t max_links;
     int have_max_links;
+    uint16_t max_streams;
+    int have_max_streams;
+    uint16_t max_keys;
+    int have_max_keys;
+    uint32_t key_ttl_ms;
+    int have_key_ttl;
     uint8_t lookup_ttl;
     int have_lookup_ttl;
     uint8_t max_hops;

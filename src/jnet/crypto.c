@@ -352,6 +352,173 @@ jnet_status jnet_crypto_random(uint8_t *buffer, size_t len)
     return p->rng->fill(p->ctx, JNET_ALG_RNG_SYSTEM, buffer, len);
 }
 
+static jnet_status sig_self_test(jnet_alg alg)
+{
+    static const uint8_t msg[] = "jnet self-test";
+    uint8_t pk[JNET_SIG_MAX_PUBLIC_KEY];
+    uint8_t sk[JNET_SIG_MAX_SECRET_KEY];
+    uint8_t sig[JNET_SIG_MAX_SIGNATURE];
+    size_t pk_len = sizeof(pk);
+    size_t sk_len = sizeof(sk);
+    size_t sig_len = sizeof(sig);
+    jnet_status status;
+
+    status = jnet_crypto_sig_keypair(alg, pk, &pk_len, sk, &sk_len);
+    if (status != JNET_OK) {
+        goto done;
+    }
+    status = jnet_crypto_sign(alg, sk, sk_len, msg, sizeof(msg) - 1u,
+                              sig, &sig_len);
+    if (status != JNET_OK) {
+        goto done;
+    }
+    status = jnet_crypto_verify(alg, pk, pk_len, msg, sizeof(msg) - 1u,
+                                sig, sig_len);
+    if (status != JNET_OK) {
+        goto done;
+    }
+    sig[0] ^= 0x01u;
+    status = jnet_crypto_verify(alg, pk, pk_len, msg, sizeof(msg) - 1u,
+                                sig, sig_len);
+    if (status == JNET_ERR_AUTH) {
+        status = JNET_OK;
+    } else if (status == JNET_OK) {
+        status = JNET_ERR_PROTOCOL;
+    }
+
+done:
+    jnet_secure_zero(sk, sizeof(sk));
+    return status;
+}
+
+static jnet_status kem_self_test(jnet_alg alg)
+{
+    uint8_t pk[JNET_KEM_MAX_PUBLIC_KEY];
+    uint8_t sk[JNET_KEM_MAX_SECRET_KEY];
+    uint8_t ct[JNET_KEM_MAX_CIPHERTEXT];
+    uint8_t ss1[JNET_KEM_MAX_SHARED_SECRET];
+    uint8_t ss2[JNET_KEM_MAX_SHARED_SECRET];
+    size_t pk_len = sizeof(pk);
+    size_t sk_len = sizeof(sk);
+    size_t ct_len = sizeof(ct);
+    size_t ss1_len = sizeof(ss1);
+    size_t ss2_len = sizeof(ss2);
+    jnet_status status;
+
+    status = jnet_crypto_kem_keypair(alg, pk, &pk_len, sk, &sk_len);
+    if (status != JNET_OK) {
+        goto done;
+    }
+    status = jnet_crypto_kem_encaps(alg, pk, pk_len, ct, &ct_len,
+                                    ss1, &ss1_len);
+    if (status != JNET_OK) {
+        goto done;
+    }
+    status = jnet_crypto_kem_decaps(alg, sk, sk_len, ct, ct_len,
+                                    ss2, &ss2_len);
+    if (status != JNET_OK) {
+        goto done;
+    }
+    if (ss1_len != ss2_len || memcmp(ss1, ss2, ss1_len) != 0) {
+        status = JNET_ERR_PROTOCOL;
+    }
+
+done:
+    jnet_secure_zero(sk, sizeof(sk));
+    jnet_secure_zero(ss1, sizeof(ss1));
+    jnet_secure_zero(ss2, sizeof(ss2));
+    return status;
+}
+
+static jnet_status aead_self_test(jnet_alg alg)
+{
+    static const uint8_t key[32] = { 0x01 };
+    static const uint8_t nonce[12] = { 0x02 };
+    static const uint8_t plaintext[] = "jnet self-test";
+    uint8_t sealed[64];
+    uint8_t opened[64];
+    size_t sealed_len = sizeof(sealed);
+    size_t opened_len = sizeof(opened);
+    jnet_status status;
+
+    status = jnet_crypto_aead_seal(alg, key, sizeof(key), nonce, sizeof(nonce),
+                                   NULL, 0, plaintext, sizeof(plaintext) - 1u,
+                                   sealed, &sealed_len);
+    if (status != JNET_OK) {
+        return status;
+    }
+    status = jnet_crypto_aead_open(alg, key, sizeof(key), nonce, sizeof(nonce),
+                                   NULL, 0, sealed, sealed_len,
+                                   opened, &opened_len);
+    if (status != JNET_OK) {
+        return status;
+    }
+    if (opened_len != sizeof(plaintext) - 1u ||
+        memcmp(opened, plaintext, opened_len) != 0) {
+        return JNET_ERR_PROTOCOL;
+    }
+    sealed[0] ^= 0x01u;
+    status = jnet_crypto_aead_open(alg, key, sizeof(key), nonce, sizeof(nonce),
+                                   NULL, 0, sealed, sealed_len,
+                                   opened, &opened_len);
+    if (status == JNET_ERR_AUTH) {
+        return JNET_OK;
+    }
+    return status == JNET_OK ? JNET_ERR_PROTOCOL : status;
+}
+
+jnet_status jnet_crypto_self_test(jnet_alg alg)
+{
+    switch (alg) {
+    case JNET_ALG_SIG_ED25519:
+    case JNET_ALG_SIG_MLDSA65:
+    case JNET_ALG_SIG_MLDSA87:
+        return sig_self_test(alg);
+    case JNET_ALG_KEM_X25519:
+    case JNET_ALG_KEM_MLKEM768:
+    case JNET_ALG_KEM_MLKEM1024:
+    case JNET_ALG_KEM_HYBRID_X25519_MLKEM768:
+    case JNET_ALG_KEM_X25519_MLKEM768_COMPOSED:
+        return kem_self_test(alg);
+    case JNET_ALG_AEAD_CHACHA20_POLY1305:
+    case JNET_ALG_AEAD_AES256_GCM:
+        return aead_self_test(alg);
+    case JNET_ALG_HASH_SHA256: {
+        static const uint8_t abc[] = "abc";
+        static const uint8_t expected[32] = {
+            0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea,
+            0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23,
+            0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c,
+            0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad
+        };
+        uint8_t out[32];
+        size_t out_len = sizeof(out);
+
+        if (jnet_crypto_hash(alg, abc, 3, out, &out_len) != JNET_OK ||
+            out_len != sizeof(out) || memcmp(out, expected, sizeof(out)) != 0) {
+            return JNET_ERR_PROTOCOL;
+        }
+        return JNET_OK;
+    }
+    case JNET_ALG_RNG_SYSTEM: {
+        uint8_t out[32];
+
+        if (jnet_crypto_random(out, sizeof(out)) != JNET_OK) {
+            return JNET_ERR_PROTOCOL;
+        }
+        return JNET_OK;
+    }
+    case JNET_ALG_NONE:
+    case JNET_ALG_HASH_SHA512:
+    case JNET_ALG_HASH_SHA3_256:
+    case JNET_ALG_KDF_HKDF_SHA256:
+    case JNET_ALG_KDF_HKDF_SHA512:
+    case JNET_ALG_KDF_ARGON2ID:
+    default:
+        return JNET_ERR_UNSUPPORTED;
+    }
+}
+
 #ifndef JNET_CRYPTO_OPENSSL
 const jnet_crypto_provider *jnet_crypto_openssl_provider(void)
 {

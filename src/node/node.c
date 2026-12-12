@@ -99,7 +99,8 @@ typedef struct node_link {
 #define NODE_REV_VERSION 1u
 #define NODE_REV_HDR 8u
 #define NODE_REV_SIG_LEN 64u /* Ed25519 */
-#define NODE_MAX_KEYS 16u
+#define NODE_MAX_KEYS 64u
+#define NODE_DEFAULT_KEYS 16u
 #define NODE_KEY_TTL_MS 300000u
 #define NODE_KEY_BROADCAST_MS 60000u
 #define NODE_KEY_HDR 10u
@@ -198,9 +199,17 @@ typedef struct node_key_frag {
     uint8_t data[NODE_KEY_HDR + 2u * JNET_SIG_MAX_PUBLIC_KEY];
 } node_key_frag;
 
-#define NODE_STREAM_TX_BYTES 65536u
-#define NODE_STREAM_RX_BYTES 65536u
-#define NODE_STREAM_WINDOW_BYTES (JNET_NODE_STREAM_SEGMENT * 8u)
+#define NODE_STREAM_TX_BYTES 131072u
+#define NODE_STREAM_RX_BYTES 131072u
+#define NODE_STREAM_MAX_SEGMENTS 32u
+#define NODE_STREAM_MAX_OOO 32u
+#define NODE_STREAM_MAX_SACK 4u
+#define NODE_STREAM_INIT_CWND (JNET_NODE_STREAM_SEGMENT * 8u)
+#define NODE_STREAM_MIN_CWND (JNET_NODE_STREAM_SEGMENT * 2u)
+#define NODE_STREAM_MAX_CWND NODE_STREAM_TX_BYTES
+#define NODE_STREAM_INIT_RTO_MS 1000u
+#define NODE_STREAM_MIN_RTO_MS 200u
+#define NODE_STREAM_MAX_RTO_MS 2000u
 #define NODE_STREAM_RETRY_MS 250u
 #define NODE_STREAM_OPEN_RETRY_MS 1000u
 #define NODE_STREAM_FRAME_HEADER 20u
@@ -215,6 +224,22 @@ typedef struct node_key_frag {
 #define NODE_STREAM_FIN 5u
 #define NODE_STREAM_FIN_ACK 6u
 #define NODE_STREAM_RST 7u
+
+typedef struct node_stream_txseg {
+    int used;
+    size_t off;
+    uint16_t len;
+    int sacked;
+    int retransmitted;
+    jnet_time_ms sent_ms;
+} node_stream_txseg;
+
+typedef struct node_stream_ooo {
+    int used;
+    uint32_t seq;
+    uint16_t len;
+    uint8_t *data;
+} node_stream_ooo;
 
 struct jnet_node_stream {
     jnet_node *node;
@@ -233,6 +258,24 @@ struct jnet_node_stream {
     size_t rx_len;
     jnet_time_ms last_tx_ms;
     jnet_time_ms last_rx_ms;
+    node_stream_txseg txsegs[NODE_STREAM_MAX_SEGMENTS];
+    node_stream_ooo ooo[NODE_STREAM_MAX_OOO];
+    size_t ooo_bytes;
+    size_t rwnd;
+    size_t cwnd;
+    size_t ssthresh;
+    uint32_t srtt_ms;
+    uint32_t rttvar_ms;
+    uint32_t min_rtt_ms;
+    uint32_t rto_ms;
+    uint32_t dup_acks;
+    uint32_t last_ack_seq;
+    uint64_t pacing_credit;
+    jnet_time_ms pacing_last_ms;
+    uint64_t bytes_sent;
+    uint64_t bytes_acked;
+    uint64_t retransmits;
+    uint64_t sacked_segments;
 };
 
 typedef struct node_delayed {
@@ -301,7 +344,8 @@ struct jnet_node {
     size_t blocked_count;
     node_revocation revoked[NODE_MAX_REVOKED];
     size_t revoked_count;
-    node_key keys[NODE_MAX_KEYS];
+    node_key *keys;
+    size_t key_cap;
     node_key_frag key_frags[NODE_MAX_KEY_FRAGS];
     uint16_t key_xid;
     jnet_time_ms last_key_ms;
@@ -736,6 +780,12 @@ static void node_key_chunk(jnet_node *node, const jnet_node_id *src,
     }
 }
 
+static jnet_time_ms node_key_ttl(const jnet_node *node)
+{
+    return node->cfg.key_ttl_ms != 0 ? node->cfg.key_ttl_ms
+                                     : (jnet_time_ms)NODE_KEY_TTL_MS;
+}
+
 /*
  * Store a self-certifying (sig_pk, pq_pk) pair. node_id is the hash of both
  * keys, so the pair is verified by recomputing it; a bad pair is discarded.
@@ -747,7 +797,7 @@ static int node_key_store(jnet_node *node, const uint8_t *sig, size_t sig_len,
 {
     jnet_identity tmp;
     size_t i;
-    size_t slot = NODE_MAX_KEYS;
+    size_t slot = node->key_cap;
 
     memset(&tmp, 0, sizeof(tmp));
     if (sig_len > sizeof(tmp.sig_pk) || pq_len > sizeof(tmp.pq_pk)) {
@@ -766,25 +816,25 @@ static int node_key_store(jnet_node *node, const uint8_t *sig, size_t sig_len,
         jnet_node_peer_blocked(node, &tmp.id)) {
         return 0;
     }
-    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+    for (i = 0; i < node->key_cap; ++i) {
         node_key *key = &node->keys[i];
 
         if (key->used && jnet_node_id_equal(&key->id, &tmp.id)) {
-            key->expires = now + NODE_KEY_TTL_MS;
+            key->expires = now + node_key_ttl(node);
             return 0;
         }
     }
-    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+    for (i = 0; i < node->key_cap; ++i) {
         if (!node->keys[i].used) {
             slot = i;
             break;
         }
     }
-    if (slot == NODE_MAX_KEYS) {
+    if (slot == node->key_cap) {
         jnet_time_ms oldest = node->keys[0].expires;
 
         slot = 0;
-        for (i = 1; i < NODE_MAX_KEYS; ++i) {
+        for (i = 1; i < node->key_cap; ++i) {
             if (node->keys[i].expires < oldest) {
                 oldest = node->keys[i].expires;
                 slot = i;
@@ -809,7 +859,7 @@ static int node_key_store(jnet_node *node, const uint8_t *sig, size_t sig_len,
             memcpy(key->pq_pk, pq, pq_len);
         }
         key->pq_pk_len = pq_len;
-        key->expires = now + NODE_KEY_TTL_MS;
+        key->expires = now + node_key_ttl(node);
         JNET_TRACE_ID_AT(now, "key", &key->id);
     }
     return 1;
@@ -920,7 +970,7 @@ static const node_key *node_find_key_entry(const jnet_node *node,
 {
     size_t i;
 
-    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+    for (i = 0; i < node->key_cap; ++i) {
         const node_key *key = &node->keys[i];
 
         if (key->used && jnet_node_id_equal(&key->id, id)) {
@@ -946,7 +996,7 @@ static int node_find_sig_pk(const jnet_node *node, const jnet_node_id *id,
             return 1;
         }
     }
-    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+    for (i = 0; i < node->key_cap; ++i) {
         const node_key *key = &node->keys[i];
 
         if (key->used && jnet_node_id_equal(&key->id, id) &&
@@ -1082,7 +1132,7 @@ static void node_gossip_tick(jnet_node *node, jnet_time_ms now)
     size_t i;
     size_t j;
 
-    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+    for (i = 0; i < node->key_cap; ++i) {
         if (node->keys[i].used && now >= node->keys[i].expires) {
             memset(&node->keys[i], 0, sizeof(node->keys[i]));
         }
@@ -1111,7 +1161,7 @@ static void node_gossip_tick(jnet_node *node, jnet_time_ms now)
                 node_send_key(node, &link->peer, self->sig_pk, self->sig_pk_len,
                               self->pq_pk, self->pq_pk_len);
             }
-            for (i = 0; i < NODE_MAX_KEYS; ++i) {
+            for (i = 0; i < node->key_cap; ++i) {
                 node_key *key = &node->keys[i];
 
                 if (!key->used || jnet_node_id_equal(&key->id, &link->peer)) {
@@ -1121,7 +1171,7 @@ static void node_gossip_tick(jnet_node *node, jnet_time_ms now)
                               key->sig_pk_len, key->pq_pk, key->pq_pk_len);
             }
         } else {
-            for (i = 0; i < NODE_MAX_KEYS; ++i) {
+            for (i = 0; i < node->key_cap; ++i) {
                 node_key *key = &node->keys[i];
 
                 if (!key->used || !key->pending ||
@@ -1134,7 +1184,7 @@ static void node_gossip_tick(jnet_node *node, jnet_time_ms now)
             }
         }
     }
-    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+    for (i = 0; i < node->key_cap; ++i) {
         node->keys[i].pending = 0;
     }
     node->key_gossip_all = 0;
@@ -2151,8 +2201,12 @@ jnet_node_config jnet_node_config_default(const jnet_identity *identity)
     /* Topology changes announce immediately. This interval is only a
      * low-rate refresh so an idle two-node link does not spend most of its
      * bandwidth on full Bloom-filter announces. */
-    config.announce_interval_ms = 10000;
+    config.announce_interval_ms = 30000;
+    config.heartbeat_interval_ms = 5000;
     config.parent_timeout_ms = 30000;
+    config.max_streams = 16;
+    config.max_keys = NODE_DEFAULT_KEYS;
+    config.key_ttl_ms = NODE_KEY_TTL_MS;
     config.routing = JNET_NODE_ROUTING_IRONWOOD;
     return config;
 }
@@ -2243,9 +2297,14 @@ jnet_status jnet_node_create(const jnet_node_config *config, jnet_node **out)
     node->max_links = config->max_links != 0
                           ? config->max_links
                           : (uint16_t)JNET_NODE_MAX_LINKS;
-    if (node->max_links == 0 || node->max_links > JNET_NODE_MAX_LINKS) {
+    if (node->max_links == 0 || node->max_links > JNET_NODE_MAX_LINKS ||
+        config->max_streams > JNET_NODE_MAX_STREAMS ||
+        config->max_keys > NODE_MAX_KEYS) {
         free(node);
         return JNET_ERR_INVALID;
+    }
+    if (node->cfg.max_streams == 0) {
+        node->cfg.max_streams = 16;
     }
 
     route_config = jnet_route_config_default(node->self);
@@ -2258,6 +2317,7 @@ jnet_status jnet_node_create(const jnet_node_config *config, jnet_node **out)
     if (config->announce_interval_ms != 0) {
         route_config.announce_interval_ms = config->announce_interval_ms;
     }
+    route_config.heartbeat_interval_ms = config->heartbeat_interval_ms;
     if (config->parent_timeout_ms != 0) {
         route_config.parent_timeout_ms = config->parent_timeout_ms;
     }
@@ -2305,11 +2365,20 @@ jnet_status jnet_node_create(const jnet_node_config *config, jnet_node **out)
         free(node);
         return status;
     }
+    node->key_cap = config->max_keys != 0 ? config->max_keys
+                                          : NODE_DEFAULT_KEYS;
+    if (node->key_cap != 0) {
+        node->keys = (node_key *)calloc(node->key_cap, sizeof(*node->keys));
+        if (node->keys == NULL) {
+            jnet_route_destroy(node->route);
+            free(node);
+            return JNET_ERR_NOMEM;
+        }
+    }
     if (config->listen_port != 0) {
         status = jnet_node_listen(node, config->listen_port, NULL);
         if (status != JNET_OK) {
-            jnet_route_destroy(node->route);
-            free(node);
+            jnet_node_destroy(node);
             return status;
         }
     }
@@ -2383,6 +2452,9 @@ void jnet_node_destroy(jnet_node *node)
     }
     jnet_route_destroy(node->route);
     node->route = NULL;
+    free(node->keys);
+    node->keys = NULL;
+    node->key_cap = 0;
     free(node);
 }
 
@@ -2601,6 +2673,10 @@ jnet_status jnet_node_send_channel(jnet_node *node, const jnet_node_id *dst,
         !jnet_node_session_is_established(node, dst)) {
         return JNET_ERR_NO_ROUTE;
     }
+    if (node->cfg.send_filter != NULL &&
+        !node->cfg.send_filter(node->cfg.ctx, dst, channel, data, len)) {
+        return JNET_OK;
+    }
     frame = (uint8_t *)malloc(NODE_CHANNEL_HEADER + len);
     if (frame == NULL) {
         return JNET_ERR_NOMEM;
@@ -2652,6 +2728,9 @@ static void node_stream_destroy(jnet_node_stream *stream)
     if (stream == NULL) {
         return;
     }
+    for (i = 0; i < NODE_STREAM_MAX_OOO; ++i) {
+        free(stream->ooo[i].data);
+    }
     if (stream->node != NULL) {
         for (i = 0; i < JNET_NODE_MAX_STREAMS; ++i) {
             if (stream->node->streams[i] == stream) {
@@ -2685,7 +2764,7 @@ static jnet_node_stream *node_stream_alloc(jnet_node *node,
 {
     size_t i;
 
-    for (i = 0; i < JNET_NODE_MAX_STREAMS; ++i) {
+    for (i = 0; i < node->cfg.max_streams; ++i) {
         jnet_node_stream *s;
 
         if (node->streams[i] != NULL) {
@@ -2701,6 +2780,11 @@ static jnet_node_stream *node_stream_alloc(jnet_node *node,
         s->state = state;
         s->last_tx_ms = node->now_ms;
         s->last_rx_ms = node->now_ms;
+        s->rwnd = NODE_STREAM_RX_BYTES;
+        s->cwnd = NODE_STREAM_INIT_CWND;
+        s->ssthresh = NODE_STREAM_MAX_CWND;
+        s->rto_ms = NODE_STREAM_INIT_RTO_MS;
+        s->pacing_last_ms = node->now_ms;
         node->streams[i] = s;
         return s;
     }
@@ -2745,6 +2829,246 @@ static jnet_status node_stream_send_raw(jnet_node_stream *stream,
                                   NODE_STREAM_FRAME_HEADER + len);
 }
 
+static node_stream_txseg *node_stream_seg_at(jnet_node_stream *stream,
+                                              size_t off)
+{
+    size_t i;
+
+    for (i = 0; i < NODE_STREAM_MAX_SEGMENTS; ++i) {
+        if (stream->txsegs[i].used && stream->txsegs[i].off == off) {
+            return &stream->txsegs[i];
+        }
+    }
+    return NULL;
+}
+
+static int node_stream_send_segment(jnet_node_stream *stream, size_t off,
+                                    int retransmit, jnet_time_ms now)
+{
+    size_t len;
+    node_stream_txseg *seg;
+
+    if (off >= stream->tx_len) {
+        return 0;
+    }
+    len = stream->tx_len - off;
+    if (len > JNET_NODE_STREAM_SEGMENT) {
+        len = JNET_NODE_STREAM_SEGMENT;
+    }
+    seg = node_stream_seg_at(stream, off);
+    if (seg == NULL) {
+        size_t i;
+
+        for (i = 0; i < NODE_STREAM_MAX_SEGMENTS; ++i) {
+            if (!stream->txsegs[i].used) {
+                seg = &stream->txsegs[i];
+                memset(seg, 0, sizeof(*seg));
+                seg->used = 1;
+                seg->off = off;
+                seg->len = (uint16_t)len;
+                break;
+            }
+        }
+        if (seg == NULL) {
+            return 0;
+        }
+    }
+    if (node_stream_send_raw(stream, NODE_STREAM_DATA,
+                             stream->tx_base_seq + (uint32_t)off,
+                             stream->rx_seq, stream->tx + off, len) !=
+        JNET_OK) {
+        return 0;
+    }
+    seg->sent_ms = now;
+    if (retransmit) {
+        seg->retransmitted = 1;
+        ++stream->retransmits;
+    } else {
+        stream->bytes_sent += len;
+    }
+    return 1;
+}
+
+static size_t node_stream_rwnd(const jnet_node_stream *stream)
+{
+    if (stream->rx_len + stream->ooo_bytes >= NODE_STREAM_RX_BYTES) {
+        return 0;
+    }
+    return NODE_STREAM_RX_BYTES - stream->rx_len - stream->ooo_bytes;
+}
+
+static void node_stream_build_sack(const jnet_node_stream *stream,
+                                   uint8_t *payload, size_t *payload_len)
+{
+    const node_stream_ooo *sorted[NODE_STREAM_MAX_OOO];
+    size_t count = 0;
+    size_t i;
+    size_t j;
+    size_t blocks = 0;
+    uint32_t start = 0;
+    uint32_t end = 0;
+
+    for (i = 0; i < NODE_STREAM_MAX_OOO; ++i) {
+        const node_stream_ooo *seg = &stream->ooo[i];
+
+        if (!seg->used || seg->seq <= stream->rx_seq) {
+            continue;
+        }
+        j = count;
+        while (j > 0 && sorted[j - 1]->seq > seg->seq) {
+            sorted[j] = sorted[j - 1];
+            --j;
+        }
+        sorted[j] = seg;
+        ++count;
+    }
+    for (i = 0; i < count && blocks < NODE_STREAM_MAX_SACK; ++i) {
+        uint32_t seg_start = sorted[i]->seq;
+        uint32_t seg_end = seg_start + sorted[i]->len;
+
+        if (blocks == 0 || seg_start > end) {
+            if (blocks != 0) {
+                node_stream_wr32(payload + 5u + (blocks - 1u) * 8u,
+                                 start - stream->rx_seq);
+                node_stream_wr32(payload + 9u + (blocks - 1u) * 8u,
+                                 end - start);
+            }
+            start = seg_start;
+            end = seg_end;
+            ++blocks;
+        } else if (seg_end > end) {
+            end = seg_end;
+        }
+    }
+    if (blocks != 0) {
+        node_stream_wr32(payload + 5u + (blocks - 1u) * 8u,
+                         start - stream->rx_seq);
+        node_stream_wr32(payload + 9u + (blocks - 1u) * 8u, end - start);
+    }
+    payload[4] = (uint8_t)blocks;
+    *payload_len = 5u + blocks * 8u;
+}
+
+static void node_stream_send_ack(jnet_node_stream *stream)
+{
+    uint8_t payload[5u + NODE_STREAM_MAX_SACK * 8u];
+    size_t payload_len = 0;
+
+    node_stream_wr32(payload, (uint32_t)node_stream_rwnd(stream));
+    node_stream_build_sack(stream, payload, &payload_len);
+    (void)node_stream_send_raw(stream, NODE_STREAM_ACK, 0, stream->rx_seq,
+                               payload, payload_len);
+}
+
+static void node_stream_update_rtt(jnet_node_stream *stream, uint32_t sample)
+{
+    uint32_t delta;
+    uint32_t rto;
+
+    if (sample == 0) {
+        sample = 1;
+    }
+    if (stream->min_rtt_ms == 0 || sample < stream->min_rtt_ms) {
+        stream->min_rtt_ms = sample;
+    }
+    if (stream->srtt_ms == 0) {
+        stream->srtt_ms = sample;
+        stream->rttvar_ms = sample / 2u;
+    } else {
+        delta = stream->srtt_ms > sample ? stream->srtt_ms - sample
+                                         : sample - stream->srtt_ms;
+        stream->rttvar_ms = (3u * stream->rttvar_ms + delta) / 4u;
+        stream->srtt_ms = (7u * stream->srtt_ms + sample) / 8u;
+    }
+    rto = stream->srtt_ms + 4u * stream->rttvar_ms;
+    if (rto < NODE_STREAM_MIN_RTO_MS) {
+        rto = NODE_STREAM_MIN_RTO_MS;
+    }
+    if (rto > NODE_STREAM_MAX_RTO_MS) {
+        rto = NODE_STREAM_MAX_RTO_MS;
+    }
+    stream->rto_ms = rto;
+}
+
+static node_stream_txseg *node_stream_first_missing(jnet_node_stream *stream)
+{
+    node_stream_txseg *found = NULL;
+    size_t i;
+
+    for (i = 0; i < NODE_STREAM_MAX_SEGMENTS; ++i) {
+        node_stream_txseg *seg = &stream->txsegs[i];
+
+        if (seg->used && !seg->sacked &&
+            (found == NULL || seg->off < found->off)) {
+            found = seg;
+        }
+    }
+    return found;
+}
+
+static void node_stream_fast_retransmit(jnet_node_stream *stream,
+                                        jnet_time_ms now)
+{
+    node_stream_txseg *seg = node_stream_first_missing(stream);
+
+    stream->ssthresh = stream->cwnd / 2u;
+    if (stream->ssthresh < NODE_STREAM_MIN_CWND) {
+        stream->ssthresh = NODE_STREAM_MIN_CWND;
+    }
+    stream->cwnd = stream->ssthresh;
+    if (seg != NULL) {
+        (void)node_stream_send_segment(stream, seg->off, 1, now);
+    }
+}
+
+static void node_stream_check_rto(jnet_node_stream *stream, jnet_time_ms now)
+{
+    node_stream_txseg *seg = node_stream_first_missing(stream);
+    size_t i;
+
+    /*
+     * If every outstanding segment was SACKed but the cumulative ACK was
+     * lost, retransmit the oldest segment to elicit a fresh ACK.
+     */
+    if (seg == NULL && stream->tx_sent_len != 0) {
+        for (i = 0; i < NODE_STREAM_MAX_SEGMENTS; ++i) {
+            node_stream_txseg *candidate = &stream->txsegs[i];
+
+            if (candidate->used &&
+                (seg == NULL || candidate->off < seg->off)) {
+                seg = candidate;
+            }
+        }
+    }
+    if (seg == NULL || now - seg->sent_ms < stream->rto_ms) {
+        return;
+    }
+    stream->ssthresh = stream->cwnd / 2u;
+    if (stream->ssthresh < NODE_STREAM_MIN_CWND) {
+        stream->ssthresh = NODE_STREAM_MIN_CWND;
+    }
+    stream->cwnd = NODE_STREAM_MIN_CWND;
+    stream->dup_acks = 0;
+    (void)node_stream_send_segment(stream, seg->off, 1, now);
+}
+
+static void node_stream_pace(jnet_node_stream *stream, jnet_time_ms now)
+{
+    uint64_t elapsed;
+    uint64_t rate;
+    uint64_t credit;
+
+    if (now <= stream->pacing_last_ms) {
+        return;
+    }
+    elapsed = (uint64_t)(now - stream->pacing_last_ms);
+    rate = (uint64_t)stream->cwnd * 1000u /
+           (stream->srtt_ms != 0 ? stream->srtt_ms : 20u);
+    credit = stream->pacing_credit + elapsed * rate / 1000u;
+    stream->pacing_credit = credit > stream->cwnd ? stream->cwnd : credit;
+    stream->pacing_last_ms = now;
+}
+
 static void node_stream_pump(jnet_node_stream *stream, jnet_time_ms now)
 {
     if (stream->state == JNET_NODE_STREAM_SYN_SENT) {
@@ -2758,42 +3082,26 @@ static void node_stream_pump(jnet_node_stream *stream, jnet_time_ms now)
         stream->state != JNET_NODE_STREAM_CLOSING) {
         return;
     }
-    if (stream->tx_sent_len != 0 &&
-        now - stream->last_tx_ms >= NODE_STREAM_RETRY_MS) {
-        size_t off = 0;
-
-        while (off < stream->tx_sent_len) {
-            size_t len = stream->tx_sent_len - off;
-
-            if (len > JNET_NODE_STREAM_SEGMENT) {
-                len = JNET_NODE_STREAM_SEGMENT;
-            }
-            (void)node_stream_send_raw(stream, NODE_STREAM_DATA,
-                                       stream->tx_base_seq + (uint32_t)off,
-                                       stream->rx_seq, stream->tx + off, len);
-            off += len;
-        }
-        stream->last_tx_ms = now;
-        return;
-    }
-    if (stream->tx_sent_len < stream->tx_len &&
-        stream->tx_sent_len < NODE_STREAM_WINDOW_BYTES) {
+    node_stream_pace(stream, now);
+    node_stream_check_rto(stream, now);
+    while (stream->tx_sent_len < stream->tx_len &&
+           stream->tx_sent_len < stream->cwnd &&
+           stream->tx_sent_len < stream->rwnd) {
         size_t off = stream->tx_sent_len;
+        size_t len = stream->tx_len - off;
 
-        while (off < stream->tx_len && off < NODE_STREAM_WINDOW_BYTES) {
-            size_t len = stream->tx_len - off;
-
-            if (len > JNET_NODE_STREAM_SEGMENT) {
-                len = JNET_NODE_STREAM_SEGMENT;
-            }
-            (void)node_stream_send_raw(stream, NODE_STREAM_DATA,
-                                       stream->tx_base_seq + (uint32_t)off,
-                                       stream->rx_seq, stream->tx + off, len);
-            off += len;
+        if (len > JNET_NODE_STREAM_SEGMENT) {
+            len = JNET_NODE_STREAM_SEGMENT;
         }
-        stream->tx_sent_len = off;
+        if ((uint64_t)len > stream->pacing_credit) {
+            break;
+        }
+        if (!node_stream_send_segment(stream, off, 0, now)) {
+            break;
+        }
+        stream->pacing_credit -= len;
+        stream->tx_sent_len += len;
         stream->last_tx_ms = now;
-        return;
     }
     if (stream->tx_sent_len != 0) {
         return;
@@ -2810,6 +3118,176 @@ static void node_stream_pump(jnet_node_stream *stream, jnet_time_ms now)
             stream->last_tx_ms = now;
         }
     }
+}
+
+static void node_stream_drain_ooo(jnet_node_stream *stream)
+{
+    int progress;
+
+    do {
+        size_t i;
+
+        progress = 0;
+        for (i = 0; i < NODE_STREAM_MAX_OOO; ++i) {
+            node_stream_ooo *seg = &stream->ooo[i];
+
+            if (!seg->used) {
+                continue;
+            }
+            if (seg->seq < stream->rx_seq) {
+                stream->ooo_bytes -= seg->len;
+                free(seg->data);
+                memset(seg, 0, sizeof(*seg));
+                progress = 1;
+                continue;
+            }
+            if (seg->seq != stream->rx_seq) {
+                continue;
+            }
+            if (stream->rx_len + seg->len > sizeof(stream->rx)) {
+                break;
+            }
+            memcpy(stream->rx + stream->rx_len, seg->data, seg->len);
+            stream->rx_len += seg->len;
+            stream->rx_seq += seg->len;
+            stream->ooo_bytes -= seg->len;
+            free(seg->data);
+            memset(seg, 0, sizeof(*seg));
+            progress = 1;
+        }
+    } while (progress);
+}
+
+static void node_stream_store_ooo(jnet_node_stream *stream, uint32_t seq,
+                                  const uint8_t *data, size_t len)
+{
+    size_t free_slot = NODE_STREAM_MAX_OOO;
+    size_t i;
+
+    if (len == 0 || seq <= stream->rx_seq ||
+        seq - stream->rx_seq >= NODE_STREAM_RX_BYTES ||
+        stream->ooo_bytes + len > NODE_STREAM_RX_BYTES) {
+        return;
+    }
+    for (i = 0; i < NODE_STREAM_MAX_OOO; ++i) {
+        node_stream_ooo *seg = &stream->ooo[i];
+
+        if (!seg->used) {
+            if (free_slot == NODE_STREAM_MAX_OOO) {
+                free_slot = i;
+            }
+            continue;
+        }
+        if (seq >= seg->seq && seq + len <= seg->seq + seg->len) {
+            return;
+        }
+        if (seq <= seg->seq && seq + len >= seg->seq + seg->len) {
+            return;
+        }
+    }
+    if (free_slot == NODE_STREAM_MAX_OOO) {
+        return;
+    }
+    stream->ooo[free_slot].data = (uint8_t *)malloc(len);
+    if (stream->ooo[free_slot].data == NULL) {
+        return;
+    }
+    memcpy(stream->ooo[free_slot].data, data, len);
+    stream->ooo[free_slot].used = 1;
+    stream->ooo[free_slot].seq = seq;
+    stream->ooo[free_slot].len = (uint16_t)len;
+    stream->ooo_bytes += len;
+}
+
+static void node_stream_handle_ack(jnet_node_stream *stream, uint32_t ack_seq,
+                                   const uint8_t *payload, size_t payload_len,
+                                   jnet_time_ms now)
+{
+    size_t consumed = 0;
+    size_t rwnd = NODE_STREAM_RX_BYTES;
+    size_t sack_count = 0;
+    size_t i;
+
+    if (payload_len >= 5u) {
+        rwnd = node_stream_rd32(payload);
+        sack_count = payload[4];
+        if (payload_len < 5u + sack_count * 8u) {
+            sack_count = 0;
+        }
+    }
+    stream->rwnd = rwnd;
+    if (ack_seq < stream->tx_base_seq) {
+        return;
+    }
+    if (ack_seq > stream->tx_base_seq + stream->tx_sent_len) {
+        ack_seq = stream->tx_base_seq + (uint32_t)stream->tx_sent_len;
+    }
+    if (ack_seq > stream->tx_base_seq) {
+        consumed = (size_t)(ack_seq - stream->tx_base_seq);
+        for (i = 0; i < NODE_STREAM_MAX_SEGMENTS; ++i) {
+            node_stream_txseg *seg = &stream->txsegs[i];
+
+            if (!seg->used) {
+                continue;
+            }
+            if (seg->off + seg->len <= consumed) {
+                if (!seg->retransmitted) {
+                    uint32_t sample = now >= seg->sent_ms
+                                          ? (uint32_t)(now - seg->sent_ms)
+                                          : 0;
+                    node_stream_update_rtt(stream, sample);
+                }
+                seg->used = 0;
+            } else {
+                seg->off -= consumed;
+            }
+        }
+        memmove(stream->tx, stream->tx + consumed, stream->tx_len - consumed);
+        stream->tx_len -= consumed;
+        stream->tx_sent_len -= consumed;
+        stream->tx_base_seq = ack_seq;
+        stream->bytes_acked += consumed;
+        if (stream->cwnd < stream->ssthresh) {
+            stream->cwnd += consumed;
+        } else {
+            stream->cwnd += JNET_NODE_STREAM_SEGMENT * consumed / stream->cwnd;
+        }
+        if (stream->cwnd > NODE_STREAM_MAX_CWND) {
+            stream->cwnd = NODE_STREAM_MAX_CWND;
+        }
+        stream->dup_acks = 0;
+        stream->last_ack_seq = ack_seq;
+    } else if (ack_seq == stream->last_ack_seq) {
+        ++stream->dup_acks;
+    } else {
+        stream->last_ack_seq = ack_seq;
+        stream->dup_acks = 0;
+    }
+    for (i = 0; i < sack_count && i < NODE_STREAM_MAX_SACK; ++i) {
+        uint32_t start = node_stream_rd32(payload + 5u + i * 8u);
+        uint32_t len = node_stream_rd32(payload + 9u + i * 8u);
+        size_t j;
+
+        if (len == 0 || start > NODE_STREAM_TX_BYTES ||
+            len > NODE_STREAM_TX_BYTES - start) {
+            continue;
+        }
+        for (j = 0; j < NODE_STREAM_MAX_SEGMENTS; ++j) {
+            node_stream_txseg *seg = &stream->txsegs[j];
+
+            if (seg->used && seg->off >= start &&
+                seg->off + seg->len <= (size_t)start + len) {
+                if (!seg->sacked) {
+                    seg->sacked = 1;
+                    ++stream->sacked_segments;
+                }
+            }
+        }
+    }
+    if (consumed == 0 && stream->dup_acks == 3) {
+        node_stream_fast_retransmit(stream, now);
+    }
+    node_stream_pump(stream, now);
 }
 
 static void node_stream_tick(jnet_node *node, jnet_time_ms now)
@@ -2898,38 +3376,26 @@ static int node_stream_input(jnet_node *node, const jnet_node_id *peer,
             (void)node_stream_send_raw(stream, NODE_STREAM_RST, 0, 0, NULL, 0);
             break;
         }
-        if (seq == stream->rx_seq &&
-            stream->rx_len + plen <= sizeof(stream->rx)) {
-            if (plen != 0) {
-                memcpy(stream->rx + stream->rx_len,
-                       data + NODE_STREAM_FRAME_HEADER, plen);
-                stream->rx_len += plen;
+        if (seq == stream->rx_seq) {
+            if (stream->rx_len + plen <= sizeof(stream->rx)) {
+                if (plen != 0) {
+                    memcpy(stream->rx + stream->rx_len,
+                           data + NODE_STREAM_FRAME_HEADER, plen);
+                    stream->rx_len += plen;
+                }
+                stream->rx_seq += (uint32_t)plen;
+                node_stream_drain_ooo(stream);
             }
-            stream->rx_seq += (uint32_t)plen;
-            (void)node_stream_send_raw(stream, NODE_STREAM_ACK, 0,
-                                       stream->rx_seq, NULL, 0);
-        } else {
-            (void)node_stream_send_raw(stream, NODE_STREAM_ACK, 0,
-                                       stream->rx_seq, NULL, 0);
+        } else if (seq > stream->rx_seq) {
+            node_stream_store_ooo(stream, seq,
+                                  data + NODE_STREAM_FRAME_HEADER, plen);
         }
+        node_stream_send_ack(stream);
         break;
     case NODE_STREAM_ACK:
-        if (ack > stream->tx_base_seq) {
-            uint32_t delta = ack - stream->tx_base_seq;
-            size_t consumed = delta > stream->tx_len ? stream->tx_len
-                                                     : (size_t)delta;
-
-            if (consumed != 0) {
-                memmove(stream->tx, stream->tx + consumed,
-                        stream->tx_len - consumed);
-                stream->tx_len -= consumed;
-                stream->tx_base_seq += (uint32_t)consumed;
-                stream->tx_sent_len = stream->tx_sent_len > consumed
-                                          ? stream->tx_sent_len - consumed
-                                          : 0;
-                node_stream_pump(stream, node->now_ms);
-            }
-        }
+        node_stream_handle_ack(stream, ack,
+                               data + NODE_STREAM_FRAME_HEADER, plen,
+                               node->now_ms);
         break;
     case NODE_STREAM_FIN:
         stream->remote_closed = 1;
@@ -3053,6 +3519,11 @@ jnet_status jnet_node_stream_recv(jnet_node_stream *stream, uint8_t *data,
     memcpy(data, stream->rx, n);
     memmove(stream->rx, stream->rx + n, stream->rx_len - n);
     stream->rx_len -= n;
+    node_stream_drain_ooo(stream);
+    if (stream->state == JNET_NODE_STREAM_OPEN ||
+        stream->state == JNET_NODE_STREAM_CLOSING) {
+        node_stream_send_ack(stream);
+    }
     if (got != NULL) {
         *got = n;
     }
@@ -3093,6 +3564,35 @@ jnet_node_stream_state jnet_node_stream_get_state(
 const jnet_node_id *jnet_node_stream_peer(const jnet_node_stream *stream)
 {
     return stream != NULL ? &stream->peer : NULL;
+}
+
+jnet_node_stream_stats jnet_node_stream_get_stats(
+    const jnet_node_stream *stream)
+{
+    jnet_node_stream_stats stats;
+    size_t i;
+
+    memset(&stats, 0, sizeof(stats));
+    if (stream == NULL) {
+        return stats;
+    }
+    stats.cwnd = stream->cwnd;
+    stats.ssthresh = stream->ssthresh;
+    stats.rwnd = stream->rwnd;
+    stats.srtt_ms = stream->srtt_ms;
+    stats.rttvar_ms = stream->rttvar_ms;
+    stats.rto_ms = stream->rto_ms;
+    stats.bytes_sent = stream->bytes_sent;
+    stats.bytes_acked = stream->bytes_acked;
+    stats.retransmits = stream->retransmits;
+    stats.sacked_segments = stream->sacked_segments;
+    stats.duplicate_acks = stream->dup_acks;
+    for (i = 0; i < NODE_STREAM_MAX_OOO; ++i) {
+        if (stream->ooo[i].used) {
+            ++stats.out_of_order_segments;
+        }
+    }
+    return stats;
 }
 
 
@@ -3838,7 +4338,7 @@ size_t jnet_node_known_ids(const jnet_node *node, jnet_node_id *out,
         }
         seen[seen_count++] = link->peer;
     }
-    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+    for (i = 0; i < node->key_cap; ++i) {
         size_t j;
         int dup = 0;
 
@@ -3942,7 +4442,7 @@ size_t jnet_node_map_snapshot(const jnet_node *node, jnet_map_entry *out,
     if (out == NULL) {
         size_t keys = 0;
 
-        for (i = 0; i < NODE_MAX_KEYS; ++i) {
+        for (i = 0; i < node->key_cap; ++i) {
             if (node->keys[i].used) {
                 ++keys;
             }
@@ -3982,7 +4482,7 @@ size_t jnet_node_map_snapshot(const jnet_node *node, jnet_map_entry *out,
             (void)jnet_address_ipv6(&e->id, e->ipv6);
         }
     }
-    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+    for (i = 0; i < node->key_cap; ++i) {
         size_t j;
         int dup = 0;
 
@@ -4098,7 +4598,7 @@ jnet_status jnet_node_key_lookup(const jnet_node *node, const jnet_node_id *id,
     if (jnet_node_peer_blocked(node, id)) {
         return JNET_ERR_NOT_FOUND;
     }
-    for (i = 0; i < NODE_MAX_KEYS; ++i) {
+    for (i = 0; i < node->key_cap; ++i) {
         const node_key *key = &node->keys[i];
 
         if (!key->used || !jnet_node_id_equal(&key->id, id)) {

@@ -212,6 +212,18 @@ JNET_API jnet_status jnet_crypto_kem_decaps(jnet_alg alg,
                                             const uint8_t *ct, size_t ct_len,
                                             uint8_t *ss, size_t *ss_len);
 
+/*
+ * Runtime self-test for one algorithm. For signatures it checks a sign/verify
+ * round trip and that a modified signature is rejected; for KEMs it checks
+ * that encaps/decaps agree; for AEADs it checks seal/open and tamper
+ * rejection; for hashes it checks a fixed SHA-256 vector.
+ *
+ * Returns JNET_OK when the selected provider works, JNET_ERR_UNSUPPORTED when
+ * the algorithm is not registered, or another error when the provider is
+ * broken.
+ */
+JNET_API jnet_status jnet_crypto_self_test(jnet_alg alg);
+
 JNET_API jnet_status jnet_crypto_sig_keypair(jnet_alg alg,
                                              uint8_t *pk, size_t *pk_len,
                                              uint8_t *sk, size_t *sk_len);

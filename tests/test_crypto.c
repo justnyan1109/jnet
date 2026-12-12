@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "data/mldsa65_verify_kat.h"
 #include "data/mlkem768_decaps_kat.h"
 
 static int mock_supports(void *ctx, jnet_alg alg)
@@ -248,6 +249,31 @@ static int mlkem768_decaps_kat(const char *const *sk_chunks, size_t sk_count,
     return 0;
 }
 
+static int mldsa65_verify_kat(const char *const *pk_chunks, size_t pk_count,
+                              const char *const *msg_chunks, size_t msg_count,
+                              const char *const *sig_chunks, size_t sig_count)
+{
+    uint8_t pk[JNET_SIG_MAX_PUBLIC_KEY];
+    uint8_t msg[1554];
+    uint8_t sig[JNET_SIG_MAX_SIGNATURE];
+
+    CHECK(hex_decode_chunks(pk_chunks, pk_count, pk, 1952) == 0);
+    CHECK(hex_decode_chunks(msg_chunks, msg_count, msg, sizeof(msg)) == 0);
+    CHECK(hex_decode_chunks(sig_chunks, sig_count, sig, 3309) == 0);
+    CHECK(jnet_crypto_verify(JNET_ALG_SIG_MLDSA65, pk, 1952,
+                             msg, sizeof(msg), sig, 3309) == JNET_OK);
+
+    sig[0] ^= 0x01u;
+    CHECK(jnet_crypto_verify(JNET_ALG_SIG_MLDSA65, pk, 1952,
+                             msg, sizeof(msg), sig, 3309) == JNET_ERR_AUTH);
+    sig[0] ^= 0x01u;
+
+    msg[0] ^= 0x01u;
+    CHECK(jnet_crypto_verify(JNET_ALG_SIG_MLDSA65, pk, 1952,
+                             msg, sizeof(msg), sig, 3309) == JNET_ERR_AUTH);
+    return 0;
+}
+
 int main(void)
 {
     uint8_t pk[32];
@@ -349,6 +375,35 @@ int main(void)
                                   KAT_CHUNKS(mlkem768_mod_ss)) == 0);
     } else {
         printf("skip ml-kem-768 decaps KAT: unavailable\n");
+    }
+
+    CHECK(jnet_crypto_self_test(JNET_ALG_NONE) == JNET_ERR_UNSUPPORTED);
+    CHECK(jnet_crypto_self_test(JNET_ALG_HASH_SHA256) == JNET_OK);
+    if (jnet_crypto_supports(JNET_ALG_AEAD_CHACHA20_POLY1305)) {
+        CHECK(jnet_crypto_self_test(JNET_ALG_AEAD_CHACHA20_POLY1305) ==
+              JNET_OK);
+    }
+    if (jnet_crypto_supports(JNET_ALG_KEM_X25519)) {
+        CHECK(jnet_crypto_self_test(JNET_ALG_KEM_X25519) == JNET_OK);
+    }
+    if (jnet_crypto_supports(JNET_ALG_KEM_MLKEM768)) {
+        CHECK(jnet_crypto_self_test(JNET_ALG_KEM_MLKEM768) == JNET_OK);
+    }
+    if (jnet_crypto_supports(JNET_ALG_SIG_ED25519)) {
+        CHECK(jnet_crypto_self_test(JNET_ALG_SIG_ED25519) == JNET_OK);
+    }
+    if (jnet_crypto_supports(JNET_ALG_SIG_MLDSA87)) {
+        CHECK(jnet_crypto_self_test(JNET_ALG_SIG_MLDSA87) == JNET_OK);
+    }
+    if (jnet_crypto_supports(JNET_ALG_SIG_MLDSA65)) {
+        CHECK(jnet_crypto_self_test(JNET_ALG_SIG_MLDSA65) == JNET_OK);
+
+        /* NIST ACVP sigVer sample with an empty context string. */
+        CHECK(mldsa65_verify_kat(KAT_CHUNKS(mldsa65_verify_pk),
+                                 KAT_CHUNKS(mldsa65_verify_msg),
+                                 KAT_CHUNKS(mldsa65_verify_sig)) == 0);
+    } else {
+        printf("skip ml-dsa-65 verify KAT: unavailable\n");
     }
 
     printf("crypto tests passed\n");

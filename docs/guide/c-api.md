@@ -126,6 +126,15 @@ jnet_node_stream_recv(stream, buf, sizeof(buf), &got);
 - `CLOSED` — закрыт;
 - `RESET` — сброшен.
 
+Диагностика потока:
+
+```c
+jnet_node_stream_stats stats = jnet_node_stream_get_stats(stream);
+```
+
+Доступны `cwnd`, `ssthresh`, `rwnd`, `srtt_ms`, `rto_ms`, число
+retransmit/SACK и размер очереди out-of-order.
+
 Поток нужно освободить:
 
 ```c

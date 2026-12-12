@@ -327,6 +327,9 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
               &cfg->have_rtt_interval },
             { "announce_interval_ms", &cfg->announce_interval_ms,
               &cfg->have_announce_interval },
+            { "heartbeat_interval_ms", &cfg->heartbeat_interval_ms,
+              &cfg->have_heartbeat_interval },
+            { "key_ttl_ms", &cfg->key_ttl_ms, &cfg->have_key_ttl },
             { "parent_timeout_ms", &cfg->parent_timeout_ms,
               &cfg->have_parent_timeout },
             { "stream_idle_ms", &cfg->stream_idle_ms,
@@ -363,6 +366,24 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
         }
         cfg->max_links = (uint16_t)value;
         cfg->have_max_links = 1;
+    }
+    if (jnet_json_get_uint64(json, "max_streams", &value)) {
+        if (value == 0 || value > 64u) {
+            config_error(err, err_cap, "max_streams out of range");
+            free(json);
+            return 0;
+        }
+        cfg->max_streams = (uint16_t)value;
+        cfg->have_max_streams = 1;
+    }
+    if (jnet_json_get_uint64(json, "max_keys", &value)) {
+        if (value == 0 || value > 64u) {
+            config_error(err, err_cap, "max_keys out of range");
+            free(json);
+            return 0;
+        }
+        cfg->max_keys = (uint16_t)value;
+        cfg->have_max_keys = 1;
     }
     if (jnet_json_get_uint64(json, "lookup_ttl", &value)) {
         if (value == 0 || value > 255u) {
@@ -472,6 +493,9 @@ void jnet_tool_config_apply_node(const jnet_tool_config *cfg,
     if (cfg->have_announce_interval) {
         node_cfg->announce_interval_ms = cfg->announce_interval_ms;
     }
+    if (cfg->have_heartbeat_interval) {
+        node_cfg->heartbeat_interval_ms = cfg->heartbeat_interval_ms;
+    }
     if (cfg->have_parent_timeout) {
         node_cfg->parent_timeout_ms = cfg->parent_timeout_ms;
     }
@@ -492,6 +516,15 @@ void jnet_tool_config_apply_node(const jnet_tool_config *cfg,
     }
     if (cfg->have_max_links) {
         node_cfg->max_links = cfg->max_links;
+    }
+    if (cfg->have_max_streams) {
+        node_cfg->max_streams = cfg->max_streams;
+    }
+    if (cfg->have_max_keys) {
+        node_cfg->max_keys = cfg->max_keys;
+    }
+    if (cfg->have_key_ttl) {
+        node_cfg->key_ttl_ms = cfg->key_ttl_ms;
     }
     if (cfg->have_lookup_ttl) {
         node_cfg->lookup_ttl = cfg->lookup_ttl;

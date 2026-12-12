@@ -13,7 +13,7 @@
 extern "C" {
 #endif
 
-#define JNET_ROUTE_ABI_VERSION 5u
+#define JNET_ROUTE_ABI_VERSION 6u
 #define JNET_MAP_MAX_COORDS 32u
 #define JNET_MAP_FLAG_SELF 0x01u
 #define JNET_MAP_FLAG_PEER 0x02u
@@ -124,6 +124,9 @@ typedef struct jnet_route_config {
     jnet_node_id self;
 
     jnet_time_ms announce_interval_ms;
+    /* Lightweight liveness probe. 0 disables; full announces still run on
+     * topology changes and at announce_interval_ms. */
+    jnet_time_ms heartbeat_interval_ms;
     jnet_time_ms parent_timeout_ms;
     jnet_time_ms parent_hold_ms;
     jnet_time_ms lookup_timeout_ms;

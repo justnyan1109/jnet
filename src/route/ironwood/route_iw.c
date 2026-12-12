@@ -143,6 +143,7 @@ typedef struct iw_state {
     uint8_t coord_len;
     jnet_time_ms now;
     jnet_time_ms last_announce;
+    jnet_time_ms last_heartbeat;
     iw_neighbor links[IW_MAX_LINKS];
     iw_pending pending[IW_MAX_PENDING];
     iw_pending_data pending_data[IW_MAX_PENDING_DATA];
@@ -450,6 +451,41 @@ static void iw_send_announce_sig(iw_state *s, iw_neighbor *target,
     memcpy(out + pos, sig, sig_len);
     pos += sig_len;
     iw_send_frame(s, target->id, out, pos);
+}
+
+static void iw_heartbeat_all(iw_state *s)
+{
+    uint8_t frame[2u + JNET_NODE_ID_SIZE];
+    size_t i;
+
+    frame[0] = IW_MAGIC;
+    frame[1] = (uint8_t)IW_PKT_KEEPALIVE;
+    memcpy(frame + 2u, s->self.bytes, JNET_NODE_ID_SIZE);
+    for (i = 0; i < s->cfg.max_links && i < IW_MAX_LINKS; ++i) {
+        iw_neighbor *n = &s->links[i];
+
+        if (n->used && n->up) {
+            iw_send_frame(s, n->id, frame, sizeof(frame));
+        }
+    }
+    s->last_heartbeat = s->now;
+}
+
+static void iw_handle_heartbeat(iw_state *s, jnet_link_id link,
+                                const uint8_t *body, size_t len)
+{
+    jnet_node_id sender;
+    iw_neighbor *n = iw_link_by_id(s, link);
+
+    if (n == NULL || len != JNET_NODE_ID_SIZE ||
+        memcmp(body, n->peer.bytes, JNET_NODE_ID_SIZE) != 0) {
+        return;
+    }
+    memcpy(sender.bytes, body, JNET_NODE_ID_SIZE);
+    if (!iw_id_equal(&sender, &n->peer)) {
+        return;
+    }
+    n->last_seen = s->now;
 }
 
 static void iw_announce_all(iw_state *s)
@@ -2553,6 +2589,10 @@ static jnet_status iw_event(void *state_ptr, const jnet_route_event *event)
             return JNET_ERR_PROTOCOL;
         }
         switch (event->data[1]) {
+        case IW_PKT_KEEPALIVE:
+            iw_handle_heartbeat(s, event->link, event->data + 2u,
+                                event->len - 2u);
+            break;
         case IW_PKT_PROTO_ANNOUNCE:
             iw_handle_announce(s, event->link, event->data + pos,
                                event->len - pos);
@@ -2729,6 +2769,10 @@ static jnet_status iw_event(void *state_ptr, const jnet_route_event *event)
         }
         if (stale) {
             iw_recompute(s);
+        }
+        if (s->cfg.heartbeat_interval_ms != 0 &&
+            s->now - s->last_heartbeat >= s->cfg.heartbeat_interval_ms) {
+            iw_heartbeat_all(s);
         }
         if (s->now - s->last_announce >= s->cfg.announce_interval_ms) {
             iw_announce_all(s);

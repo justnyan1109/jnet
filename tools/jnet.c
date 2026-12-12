@@ -48,6 +48,7 @@ static void usage(const char *prog)
         "  node           run the minimal node example\n"
         "  identity       create or show an identity file\n"
         "  route          install/remove the overlay route\n"
+        "  crypto         run crypto provider self-tests\n"
         "  config         check or show a JSON config\n"
         "  version        print version\n"
         "\n"
@@ -224,6 +225,52 @@ static int cmd_route(int argc, char **argv){
     }
 }
 
+static int cmd_crypto(int argc, char **argv)
+{
+    static const struct {
+        const char *name;
+        jnet_alg alg;
+    } checks[] = {
+        { "sha256",              JNET_ALG_HASH_SHA256 },
+        { "x25519",              JNET_ALG_KEM_X25519 },
+        { "ml-kem-768",          JNET_ALG_KEM_MLKEM768 },
+        { "ed25519",             JNET_ALG_SIG_ED25519 },
+        { "ml-dsa-65",           JNET_ALG_SIG_MLDSA65 },
+        { "ml-dsa-87",           JNET_ALG_SIG_MLDSA87 },
+        { "chacha20-poly1305",   JNET_ALG_AEAD_CHACHA20_POLY1305 }
+    };
+    size_t i;
+    int failed = 0;
+
+    if (argc != 1 || strcmp(argv[0], "check") != 0) {
+        fprintf(stderr, "usage: jnet crypto check\n");
+        return 2;
+    }
+    if (jnet_crypto_init() != JNET_OK) {
+        fprintf(stderr, "crypto: provider initialization failed\n");
+        return 1;
+    }
+    for (i = 0; i < sizeof(checks) / sizeof(checks[0]); ++i) {
+        const jnet_crypto_provider *provider =
+            jnet_crypto_provider_for(checks[i].alg);
+        jnet_status status;
+
+        if (provider == NULL) {
+            printf("%-18s missing\n", checks[i].name);
+            continue;
+        }
+        status = jnet_crypto_self_test(checks[i].alg);
+        if (status == JNET_OK) {
+            printf("%-18s ok      %s\n", checks[i].name, provider->name);
+        } else {
+            printf("%-18s FAILED  %s: %s\n", checks[i].name,
+                   provider->name, jnet_status_str(status));
+            failed = 1;
+        }
+    }
+    return failed;
+}
+
 static int cmd_config(int argc, char **argv)
 {
     const char *action = NULL;
@@ -280,12 +327,15 @@ static int cmd_config(int argc, char **argv)
            "\"interval_ms\":%u,\"size\":%u},"
            "\"path_delay_max_ms\":%u,"
            "\"keepalive_ms\":%u,\"rtt_interval_ms\":%u,"
-           "\"announce_interval_ms\":%u,\"parent_timeout_ms\":%u,"
-           "\"routing\":%d}\n",
+           "\"announce_interval_ms\":%u,\"heartbeat_interval_ms\":%u,"
+           "\"parent_timeout_ms\":%u,\"max_streams\":%u,\"max_keys\":%u,"
+           "\"key_ttl_ms\":%u,\"routing\":%d}\n",
            (unsigned)cfg.mtu, cfg.install_routes ? "true" : "false",
            cfg.cover_interval_ms, (unsigned)cfg.cover_size,
            cfg.path_delay_max_ms, cfg.keepalive_ms, cfg.rtt_interval_ms,
-           cfg.announce_interval_ms, cfg.parent_timeout_ms, cfg.routing);
+           cfg.announce_interval_ms, cfg.heartbeat_interval_ms,
+           cfg.parent_timeout_ms, (unsigned)cfg.max_streams,
+           (unsigned)cfg.max_keys, cfg.key_ttl_ms, cfg.routing);
     return 0;
 }
 
@@ -314,6 +364,9 @@ int main(int argc, char **argv)
     }
     if (strcmp(command, "route") == 0) {
         return cmd_route(argc - 2, &argv[2]);
+    }
+    if (strcmp(command, "crypto") == 0) {
+        return cmd_crypto(argc - 2, &argv[2]);
     }
     if (strcmp(command, "config") == 0) {
         return cmd_config(argc - 2, &argv[2]);

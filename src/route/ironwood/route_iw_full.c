@@ -186,6 +186,7 @@ typedef struct iwf_state {
     int self_port_ok;
     jnet_time_ms now;
     jnet_time_ms last_announce;
+    jnet_time_ms last_heartbeat;
     iwf_neighbor *links;
     uint16_t links_cap;
     uint16_t links_max;
@@ -612,6 +613,36 @@ static void iwf_send_announce_sig(iwf_state *s, iwf_neighbor *target,
     memcpy(out + pos, sig, sig_len);
     pos += sig_len;
     iwf_send_frame(s, target->id, out, pos);
+}
+
+static void iwf_heartbeat_all(iwf_state *s)
+{
+    uint8_t frame[2u + JNET_NODE_ID_SIZE];
+    size_t i;
+
+    frame[0] = IW_MAGIC;
+    frame[1] = (uint8_t)IW_PKT_KEEPALIVE;
+    memcpy(frame + 2u, s->self.bytes, JNET_NODE_ID_SIZE);
+    for (i = 0; i < s->links_cap; ++i) {
+        iwf_neighbor *n = &s->links[i];
+
+        if (n->used && n->up) {
+            iwf_send_frame(s, n->id, frame, sizeof(frame));
+        }
+    }
+    s->last_heartbeat = s->now;
+}
+
+static void iwf_handle_heartbeat(iwf_state *s, jnet_link_id link,
+                                 const uint8_t *body, size_t len)
+{
+    iwf_neighbor *n = iwf_link_by_id(s, link);
+
+    if (n == NULL || len != JNET_NODE_ID_SIZE ||
+        memcmp(body, n->peer.bytes, JNET_NODE_ID_SIZE) != 0) {
+        return;
+    }
+    n->last_seen = s->now;
 }
 
 static void iwf_announce_all(iwf_state *s)
@@ -3695,6 +3726,10 @@ static jnet_status iwf_event(void *state_ptr, const jnet_route_event *event)
             return JNET_ERR_PROTOCOL;
         }
         switch (event->data[1]) {
+        case IW_PKT_KEEPALIVE:
+            iwf_handle_heartbeat(s, event->link, event->data + pos,
+                                 event->len - pos);
+            break;
         case IW_PKT_PROTO_SIG_REQ:
             iwf_handle_sig_req(s, event->link, event->data + pos,
                                event->len - pos);
@@ -3890,6 +3925,10 @@ static jnet_status iwf_event(void *state_ptr, const jnet_route_event *event)
             s->self_stmt_valid &&
             s->self_psig_len != IWF_INFO_SIG_LEN) {
             iwf_info_store_self(s);
+        }
+        if (s->cfg.heartbeat_interval_ms != 0 &&
+            s->now - s->last_heartbeat >= s->cfg.heartbeat_interval_ms) {
+            iwf_heartbeat_all(s);
         }
         if (s->now - s->last_announce >= s->cfg.announce_interval_ms) {
             iwf_announce_all(s);
