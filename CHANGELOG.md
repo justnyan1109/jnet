@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.1-dev — 2026-12-13
+
+### NAT и транспорт
+
+- STUN discovery для реального UDP-listener'а (`--stun-server`);
+- `jnet_node_stun()` и `jnet_transport_listener_stun()`;
+- внешние candidate-адреса через `jnet_node_send_candidate()`;
+- исходящие UDP-линки через listener-сокет;
+- `jnet_node_punch()` и `jnet_node_punch_peer()` для manual hole punching;
+- transport ABI 5.
+
+### Тесты
+
+- mock STUN server для listener mapping;
+- `node_punch` с двумя UDP-listener'ами без предварительного линка;
+- UDP stress: 60 КиБ, burst, потери, дубли, reorder и задержка.
+
 ## 0.2.0 — 2026-12-13
 
 ### Конфиг и identity

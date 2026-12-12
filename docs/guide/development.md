@@ -41,7 +41,7 @@ cmake --build build-full -j4
 ctest --test-dir build-full --output-on-failure
 ```
 
-Быстрый набор содержит 46 тестов, полный — 58.
+Быстрый набор содержит 48 тестов, полный — 60.
 
 Основные группы:
 
