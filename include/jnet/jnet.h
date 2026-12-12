@@ -34,7 +34,7 @@
 
 #define JNET_VERSION_MAJOR 0
 #define JNET_VERSION_MINOR 2
-#define JNET_VERSION_PATCH 5
-#define JNET_VERSION_STRING "0.2.5"
+#define JNET_VERSION_PATCH 6
+#define JNET_VERSION_STRING "0.2.6-dev"
 
 #endif /* JNET_H */

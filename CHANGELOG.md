@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.6-dev — 2026-12-13
+
+- direct candidates всегда приоритетнее RELAY;
+- relay используется только когда direct-путь недоступен.
+
 ## 0.2.5 — 2026-12-13
 
 - `GET /v1/transport` и `jnetctl transport`;

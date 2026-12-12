@@ -322,6 +322,8 @@ typedef struct node_candidate {
     uint8_t attempts;
 } node_candidate;
 
+static uint32_t node_candidate_rank(const node_candidate *slot);
+
 typedef struct node_map_meta {
     int used;
     jnet_node_id id;
@@ -1621,7 +1623,8 @@ static void node_candidate_input(jnet_node *node, const jnet_node_id *peer,
                 return;
             }
             if (jnet_node_id_equal(&it->peer, peer) &&
-                (worst == NULL || it->priority > worst->priority ||
+                (worst == NULL ||
+                 node_candidate_rank(it) > node_candidate_rank(worst) ||
                  now >= it->expires ||
                  it->attempts >= NODE_CANDIDATE_MAX_ATTEMPTS)) {
                 worst = it;
@@ -1631,10 +1634,18 @@ static void node_candidate_input(jnet_node *node, const jnet_node_id *peer,
         if (slot == NULL) {
             return;
         }
-        if (slot->used && slot->priority <= cand.priority &&
-            now < slot->expires &&
-            slot->attempts < NODE_CANDIDATE_MAX_ATTEMPTS) {
-            return;
+        {
+            node_candidate fresh;
+
+            memset(&fresh, 0, sizeof(fresh));
+            fresh.kind = cand.kind;
+            fresh.priority = cand.priority;
+            if (slot->used &&
+                node_candidate_rank(slot) <= node_candidate_rank(&fresh) &&
+                now < slot->expires &&
+                slot->attempts < NODE_CANDIDATE_MAX_ATTEMPTS) {
+                return;
+            }
         }
         memset(slot, 0, sizeof(*slot));
         slot->used = 1;
@@ -1645,6 +1656,15 @@ static void node_candidate_input(jnet_node *node, const jnet_node_id *peer,
         slot->priority = cand.priority;
         slot->expires = now + NODE_CANDIDATE_TTL_MS;
     }
+}
+
+static uint32_t node_candidate_rank(const node_candidate *slot)
+{
+    /* Direct paths always beat relay candidates, even if the relay has a
+     * numerically lower priority. */
+    uint32_t base = slot->kind == JNET_NODE_CANDIDATE_RELAY ? 100000u : 0u;
+
+    return base + slot->priority;
 }
 
 static void node_candidate_tick(jnet_node *node, jnet_time_ms now)
@@ -1682,8 +1702,9 @@ static void node_candidate_tick(jnet_node *node, jnet_time_ms now)
                 now >= it->expires) {
                 continue;
             }
-            if (best == NULL || it->priority < best->priority ||
-                (it->priority == best->priority &&
+            if (best == NULL ||
+                node_candidate_rank(it) < node_candidate_rank(best) ||
+                (node_candidate_rank(it) == node_candidate_rank(best) &&
                  it->attempts < best->attempts)) {
                 best = it;
             }
