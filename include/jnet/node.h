@@ -279,6 +279,9 @@ JNET_API jnet_status jnet_node_channel_input(jnet_node *node,
  * or Bloom-positive next hop exists. Not an end-to-end liveness guarantee. */
 JNET_API int jnet_node_has_route(const jnet_node *node,
                                  const jnet_node_id *dst);
+/* Monotonic route diagnostics counter; returns 0 for unknown/zero stats. */
+JNET_API uint64_t jnet_node_route_stat(const jnet_node *node,
+                                       jnet_route_stat stat);
 /* Local capability annotation for the map (federation/relay/storage/beacon/
  * client). This is app-supplied metadata, not wire-authenticated by jnet. */
 JNET_API jnet_status jnet_node_set_map_flags(jnet_node *node,

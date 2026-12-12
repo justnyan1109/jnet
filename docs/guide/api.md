@@ -104,6 +104,8 @@ jnet_up{role="tun"} 1
 jnet_peers{role="tun"} 2
 jnet_sessions{role="tun"} 2
 jnet_peer_rtt_milliseconds{peer="...",link="1"} 2
+jnet_route_events_total{role="tun",event="lookup_ok"} 12
+jnet_route_events_total{role="tun",event="lookup_no_route"} 1
 ```
 
 ## Управление

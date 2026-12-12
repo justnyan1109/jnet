@@ -291,6 +291,7 @@ struct jnet_node {
     node_receipt receipts[NODE_MAX_DELIVERY];
     node_map_meta map_meta[JNET_NODE_MAX_LINKS];
     uint64_t next_delivery_id;
+    uint64_t route_stats[JNET_ROUTE_STAT_SIGNED_INFO_BAD + 1];
     jnet_time_ms last_cover_ms;
     jnet_map_entry map_prev[JNET_NODE_MAX_LINKS];
     size_t map_prev_count;
@@ -2171,6 +2172,16 @@ static const jnet_route_algo_ops *node_ironwood_algo(void)
     return jnet_route_algo_ironwood();
 }
 
+static void node_route_stat(void *ctx, jnet_route_stat stat, uint64_t value)
+{
+    jnet_node *node = (jnet_node *)ctx;
+
+    if (node != NULL && stat > 0 &&
+        stat <= JNET_ROUTE_STAT_SIGNED_INFO_BAD) {
+        node->route_stats[stat] += value;
+    }
+}
+
 static jnet_status node_route_sign(void *ctx, const uint8_t *data, size_t len,
                                    uint8_t *sig, size_t *sig_len)
 {
@@ -2282,6 +2293,7 @@ jnet_status jnet_node_create(const jnet_node_config *config, jnet_node **out)
     host.send = node_send_cb;
     host.sign = node_route_sign;
     host.lookup_key = node_route_lookup_key;
+    host.stat = node_route_stat;
     host.deliver = node_deliver_cb;
     host.lookup_result = node_lookup_cb;
 
@@ -3860,6 +3872,15 @@ int jnet_node_has_route(const jnet_node *node, const jnet_node_id *dst)
         return 0;
     }
     return jnet_route_has_route(node->route, dst);
+}
+
+uint64_t jnet_node_route_stat(const jnet_node *node, jnet_route_stat stat)
+{
+    if (node == NULL || stat <= 0 ||
+        stat > JNET_ROUTE_STAT_SIGNED_INFO_BAD) {
+        return 0;
+    }
+    return node->route_stats[stat];
 }
 
 jnet_status jnet_node_set_map_flags(jnet_node *node, const jnet_node_id *id,

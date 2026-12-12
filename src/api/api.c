@@ -419,6 +419,38 @@ static int api_map(const jnet_api *api, char *body, size_t cap,
                       total > offset + emitted ? "true" : "false");
 }
 
+static const char *api_route_stat_name(jnet_route_stat stat)
+{
+    switch (stat) {
+    case JNET_ROUTE_STAT_LOOKUP_START: return "lookup_start";
+    case JNET_ROUTE_STAT_LOOKUP_OK: return "lookup_ok";
+    case JNET_ROUTE_STAT_LOOKUP_TIMEOUT: return "lookup_timeout";
+    case JNET_ROUTE_STAT_LOOKUP_NO_ROUTE: return "lookup_no_route";
+    case JNET_ROUTE_STAT_LOOKUP_BROKEN: return "lookup_broken";
+    case JNET_ROUTE_STAT_LOOKUP_DEAD_END: return "lookup_dead_end";
+    case JNET_ROUTE_STAT_LOOKUP_TTL: return "lookup_ttl";
+    case JNET_ROUTE_STAT_LOOKUP_PATH_FULL: return "lookup_path_full";
+    case JNET_ROUTE_STAT_NOTIFY_REVERSE_MISS: return "notify_reverse_miss";
+    case JNET_ROUTE_STAT_DATA_BROKEN: return "data_broken";
+    case JNET_ROUTE_STAT_LOOKUP_HIT: return "lookup_hit";
+    case JNET_ROUTE_STAT_LOOKUP_DEAD_ROOT: return "lookup_dead_root";
+    case JNET_ROUTE_STAT_LOOKUP_DEAD_INCOMING: return "lookup_dead_incoming";
+    case JNET_ROUTE_STAT_PATH_STALE: return "path_stale";
+    case JNET_ROUTE_STAT_COORD_DATA: return "coord_data";
+    case JNET_ROUTE_STAT_COORD_ROUTE: return "coord_route";
+    case JNET_ROUTE_STAT_COORD_FALLBACK: return "coord_fallback";
+    case JNET_ROUTE_STAT_COORD_NO_ROOT: return "coord_no_root";
+    case JNET_ROUTE_STAT_COORD_NO_CHILD: return "coord_no_child";
+    case JNET_ROUTE_STAT_COORD_NO_PARENT: return "coord_no_parent";
+    case JNET_ROUTE_STAT_DATA_RUMOR: return "data_rumor";
+    case JNET_ROUTE_STAT_ANNOUNCE_STALE: return "announce_stale";
+    case JNET_ROUTE_STAT_LOOKUP_THROTTLED: return "lookup_throttled";
+    case JNET_ROUTE_STAT_SIGNED_INFO_OK: return "signed_info_ok";
+    case JNET_ROUTE_STAT_SIGNED_INFO_BAD: return "signed_info_bad";
+    default: return "unknown";
+    }
+}
+
 static int api_metrics(const jnet_api *api, char *body, size_t cap)
 {
     size_t used = 0;
@@ -484,6 +516,31 @@ static int api_metrics(const jnet_api *api, char *body, size_t cap)
                         id, ipv6, (unsigned long long)st.bytes_received,
                         id, ipv6, (unsigned)st.rtt_ms)) {
             return 0;
+        }
+    }
+    if (!api_append(body, cap, &used,
+                    "# HELP jnet_route_events_total Route diagnostics.\n"
+                    "# TYPE jnet_route_events_total counter\n")) {
+        return 0;
+    }
+    {
+        int stat;
+
+        for (stat = 1; stat <= (int)JNET_ROUTE_STAT_SIGNED_INFO_BAD;
+             ++stat) {
+            uint64_t value =
+                jnet_node_route_stat(api->node, (jnet_route_stat)stat);
+
+            if (value == 0) {
+                continue;
+            }
+            if (!api_append(body, cap, &used,
+                            "jnet_route_events_total{role=\"%s\",event=\"%s\"} %llu\n",
+                            api->role,
+                            api_route_stat_name((jnet_route_stat)stat),
+                            (unsigned long long)value)) {
+                return 0;
+            }
         }
     }
     return 1;
