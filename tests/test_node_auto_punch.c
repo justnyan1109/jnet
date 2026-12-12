@@ -81,14 +81,15 @@ static jnet_node *make_node(jnet_identity *id, jnet_reactor *reactor,
     return node;
 }
 
-static size_t make_candidate(uint8_t *out, const char *ip, uint16_t port)
+static size_t make_candidate(uint8_t *out, const char *ip, uint16_t port,
+                             uint8_t kind, uint16_t priority)
 {
     size_t len = strlen(ip);
 
     out[0] = 2u;
-    out[1] = JNET_NODE_CANDIDATE_SRFLX;
-    out[2] = 0u;
-    out[3] = 10u;
+    out[1] = kind;
+    out[2] = (uint8_t)(priority >> 8);
+    out[3] = (uint8_t)priority;
     out[4] = (uint8_t)len;
     memcpy(out + 5, ip, len);
     out[5 + len] = (uint8_t)(port >> 8);
@@ -138,11 +139,18 @@ int main(void)
 
     CHECK(jnet_node_listen(node_a, 0, &port_a) == JNET_OK);
     CHECK(jnet_node_listen(node_b, 0, &port_b) == JNET_OK);
-    candidate_len = make_candidate(candidate, "127.0.0.1", port_b);
+    candidate_len = make_candidate(candidate, "127.0.0.1", port_b,
+                                   JNET_NODE_CANDIDATE_SRFLX, 100);
     CHECK(jnet_node_channel_input(node_a, &id_b.id,
                                   JNET_NODE_CHANNEL_CANDIDATE, candidate,
                                   candidate_len) == JNET_OK);
-    candidate_len = make_candidate(candidate, "127.0.0.1", port_a);
+    candidate_len = make_candidate(candidate, "127.0.0.1", port_b,
+                                   JNET_NODE_CANDIDATE_SRFLX, 10);
+    CHECK(jnet_node_channel_input(node_a, &id_b.id,
+                                  JNET_NODE_CHANNEL_CANDIDATE, candidate,
+                                  candidate_len) == JNET_OK);
+    candidate_len = make_candidate(candidate, "127.0.0.1", port_a,
+                                   JNET_NODE_CANDIDATE_SRFLX, 10);
     CHECK(jnet_node_channel_input(node_b, &id_a.id,
                                   JNET_NODE_CHANNEL_CANDIDATE, candidate,
                                   candidate_len) == JNET_OK);

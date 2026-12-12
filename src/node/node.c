@@ -85,8 +85,10 @@ typedef struct node_link {
 #define NODE_RECEIPT_MAGIC3 0x31u /* '1' */
 #define NODE_MAX_DELIVERY 32u
 #define NODE_DELIVERY_TIMEOUT_MS 5000u
-#define NODE_MAX_CANDIDATES 4u
+#define NODE_MAX_CANDIDATES 8u
 #define NODE_CANDIDATE_TTL_MS 15000u
+#define NODE_CANDIDATE_RETRY_MS 3000u
+#define NODE_CANDIDATE_MAX_ATTEMPTS 3u
 #define NODE_MAX_ASSEMBLIES 16u
 #define NODE_MAX_SESSIONS 16u
 #define NODE_MAX_E2E 128u
@@ -316,6 +318,8 @@ typedef struct node_candidate {
     uint8_t kind;
     uint16_t priority;
     jnet_time_ms expires;
+    jnet_time_ms next_try;
+    uint8_t attempts;
 } node_candidate;
 
 typedef struct node_map_meta {
@@ -1591,26 +1595,46 @@ static void node_candidate_input(jnet_node *node, const jnet_node_id *peer,
     if (node->cfg.auto_punch && node->listener != NULL &&
         !node_has_peer_link(node, peer)) {
         node_candidate *slot = NULL;
+        node_candidate *spare = NULL;
+        node_candidate *worst = NULL;
         jnet_time_ms now = node_now(node);
         size_t i;
 
         for (i = 0; i < NODE_MAX_CANDIDATES; ++i) {
-            if (node->candidates[i].used &&
-                jnet_node_id_equal(&node->candidates[i].peer, peer)) {
-                slot = &node->candidates[i];
-                break;
+            node_candidate *it = &node->candidates[i];
+
+            if (!it->used) {
+                if (spare == NULL) {
+                    spare = it;
+                }
+                continue;
             }
-            if (!node->candidates[i].used && slot == NULL) {
-                slot = &node->candidates[i];
+            if (jnet_node_id_equal(&it->peer, peer) &&
+                strcmp(it->ip, cand.ip) == 0 && it->port == cand.port) {
+                it->kind = cand.kind;
+                it->priority = cand.priority;
+                it->expires = now + NODE_CANDIDATE_TTL_MS;
+                it->attempts = 0;
+                it->next_try = 0;
+                return;
+            }
+            if (jnet_node_id_equal(&it->peer, peer) &&
+                (worst == NULL || it->priority > worst->priority ||
+                 now >= it->expires ||
+                 it->attempts >= NODE_CANDIDATE_MAX_ATTEMPTS)) {
+                worst = it;
             }
         }
+        slot = spare != NULL ? spare : worst;
         if (slot == NULL) {
-            slot = &node->candidates[0];
-        }
-        if (slot->used && slot->priority <= cand.priority &&
-            now < slot->expires) {
             return;
         }
+        if (slot->used && slot->priority <= cand.priority &&
+            now < slot->expires &&
+            slot->attempts < NODE_CANDIDATE_MAX_ATTEMPTS) {
+            return;
+        }
+        memset(slot, 0, sizeof(*slot));
         slot->used = 1;
         slot->peer = *peer;
         snprintf(slot->ip, sizeof(slot->ip), "%s", cand.ip);
@@ -1627,19 +1651,48 @@ static void node_candidate_tick(jnet_node *node, jnet_time_ms now)
 
     for (i = 0; i < NODE_MAX_CANDIDATES; ++i) {
         node_candidate *slot = &node->candidates[i];
+        node_candidate *best = NULL;
+        size_t j;
 
         if (!slot->used) {
             continue;
         }
-        if (now >= slot->expires) {
+        if (node_has_peer_link(node, &slot->peer)) {
+            for (j = 0; j < NODE_MAX_CANDIDATES; ++j) {
+                if (node->candidates[j].used &&
+                    jnet_node_id_equal(&node->candidates[j].peer,
+                                       &slot->peer)) {
+                    node->candidates[j].used = 0;
+                }
+            }
+            continue;
+        }
+        if (now >= slot->expires || slot->kind == JNET_NODE_CANDIDATE_RELAY ||
+            slot->attempts >= NODE_CANDIDATE_MAX_ATTEMPTS) {
             slot->used = 0;
             continue;
         }
-        if (!node_has_peer_link(node, &slot->peer)) {
+        for (j = 0; j < NODE_MAX_CANDIDATES; ++j) {
+            node_candidate *it = &node->candidates[j];
+
+            if (!it->used || !jnet_node_id_equal(&it->peer, &slot->peer) ||
+                it->kind == JNET_NODE_CANDIDATE_RELAY ||
+                it->attempts >= NODE_CANDIDATE_MAX_ATTEMPTS ||
+                now >= it->expires) {
+                continue;
+            }
+            if (best == NULL || it->priority < best->priority ||
+                (it->priority == best->priority &&
+                 it->attempts < best->attempts)) {
+                best = it;
+            }
+        }
+        if (best == slot && now >= slot->next_try) {
             (void)jnet_node_punch_peer(node, &slot->peer, slot->ip,
                                        slot->port);
+            ++slot->attempts;
+            slot->next_try = now + NODE_CANDIDATE_RETRY_MS;
         }
-        slot->used = 0;
     }
 }
 
