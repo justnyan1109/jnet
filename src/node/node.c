@@ -1690,8 +1690,21 @@ static void node_candidate_tick(jnet_node *node, jnet_time_ms now)
             if (slot->kind == JNET_NODE_CANDIDATE_RELAY) {
                 (void)jnet_node_add_peer(node, slot->ip, slot->port);
             } else {
-                (void)jnet_node_punch_peer(node, &slot->peer, slot->ip,
-                                           slot->port);
+                for (j = 0; j < NODE_MAX_CANDIDATES; ++j) {
+                    node_candidate *it = &node->candidates[j];
+
+                    if (it->used &&
+                        jnet_node_id_equal(&it->peer, &slot->peer) &&
+                        it->kind != JNET_NODE_CANDIDATE_RELAY &&
+                        it->attempts < NODE_CANDIDATE_MAX_ATTEMPTS &&
+                        now < it->expires) {
+                        (void)jnet_node_punch(node, it->ip, it->port);
+                    }
+                }
+                if (memcmp(node->self.bytes, slot->peer.bytes,
+                           JNET_NODE_ID_SIZE) < 0) {
+                    (void)jnet_node_connect(node, slot->ip, slot->port);
+                }
             }
             ++slot->attempts;
             slot->next_try = now + NODE_CANDIDATE_RETRY_MS;
