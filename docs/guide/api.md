@@ -24,6 +24,7 @@ jnetctl streams
 jnetctl map
 jnetctl routes
 jnetctl policy
+jnetctl settings
 jnetctl metrics
 jnetctl add-peer 203.0.113.10:7500
 jnetctl close-session <node-id>
@@ -122,6 +123,11 @@ hop для `dst`. Пустой список означает, что кэш пу
   "revoked_total": 1
 }
 ```
+
+### `/v1/config`
+
+Эффективные не-секретные настройки: транспорт, routing, интервалы, лимиты и
+флаги отключения. Секреты, ключи и identity сюда не попадают.
 
 ### `/v1/identity`
 

@@ -2342,6 +2342,33 @@ jnet_node_config jnet_node_config_default(const jnet_identity *identity)
     return config;
 }
 
+jnet_node_settings jnet_node_get_settings(const jnet_node *node)
+{
+    jnet_node_settings settings;
+
+    memset(&settings, 0, sizeof(settings));
+    if (node == NULL) {
+        return settings;
+    }
+    settings.transport = node->cfg.transport;
+    settings.routing = node->cfg.routing;
+    settings.announce_interval_ms = node->cfg.announce_interval_ms;
+    settings.heartbeat_interval_ms = node->cfg.heartbeat_interval_ms;
+    settings.parent_timeout_ms = node->cfg.parent_timeout_ms;
+    settings.stream_idle_ms = node->cfg.stream_idle_ms;
+    settings.key_ttl_ms = node->cfg.key_ttl_ms != 0
+                              ? node->cfg.key_ttl_ms
+                              : (jnet_time_ms)NODE_KEY_TTL_MS;
+    settings.max_links = node->max_links;
+    settings.max_streams = node->cfg.max_streams;
+    settings.max_keys = (uint16_t)node->key_cap;
+    settings.disable_e2e = node->cfg.disable_e2e;
+    settings.disable_sessions = node->cfg.disable_sessions;
+    settings.disable_route_ack = node->cfg.disable_route_ack;
+    settings.disable_bloom_data = node->cfg.disable_bloom_data;
+    return settings;
+}
+
 /*
  * The exact-Ironwood backend is still experimental and wire-incompatible with
  * the compact default, so it stays behind an explicit opt-in. Tests select it

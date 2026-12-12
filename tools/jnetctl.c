@@ -23,7 +23,7 @@ static void usage(const char *prog)
         "\n"
         "commands:\n"
         "  health | status | identity | peers | sessions | streams\n"
-        "  map | routes | policy | metrics\n"
+        "  map | routes | policy | settings | metrics\n"
         "  add-peer HOST:PORT\n"
         "  close-session NODE_ID\n"
         "  block NODE_ID | unblock NODE_ID\n"
@@ -267,6 +267,8 @@ int main(int argc, char **argv)
         path = "/v1/routes";
     } else if (strcmp(command, "policy") == 0) {
         path = "/v1/policy";
+    } else if (strcmp(command, "settings") == 0) {
+        path = "/v1/config";
     } else if (strcmp(command, "block") == 0 ||
                strcmp(command, "unblock") == 0) {
         jnet_node_id id;

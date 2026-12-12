@@ -223,6 +223,26 @@ typedef struct jnet_node_config {
 
 JNET_API jnet_node_config jnet_node_config_default(const jnet_identity *identity);
 
+/* Effective non-secret settings for diagnostics. */
+typedef struct jnet_node_settings {
+    jnet_transport_kind transport;
+    jnet_node_routing routing;
+    jnet_time_ms announce_interval_ms;
+    jnet_time_ms heartbeat_interval_ms;
+    jnet_time_ms parent_timeout_ms;
+    jnet_time_ms stream_idle_ms;
+    jnet_time_ms key_ttl_ms;
+    uint16_t max_links;
+    uint16_t max_streams;
+    uint16_t max_keys;
+    uint8_t disable_e2e;
+    uint8_t disable_sessions;
+    uint8_t disable_route_ack;
+    uint8_t disable_bloom_data;
+} jnet_node_settings;
+
+JNET_API jnet_node_settings jnet_node_get_settings(const jnet_node *node);
+
 JNET_API jnet_status jnet_node_create(const jnet_node_config *config,
                                       jnet_node **out);
 JNET_API void jnet_node_destroy(jnet_node *node);

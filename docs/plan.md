@@ -30,7 +30,7 @@
 - счётчики транспорта в `/v1/peers` и `/metrics`;
 - измеренный idle-трафик стабильной пары: около 5.7 КБ/мин;
 - opt-in persistence blocklist/revocations (`blocklist_file`);
-- API `/v1/policy`, `POST /v1/block` и `/v1/unblock`;
+- API `/v1/policy`, `POST /v1/block`, `/v1/unblock` и `/v1/config`;
 - UDP-тесты с потерями, дублями и перестановкой фрагментов;
 - ограничения NAT описаны в `docs/guide/nat.md`.
 

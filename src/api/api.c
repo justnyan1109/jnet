@@ -619,6 +619,32 @@ static int api_policy(const jnet_api *api, char *body, size_t cap)
                       blocked_total, revoked_total);
 }
 
+static int api_config(const jnet_api *api, char *body, size_t cap)
+{
+    jnet_node_settings s = jnet_node_get_settings(api->node);
+
+    return snprintf(body, cap,
+                    "{\"transport\":\"%s\",\"routing\":%d,"
+                    "\"announce_interval_ms\":%u,"
+                    "\"heartbeat_interval_ms\":%u,"
+                    "\"parent_timeout_ms\":%u,\"stream_idle_ms\":%u,"
+                    "\"key_ttl_ms\":%u,\"max_links\":%u,"
+                    "\"max_streams\":%u,\"max_keys\":%u,"
+                    "\"disable_e2e\":%s,\"disable_sessions\":%s,"
+                    "\"disable_route_ack\":%s,"
+                    "\"disable_bloom_data\":%s}\n",
+                    api_transport_name(s.transport), (int)s.routing,
+                    (unsigned)s.announce_interval_ms,
+                    (unsigned)s.heartbeat_interval_ms,
+                    (unsigned)s.parent_timeout_ms,
+                    (unsigned)s.stream_idle_ms, (unsigned)s.key_ttl_ms,
+                    (unsigned)s.max_links, (unsigned)s.max_streams,
+                    (unsigned)s.max_keys, s.disable_e2e ? "true" : "false",
+                    s.disable_sessions ? "true" : "false",
+                    s.disable_route_ack ? "true" : "false",
+                    s.disable_bloom_data ? "true" : "false") > 0;
+}
+
 static int api_metrics(const jnet_api *api, char *body, size_t cap)
 {
     size_t used = 0;
@@ -957,6 +983,8 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
                     ok = api_streams(api, body, sizeof(body));
                 } else if (strcmp(path, "/v1/policy") == 0) {
                     ok = api_policy(api, body, sizeof(body));
+                } else if (strcmp(path, "/v1/config") == 0) {
+                    ok = api_config(api, body, sizeof(body));
                 } else if (strcmp(path, "/metrics") == 0) {
                     ok = api_metrics(api, body, sizeof(body));
                     content_type = "text/plain; version=0.0.4";
