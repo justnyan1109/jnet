@@ -155,6 +155,7 @@ static uint32_t udp_test_rng;
 static int udp_test_loaded;
 static uint32_t udp_test_loss_ppm;
 static uint32_t udp_test_dup_ppm;
+static uint32_t udp_test_reorder_ppm;
 
 static uint32_t udp_test_random(void)
 {
@@ -166,6 +167,7 @@ static void udp_test_load(void)
 {
     const char *loss;
     const char *dup;
+    const char *reorder;
 
     if (udp_test_loaded) {
         return;
@@ -174,8 +176,12 @@ static void udp_test_load(void)
     udp_test_rng = 0x12345678u;
     loss = getenv("JNET_UDP_LOSS_PPM");
     dup = getenv("JNET_UDP_DUP_PPM");
+    reorder = getenv("JNET_UDP_REORDER_PPM");
     udp_test_loss_ppm = loss != NULL ? (uint32_t)strtoul(loss, NULL, 10) : 0;
     udp_test_dup_ppm = dup != NULL ? (uint32_t)strtoul(dup, NULL, 10) : 0;
+    udp_test_reorder_ppm = reorder != NULL
+                               ? (uint32_t)strtoul(reorder, NULL, 10)
+                               : 0;
 }
 
 static jnet_status udp_send_raw(udp_conn *conn, const uint8_t *data, size_t len)
@@ -280,12 +286,18 @@ static void udp_clear_queues(udp_conn *conn)
 
 static jnet_status udp_send_fragments(udp_conn *conn, udp_msg *msg)
 {
-    size_t off = 0;
-    uint16_t frag = 0;
     uint8_t packet[UDP_HEADER + UDP_FRAG_SIZE];
+    uint16_t count = msg->frag_count != 0 ? msg->frag_count : 1;
+    uint16_t k;
+    int reverse;
 
-    while (off < msg->len || (msg->len == 0 && frag == 0)) {
-        size_t chunk = msg->len - off;
+    udp_test_load();
+    reverse = count > 1u && udp_test_reorder_ppm != 0 &&
+              udp_test_random() % 1000000u < udp_test_reorder_ppm;
+    for (k = 0; k < count; ++k) {
+        uint16_t frag = reverse ? (uint16_t)(count - 1u - k) : k;
+        size_t off = (size_t)frag * UDP_FRAG_SIZE;
+        size_t chunk = msg->len > off ? msg->len - off : 0;
 
         if (chunk > UDP_FRAG_SIZE) {
             chunk = UDP_FRAG_SIZE;
@@ -300,7 +312,7 @@ static jnet_status udp_send_fragments(udp_conn *conn, udp_msg *msg)
         udp_wr64(packet + 8, conn->conn_id);
         udp_wr32(packet + 16, msg->seq);
         udp_wr16(packet + 20, frag);
-        udp_wr16(packet + 22, msg->frag_count);
+        udp_wr16(packet + 22, count);
         udp_wr32(packet + 24, (uint32_t)msg->len);
         if (chunk != 0) {
             memcpy(packet + UDP_HEADER, msg->data + off, chunk);
@@ -308,8 +320,6 @@ static jnet_status udp_send_fragments(udp_conn *conn, udp_msg *msg)
         if (udp_send_datagram(conn, packet, UDP_HEADER + chunk) != JNET_OK) {
             return JNET_ERR_IO;
         }
-        off += chunk;
-        ++frag;
     }
     return JNET_OK;
 }

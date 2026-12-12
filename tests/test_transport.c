@@ -197,9 +197,11 @@ int main(void)
     CHECK(run_case(jnet_transport_tcp()) == 0);
     set_test_env("JNET_UDP_LOSS_PPM", "50000");
     set_test_env("JNET_UDP_DUP_PPM", "50000");
+    set_test_env("JNET_UDP_REORDER_PPM", "1000000");
     CHECK(run_case(jnet_transport_udp()) == 0);
     set_test_env("JNET_UDP_LOSS_PPM", NULL);
     set_test_env("JNET_UDP_DUP_PPM", NULL);
+    set_test_env("JNET_UDP_REORDER_PPM", NULL);
     printf("transport tests passed\n");
     return 0;
 }
