@@ -1,0 +1,141 @@
+#ifndef JNET_TRANSPORT_H
+#define JNET_TRANSPORT_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "jnet/crypto.h"
+#include "jnet/export.h"
+#include "jnet/identity_file.h"
+#include "jnet/io.h"
+#include "jnet/reactor.h"
+#include "jnet/status.h"
+#include "jnet/types.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define JNET_TRANSPORT_ABI_VERSION 1u
+
+typedef struct jnet_transport_conn jnet_transport_conn;
+typedef struct jnet_transport_listener jnet_transport_listener;
+typedef struct jnet_transport_ops jnet_transport_ops;
+
+typedef enum jnet_transport_kind {
+    JNET_TRANSPORT_TCP = 0,
+    JNET_TRANSPORT_UDP,
+    JNET_TRANSPORT_QUIC
+} jnet_transport_kind;
+
+typedef void (*jnet_transport_msg_cb)(void *ctx, const jnet_node_id *peer,
+                                      const uint8_t *data, size_t len);
+typedef void (*jnet_transport_state_cb)(void *ctx, const jnet_node_id *peer,
+                                        int established);
+typedef void (*jnet_transport_close_cb)(void *ctx, const jnet_node_id *peer,
+                                        int error);
+/* Return the context to pass to this connection's message/state/close
+ * callbacks, or NULL to reject and destroy the connection. */
+typedef void *(*jnet_transport_accept_cb)(void *ctx,
+                                          jnet_transport_conn *conn);
+
+typedef struct jnet_transport_conn_config {
+    jnet_reactor *reactor;
+    jnet_io *io;
+    int use_readiness;
+    const jnet_identity *identity;
+    int initiator;
+    jnet_alg kem_alg;
+    jnet_alg aead_alg;
+    jnet_alg hash_alg;
+    jnet_alg kdf_alg;
+    const char *host;
+    uint16_t port;
+    jnet_time_ms reconnect_ms;
+    jnet_time_ms reconnect_max_ms;
+    jnet_time_ms keepalive_ms;
+    jnet_time_ms idle_timeout_ms;
+    jnet_time_ms handshake_timeout_ms;
+    jnet_time_ms rekey_interval_ms;
+    jnet_transport_msg_cb on_message;
+    jnet_transport_state_cb on_state;
+    jnet_transport_close_cb on_close;
+    void *ctx;
+} jnet_transport_conn_config;
+
+typedef struct jnet_transport_listen_config {
+    jnet_reactor *reactor;
+    jnet_io *io;
+    int use_readiness;
+    const jnet_identity *identity;
+    jnet_alg kem_alg;
+    jnet_alg aead_alg;
+    jnet_alg hash_alg;
+    jnet_alg kdf_alg;
+    uint16_t port;
+    int backlog;
+    int bind_any;
+    jnet_time_ms idle_timeout_ms;
+    jnet_time_ms handshake_timeout_ms;
+    jnet_time_ms rekey_interval_ms;
+    jnet_transport_accept_cb on_accept;
+    jnet_transport_msg_cb on_message;
+    jnet_transport_state_cb on_state;
+    jnet_transport_close_cb on_close;
+    void *ctx;
+} jnet_transport_listen_config;
+
+struct jnet_transport_ops {
+    const char *name;
+    uint32_t abi_version;
+    jnet_transport_kind kind;
+
+    jnet_status (*listen)(const jnet_transport_listen_config *config,
+                          jnet_transport_listener **out,
+                          uint16_t *bound_port);
+    void (*listener_destroy)(jnet_transport_listener *listener);
+    jnet_status (*connect)(const jnet_transport_conn_config *config,
+                           jnet_transport_conn **out);
+    void (*conn_destroy)(jnet_transport_conn *conn);
+    jnet_status (*conn_send)(jnet_transport_conn *conn,
+                             const uint8_t *data, size_t len);
+    jnet_status (*conn_keepalive)(jnet_transport_conn *conn);
+    const jnet_node_id *(*conn_peer_id)(const jnet_transport_conn *conn);
+    uint16_t (*conn_epoch)(const jnet_transport_conn *conn);
+    jnet_status (*conn_peer_key)(const jnet_transport_conn *conn,
+                                 uint8_t *sig_pk, size_t *sig_len,
+                                 uint8_t *pq_pk, size_t *pq_len);
+    /* 1 when the handle stays alive and reconnects after a close. */
+    int (*conn_reconnecting)(const jnet_transport_conn *conn);
+};
+
+JNET_API const jnet_transport_ops *jnet_transport_tcp(void);
+JNET_API const jnet_transport_ops *jnet_transport_default(void);
+JNET_API const jnet_transport_ops *
+jnet_transport_ops_for(jnet_transport_kind kind);
+
+JNET_API jnet_status jnet_transport_listen(const jnet_transport_ops *ops,
+                                           const jnet_transport_listen_config *config,
+                                           jnet_transport_listener **out,
+                                           uint16_t *bound_port);
+JNET_API void jnet_transport_listener_destroy(jnet_transport_listener *listener);
+JNET_API jnet_status jnet_transport_connect(const jnet_transport_ops *ops,
+                                            const jnet_transport_conn_config *config,
+                                            jnet_transport_conn **out);
+JNET_API void jnet_transport_conn_destroy(jnet_transport_conn *conn);
+JNET_API jnet_status jnet_transport_send(jnet_transport_conn *conn,
+                                         const uint8_t *data, size_t len);
+JNET_API jnet_status jnet_transport_keepalive(jnet_transport_conn *conn);
+JNET_API const jnet_node_id *
+jnet_transport_peer_id(const jnet_transport_conn *conn);
+JNET_API uint16_t jnet_transport_epoch(const jnet_transport_conn *conn);
+JNET_API jnet_status jnet_transport_peer_key(const jnet_transport_conn *conn,
+                                             uint8_t *sig_pk, size_t *sig_len,
+                                             uint8_t *pq_pk, size_t *pq_len);
+JNET_API int jnet_transport_is_reconnecting(const jnet_transport_conn *conn);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* JNET_TRANSPORT_H */

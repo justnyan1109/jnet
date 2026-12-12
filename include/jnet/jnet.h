@@ -27,6 +27,7 @@
 #include "jnet/stream.h"
 #include "jnet/tcp.h"
 #include "jnet/tcp_client.h"
+#include "jnet/transport.h"
 #include "jnet/types.h"
 #include "jnet/wire.h"
 

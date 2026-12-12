@@ -191,6 +191,22 @@ jnet_node_set_map_flags(node, &id,
 
 Это метаданные приложения. jnet не проверяет их по сети.
 
+## Транспорт
+
+Прямые линки идут через `jnet_transport_ops`. Сейчас реализован TCP-адаптер:
+
+```c
+const jnet_transport_ops *ops = jnet_transport_tcp();
+jnet_transport_conn *conn = NULL;
+
+jnet_transport_connect(ops, &config, &conn);
+jnet_transport_send(conn, data, len);
+```
+
+`jnet_transport_default()` возвращает TCP. Исходящий handle после разрыва
+остаётся живым и переподключается; входящий закрывается вместе с соединением.
+`jnet_transport_is_reconnecting()` различает эти случаи.
+
 ## Ошибки
 
 Все ошибки — отрицательные числа:

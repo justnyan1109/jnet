@@ -7,6 +7,7 @@
 #include "jnet/address.h"
 #include "jnet/tcp.h"
 #include "jnet/tcp_client.h"
+#include "jnet/transport.h"
 #include "jnet/profile.h"
 #include "jnet/trace.h"
 
@@ -23,8 +24,8 @@ typedef struct node_link {
     int has_peer;
     jnet_link_id id;
     jnet_node_id peer;
-    jnet_tcp_conn *conn;
-    jnet_tcp_client *client;
+    jnet_transport_conn *conn;
+    int outbound;
     char host[256];
     uint16_t port;
     jnet_node *owner;
@@ -312,7 +313,7 @@ struct jnet_node {
     jnet_node_config cfg;
     jnet_node_id self;
     jnet_route *route;
-    jnet_tcp_listener *listener;
+    jnet_transport_listener *listener;
     uint16_t bound_port;
     uint16_t max_links;
     size_t peer_count;
@@ -462,9 +463,7 @@ static jnet_status node_link_send_now(node_link *link, const uint8_t *data,
     jnet_status status;
 
     if (link->conn != NULL) {
-        status = jnet_tcp_conn_send(link->conn, data, len);
-    } else if (link->client != NULL) {
-        status = jnet_tcp_client_send(link->client, data, len);
+        status = jnet_transport_send(link->conn, data, len);
     } else {
         return JNET_ERR_INVALID;
     }
@@ -1989,13 +1988,9 @@ static void node_link_up(jnet_node *node, node_link *link,
         jnet_status key_status = JNET_ERR_INVALID;
 
         if (link->conn != NULL) {
-            key_status = jnet_tcp_conn_peer_key(link->conn, link->peer_sig_pk,
-                                                &sig_len, link->peer_pq_pk,
-                                                &pq_len);
-        } else if (link->client != NULL) {
-            key_status = jnet_tcp_client_peer_key(
-                link->client, link->peer_sig_pk, &sig_len, link->peer_pq_pk,
-                &pq_len);
+            key_status = jnet_transport_peer_key(link->conn, link->peer_sig_pk,
+                                                 &sig_len, link->peer_pq_pk,
+                                                 &pq_len);
         }
         link->peer_sig_pk_len = key_status == JNET_OK ? sig_len : 0;
         link->peer_pq_pk_len = key_status == JNET_OK ? pq_len : 0;
@@ -2121,7 +2116,8 @@ static void node_tcp_message(void *ctx, const jnet_node_id *peer,
     (void)node_dispatch(node, &event);
 }
 
-static void node_tcp_close(void *ctx, const jnet_node_id *peer, int error)
+static void node_transport_close(void *ctx, const jnet_node_id *peer,
+                                 int error)
 {
     node_link *link = (node_link *)ctx;
     jnet_node *node = link->owner;
@@ -2129,60 +2125,26 @@ static void node_tcp_close(void *ctx, const jnet_node_id *peer, int error)
     (void)peer;
     (void)error;
     node_link_down(node, link, node_now(node));
-    /* An inbound conn owns itself: tcp_conn_fail() destroys it after this
-     * callback, so only forget the pointer and retire the local slot. */
-    link->conn = NULL;
-    if (link->client == NULL) {
-        node_link_release(link);
+    if (link->outbound) {
+        /* The transport handle stays alive and reconnects. */
+        return;
     }
+    /* An inbound transport owns itself after this callback. */
+    link->conn = NULL;
+    node_link_release(link);
 }
 
-static void node_client_close(void *ctx, const jnet_node_id *peer, int error)
-{
-    node_link *link = (node_link *)ctx;
-    jnet_node *node = link->owner;
-
-    (void)peer;
-    (void)error;
-    /* The client object stays alive and reconnects; only the route link and
-     * its transport slot go down. */
-    node_link_down(node, link, node_now(node));
-}
-
-static void node_accept(void *ctx, jnet_socket socket)
+static void *node_accept(void *ctx, jnet_transport_conn *conn)
 {
     jnet_node *node = (jnet_node *)ctx;
     node_link *link = node_link_alloc(node);
-    jnet_tcp_conn_config config;
-    jnet_tcp_conn *conn = NULL;
 
     if (link == NULL) {
-        jnet_socket_close(socket);
-        return;
-    }
-    memset(&config, 0, sizeof(config));
-    config.reactor = node->cfg.reactor;
-    config.io = node->cfg.io;
-    config.use_readiness = node->cfg.use_readiness;
-    config.identity = node->cfg.identity;
-    config.initiator = 0;
-    config.kem_alg = node->cfg.kem_alg;
-    config.aead_alg = node->cfg.aead_alg;
-    config.hash_alg = node->cfg.hash_alg;
-    config.kdf_alg = node->cfg.kdf_alg;
-    config.idle_timeout_ms = node->cfg.idle_timeout_ms;
-    config.handshake_timeout_ms = node->cfg.handshake_timeout_ms;
-    config.rekey_interval_ms = node->cfg.rekey_interval_ms;
-    config.on_message = node_tcp_message;
-    config.on_state = node_tcp_state;
-    config.on_close = node_tcp_close;
-    config.ctx = link;
-    if (jnet_tcp_conn_create(&config, socket, &conn) != JNET_OK) {
-        jnet_socket_close(socket);
-        node_link_release(link);
-        return;
+        return NULL;
     }
     link->conn = conn;
+    link->outbound = 0;
+    return link;
 }
 
 jnet_node_config jnet_node_config_default(const jnet_identity *identity)
@@ -2407,7 +2369,7 @@ void jnet_node_destroy(jnet_node *node)
         return;
     }
     if (node->listener != NULL) {
-        jnet_tcp_listener_destroy(node->listener);
+        jnet_transport_listener_destroy(node->listener);
         node->listener = NULL;
     }
     for (i = 0; i < NODE_MAX_SESSIONS; ++i) {
@@ -2439,12 +2401,8 @@ void jnet_node_destroy(jnet_node *node)
     for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
         node_link *link = &node->links[i];
 
-        if (link->client != NULL) {
-            jnet_tcp_client_destroy(link->client);
-            link->client = NULL;
-        }
         if (link->conn != NULL) {
-            jnet_tcp_conn_destroy(link->conn);
+            jnet_transport_conn_destroy(link->conn);
             link->conn = NULL;
         }
         node_link_txq_clear(link);
@@ -2461,8 +2419,8 @@ void jnet_node_destroy(jnet_node *node)
 jnet_status jnet_node_listen(jnet_node *node, uint16_t port,
                              uint16_t *bound_port)
 {
-    jnet_tcp_listener_config config;
-    jnet_tcp_listener *listener = NULL;
+    jnet_transport_listen_config config;
+    jnet_transport_listener *listener = NULL;
     uint16_t bound = 0;
     jnet_status status;
 
@@ -2473,12 +2431,24 @@ jnet_status jnet_node_listen(jnet_node *node, uint16_t port,
     config.reactor = node->cfg.reactor;
     config.io = node->cfg.io;
     config.use_readiness = node->cfg.use_readiness;
+    config.identity = node->cfg.identity;
+    config.kem_alg = node->cfg.kem_alg;
+    config.aead_alg = node->cfg.aead_alg;
+    config.hash_alg = node->cfg.hash_alg;
+    config.kdf_alg = node->cfg.kdf_alg;
     config.port = port;
     config.backlog = node->cfg.backlog;
     config.bind_any = node->cfg.bind_any;
+    config.idle_timeout_ms = node->cfg.idle_timeout_ms;
+    config.handshake_timeout_ms = node->cfg.handshake_timeout_ms;
+    config.rekey_interval_ms = node->cfg.rekey_interval_ms;
     config.on_accept = node_accept;
+    config.on_message = node_tcp_message;
+    config.on_state = node_tcp_state;
+    config.on_close = node_transport_close;
     config.ctx = node;
-    status = jnet_tcp_listen_config(&config, &listener, &bound);
+    status = jnet_transport_listen(jnet_transport_default(), &config,
+                                   &listener, &bound);
     if (status != JNET_OK) {
         return status;
     }
@@ -2494,8 +2464,8 @@ static jnet_status node_add_peer(jnet_node *node, const char *host,
                                  uint16_t port)
 {
     node_link *link;
-    jnet_tcp_client_config config;
-    jnet_tcp_client *client = NULL;
+    jnet_transport_conn_config config;
+    jnet_transport_conn *conn = NULL;
     jnet_status status;
     size_t i;
 
@@ -2508,7 +2478,7 @@ static jnet_status node_add_peer(jnet_node *node, const char *host,
     for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
         node_link *existing = &node->links[i];
 
-        if (existing->used && existing->client != NULL &&
+        if (existing->used && existing->outbound &&
             existing->port == port && strcmp(existing->host, host) == 0) {
             return JNET_OK;
         }
@@ -2522,6 +2492,7 @@ static jnet_status node_add_peer(jnet_node *node, const char *host,
     config.io = node->cfg.io;
     config.use_readiness = node->cfg.use_readiness;
     config.identity = node->cfg.identity;
+    config.initiator = 1;
     config.kem_alg = node->cfg.kem_alg;
     config.aead_alg = node->cfg.aead_alg;
     config.hash_alg = node->cfg.hash_alg;
@@ -2536,14 +2507,15 @@ static jnet_status node_add_peer(jnet_node *node, const char *host,
     config.rekey_interval_ms = node->cfg.rekey_interval_ms;
     config.on_message = node_tcp_message;
     config.on_state = node_tcp_state;
-    config.on_close = node_client_close;
+    config.on_close = node_transport_close;
     config.ctx = link;
-    status = jnet_tcp_client_start(&config, &client);
+    status = jnet_transport_connect(jnet_transport_default(), &config, &conn);
     if (status != JNET_OK) {
         node_link_release(link);
         return status;
     }
-    link->client = client;
+    link->conn = conn;
+    link->outbound = 1;
     link->port = port;
     memcpy(link->host, host, strlen(host) + 1);
     return JNET_OK;
@@ -2570,12 +2542,12 @@ jnet_status jnet_node_remove_peer(jnet_node *node, const char *host,
     for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
         node_link *link = &node->links[i];
 
-        if (link->used && link->client != NULL && link->port == port &&
+        if (link->used && link->outbound && link->port == port &&
             strcmp(link->host, host) == 0) {
-            jnet_tcp_client *client = link->client;
+            jnet_transport_conn *conn = link->conn;
 
-            link->client = NULL;
-            jnet_tcp_client_destroy(client);
+            link->conn = NULL;
+            jnet_transport_conn_destroy(conn);
             node_link_down(node, link, node_now(node));
             node_link_release(link);
             return JNET_OK;
@@ -4568,9 +4540,7 @@ jnet_status jnet_node_peer_stats_get(const jnet_node *node, size_t index,
         out->rtt_ms = link->rtt_ms;
         out->last_rx_ms = link->last_rx_ms;
         if (link->conn != NULL) {
-            out->epoch = jnet_tcp_conn_epoch(link->conn);
-        } else if (link->client != NULL) {
-            out->epoch = jnet_tcp_client_epoch(link->client);
+            out->epoch = jnet_transport_epoch(link->conn);
         }
         return JNET_OK;
     }
@@ -4785,17 +4755,11 @@ static void node_close_blocked(jnet_node *node)
         if (!link->used || !link->blocked) {
             continue;
         }
-        if (link->client != NULL) {
-            jnet_tcp_client *client = link->client;
-
-            link->client = NULL;
-            jnet_tcp_client_destroy(client);
-        }
         if (link->conn != NULL) {
-            jnet_tcp_conn *conn = link->conn;
+            jnet_transport_conn *conn = link->conn;
 
             link->conn = NULL;
-            jnet_tcp_conn_destroy(conn);
+            jnet_transport_conn_destroy(conn);
         }
         if (link->up) {
             node_link_down(node, link, node_now(node));
