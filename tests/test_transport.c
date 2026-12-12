@@ -18,8 +18,11 @@ typedef struct endpoint {
     int established;
     int got_message;
     jnet_node_id peer;
-    uint8_t data[8192];
+    uint8_t data[70000];
     size_t len;
+    uint8_t stream[24000];
+    size_t stream_len;
+    int stream_messages;
 } endpoint;
 
 static void on_state(void *ctx, const jnet_node_id *peer, int established)
@@ -41,6 +44,11 @@ static void on_message(void *ctx, const jnet_node_id *peer,
     ep->got_message = 1;
     ep->len = len > sizeof(ep->data) ? sizeof(ep->data) : len;
     memcpy(ep->data, data, ep->len);
+    if (ep->stream_len + len <= sizeof(ep->stream)) {
+        memcpy(ep->stream + ep->stream_len, data, len);
+        ep->stream_len += len;
+        ++ep->stream_messages;
+    }
 }
 
 static void *on_accept(void *ctx, jnet_transport_conn *conn)
@@ -148,6 +156,48 @@ static int run_case(const jnet_transport_ops *ops)
         CHECK(ea.got_message == 1);
         CHECK(ea.len == sizeof(big));
         CHECK(memcmp(ea.data, big, sizeof(big)) == 0);
+    }
+
+    {
+        uint8_t huge[60000];
+        size_t k;
+
+        for (k = 0; k < sizeof(huge); ++k) {
+            huge[k] = (uint8_t)(k * 29u + 11u);
+        }
+        ea.got_message = 0;
+        CHECK(jnet_transport_send(client, huge, sizeof(huge)) == JNET_OK);
+        for (k = 0; k < 1000 && !ea.got_message; ++k) {
+            CHECK(jnet_reactor_run_once(reactor, 10) == JNET_OK);
+        }
+        CHECK(ea.got_message == 1);
+        CHECK(ea.len == sizeof(huge));
+        CHECK(memcmp(ea.data, huge, sizeof(huge)) == 0);
+    }
+
+    {
+        uint8_t burst[4][3000];
+        uint8_t expected[12000];
+        size_t m;
+        size_t k;
+
+        ea.stream_len = 0;
+        ea.stream_messages = 0;
+        for (m = 0; m < 4; ++m) {
+            for (k = 0; k < sizeof(burst[m]); ++k) {
+                burst[m][k] = (uint8_t)(m * 61u + k * 7u + 3u);
+            }
+            memcpy(expected + m * sizeof(burst[m]), burst[m],
+                   sizeof(burst[m]));
+            CHECK(jnet_transport_send(client, burst[m], sizeof(burst[m])) ==
+                  JNET_OK);
+        }
+        for (m = 0; m < 1000 && ea.stream_messages < 4; ++m) {
+            CHECK(jnet_reactor_run_once(reactor, 10) == JNET_OK);
+        }
+        CHECK(ea.stream_messages == 4);
+        CHECK(ea.stream_len == sizeof(expected));
+        CHECK(memcmp(ea.stream, expected, sizeof(expected)) == 0);
     }
 
     {
