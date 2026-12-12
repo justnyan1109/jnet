@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.3-dev — 2026-12-13
+## 0.2.3 — 2026-12-13
 
 - `/v1/candidates` и `jnet_node_candidate_list()`;
 - RELAY-кандидаты подключают узел к relay как fallback;
