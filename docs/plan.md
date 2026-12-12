@@ -36,7 +36,8 @@
   (`--stun-server`);
 - signaling внешних candidate-адресов через `jnet_node_send_candidate()`;
 - реестр внешних transport providers (задел под QUIC);
-- ограничения NAT описаны в `docs/guide/nat.md`.
+- ограничения NAT описаны в `docs/guide/nat.md`;
+- релиз `v0.2.0` и prerelease `v0.2.0-dev`.
 
 Дальше по плану: опциональный QUIC и NAT hole punching.
 
