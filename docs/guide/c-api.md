@@ -222,6 +222,10 @@ jnet_node_send_candidate(node, &peer, external_ip, external_port);
 jnet_node_punch_peer(node, &peer, peer_ip, peer_port);
 ```
 
+Для нескольких адресов есть `jnet_node_send_candidate_ex()` с типом
+(`HOST`/`SRFLX`/`RELAY`) и priority: меньшее значение лучше. `auto_punch`
+держит лучший кандидат на соседа.
+
 Обе стороны вызывают `jnet_node_punch_peer()` со своим кандидатом соседа.
 Каждая отправляет punch-probe с listener-сокета; узел с меньшим `node_id`
 дополнительно открывает исходящий линк. Это уже рабочий manual hole-punch
