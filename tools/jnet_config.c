@@ -117,6 +117,57 @@ static int load_string_array(const char *json, const char *path,
     return 1;
 }
 
+static int read_u32(const char *json, const char *path, uint32_t *out)
+{
+    uint64_t value;
+
+    if (!jnet_json_get_uint64(json, path, &value)) {
+        return 0;
+    }
+    if (value > 0xffffffffu) {
+        return -1;
+    }
+    *out = (uint32_t)value;
+    return 1;
+}
+
+static int parse_prefix(const char *text, uint8_t out[16], uint8_t *bits)
+{
+    char buf[80];
+    char *slash;
+    unsigned long n;
+
+    if (text == NULL || strlen(text) >= sizeof(buf)) {
+        return 0;
+    }
+    snprintf(buf, sizeof(buf), "%s", text);
+    slash = strchr(buf, '/');
+    if (slash == NULL) {
+        return 0;
+    }
+    *slash = '\0';
+    n = strtoul(slash + 1, NULL, 10);
+    if (n == 0 || n > 128 || jnet_address_ipv6_parse(buf, out) != JNET_OK) {
+        return 0;
+    }
+    *bits = (uint8_t)n;
+    return 1;
+}
+
+static int parse_routing(const char *text, int *out)
+{
+    if (strcmp(text, "tree") == 0 || strcmp(text, "tree_dht") == 0) {
+        *out = JNET_NODE_ROUTING_TREE_DHT;
+    } else if (strcmp(text, "tree_flood") == 0) {
+        *out = JNET_NODE_ROUTING_TREE_FLOOD;
+    } else if (strcmp(text, "ironwood") == 0) {
+        *out = JNET_NODE_ROUTING_IRONWOOD;
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
 int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
                           size_t err_cap)
 {
@@ -265,6 +316,127 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
         cfg->path_delay_max_ms = (uint32_t)value;
         cfg->have_path_delay = 1;
     }
+    {
+        struct {
+            const char *name;
+            uint32_t *value;
+            int *have;
+        } timers[] = {
+            { "keepalive_ms", &cfg->keepalive_ms, &cfg->have_keepalive },
+            { "rtt_interval_ms", &cfg->rtt_interval_ms,
+              &cfg->have_rtt_interval },
+            { "announce_interval_ms", &cfg->announce_interval_ms,
+              &cfg->have_announce_interval },
+            { "parent_timeout_ms", &cfg->parent_timeout_ms,
+              &cfg->have_parent_timeout },
+            { "stream_idle_ms", &cfg->stream_idle_ms,
+              &cfg->have_stream_idle },
+            { "lookup_timeout_ms", &cfg->lookup_timeout_ms,
+              &cfg->have_lookup_timeout },
+            { "idle_timeout_ms", &cfg->idle_timeout_ms,
+              &cfg->have_idle_timeout },
+            { "handshake_timeout_ms", &cfg->handshake_timeout_ms,
+              &cfg->have_handshake_timeout },
+            { "rekey_interval_ms", &cfg->rekey_interval_ms,
+              &cfg->have_rekey_interval }
+        };
+        size_t i;
+
+        for (i = 0; i < sizeof(timers) / sizeof(timers[0]); ++i) {
+            int rc = read_u32(json, timers[i].name, timers[i].value);
+
+            if (rc < 0) {
+                config_error(err, err_cap, "timer value out of range");
+                free(json);
+                return 0;
+            }
+            if (rc > 0) {
+                *timers[i].have = 1;
+            }
+        }
+    }
+    if (jnet_json_get_uint64(json, "max_links", &value)) {
+        if (value == 0 || value > JNET_NODE_MAX_LINKS) {
+            config_error(err, err_cap, "max_links out of range");
+            free(json);
+            return 0;
+        }
+        cfg->max_links = (uint16_t)value;
+        cfg->have_max_links = 1;
+    }
+    if (jnet_json_get_uint64(json, "lookup_ttl", &value)) {
+        if (value == 0 || value > 255u) {
+            config_error(err, err_cap, "lookup_ttl out of range");
+            free(json);
+            return 0;
+        }
+        cfg->lookup_ttl = (uint8_t)value;
+        cfg->have_lookup_ttl = 1;
+    }
+    if (jnet_json_get_uint64(json, "max_hops", &value)) {
+        if (value == 0 || value > 255u) {
+            config_error(err, err_cap, "max_hops out of range");
+            free(json);
+            return 0;
+        }
+        cfg->max_hops = (uint8_t)value;
+        cfg->have_max_hops = 1;
+    }
+    {
+        struct {
+            const char *name;
+            uint8_t *value;
+            int *have;
+        } flags[] = {
+            { "disable_bloom_data", &cfg->disable_bloom_data,
+              &cfg->have_disable_bloom_data },
+            { "disable_route_ack", &cfg->disable_route_ack,
+              &cfg->have_disable_route_ack },
+            { "disable_e2e", &cfg->disable_e2e, &cfg->have_disable_e2e },
+            { "disable_sessions", &cfg->disable_sessions,
+              &cfg->have_disable_sessions }
+        };
+        size_t i;
+
+        for (i = 0; i < sizeof(flags) / sizeof(flags[0]); ++i) {
+            int flag = 0;
+
+            if (jnet_json_get_bool(json, flags[i].name, &flag)) {
+                *flags[i].value = flag != 0 ? 1u : 0u;
+                *flags[i].have = 1;
+            }
+        }
+    }
+    {
+        char routing[32];
+
+        if (jnet_json_get_string(json, "routing", routing, sizeof(routing))) {
+            if (!parse_routing(routing, &cfg->routing)) {
+                config_error(err, err_cap, "unknown routing backend");
+                free(json);
+                return 0;
+            }
+            cfg->have_routing = 1;
+        }
+    }
+    if (jnet_json_get_string(json, "control_token", cfg->control_token,
+                             sizeof(cfg->control_token))) {
+        cfg->have_control_token = 1;
+    }
+    {
+        char prefix[80];
+
+        if (jnet_json_get_string(json, "address.prefix", prefix,
+                                 sizeof(prefix))) {
+            if (!parse_prefix(prefix, cfg->address_prefix,
+                              &cfg->address_prefix_bits)) {
+                config_error(err, err_cap, "bad address.prefix");
+                free(json);
+                return 0;
+            }
+            cfg->have_address_prefix = 1;
+        }
+    }
     if (!load_string_array(json, "map", cfg->maps, &cfg->map_count,
                            JNET_TOOL_MAX_MAPS, err, err_cap) ||
         !load_string_array(json, "map4", cfg->maps4, &cfg->map4_count,
@@ -283,4 +455,71 @@ bad_seconds:
     config_error(err, err_cap, "seconds out of range");
     free(json);
     return 0;
+}
+
+void jnet_tool_config_apply_node(const jnet_tool_config *cfg,
+                                 jnet_node_config *node_cfg)
+{
+    if (cfg == NULL || node_cfg == NULL) {
+        return;
+    }
+    if (cfg->have_keepalive) {
+        node_cfg->keepalive_ms = cfg->keepalive_ms;
+    }
+    if (cfg->have_rtt_interval) {
+        node_cfg->rtt_interval_ms = cfg->rtt_interval_ms;
+    }
+    if (cfg->have_announce_interval) {
+        node_cfg->announce_interval_ms = cfg->announce_interval_ms;
+    }
+    if (cfg->have_parent_timeout) {
+        node_cfg->parent_timeout_ms = cfg->parent_timeout_ms;
+    }
+    if (cfg->have_stream_idle) {
+        node_cfg->stream_idle_ms = cfg->stream_idle_ms;
+    }
+    if (cfg->have_lookup_timeout) {
+        node_cfg->lookup_timeout_ms = cfg->lookup_timeout_ms;
+    }
+    if (cfg->have_idle_timeout) {
+        node_cfg->idle_timeout_ms = cfg->idle_timeout_ms;
+    }
+    if (cfg->have_handshake_timeout) {
+        node_cfg->handshake_timeout_ms = cfg->handshake_timeout_ms;
+    }
+    if (cfg->have_rekey_interval) {
+        node_cfg->rekey_interval_ms = cfg->rekey_interval_ms;
+    }
+    if (cfg->have_max_links) {
+        node_cfg->max_links = cfg->max_links;
+    }
+    if (cfg->have_lookup_ttl) {
+        node_cfg->lookup_ttl = cfg->lookup_ttl;
+    }
+    if (cfg->have_max_hops) {
+        node_cfg->max_hops = cfg->max_hops;
+    }
+    if (cfg->have_disable_bloom_data) {
+        node_cfg->disable_bloom_data = cfg->disable_bloom_data;
+    }
+    if (cfg->have_disable_route_ack) {
+        node_cfg->disable_route_ack = cfg->disable_route_ack;
+    }
+    if (cfg->have_disable_e2e) {
+        node_cfg->disable_e2e = cfg->disable_e2e;
+    }
+    if (cfg->have_disable_sessions) {
+        node_cfg->disable_sessions = cfg->disable_sessions;
+    }
+    if (cfg->have_routing) {
+        node_cfg->routing = (jnet_node_routing)cfg->routing;
+    }
+    if (cfg->have_control_token) {
+        node_cfg->control_token = cfg->control_token;
+    }
+    if (cfg->have_address_prefix) {
+        memcpy(node_cfg->address_prefix, cfg->address_prefix,
+               sizeof(node_cfg->address_prefix));
+        node_cfg->address_prefix_bits = cfg->address_prefix_bits;
+    }
 }

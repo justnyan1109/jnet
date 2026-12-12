@@ -602,7 +602,8 @@ if(JNET_BUILD_TOOLS)
         endif()
     endif()
 
-    add_executable(jnet-cli EXCLUDE_FROM_ALL tools/jnet.c)
+    add_executable(jnet-cli EXCLUDE_FROM_ALL tools/jnet.c
+        tools/jnet_config.c)
     set_target_properties(jnet-cli PROPERTIES OUTPUT_NAME jnet)
     target_compile_definitions(jnet-cli PRIVATE JNET_VERSION="${PROJECT_VERSION}")
     target_link_libraries(jnet-cli PRIVATE jnet)

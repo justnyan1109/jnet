@@ -41,6 +41,16 @@ jnet stack --config /etc/jnet/jnet.json
 
   "path_delay_max_ms": 20,
 
+  "keepalive_ms": 5000,
+  "rtt_interval_ms": 5000,
+  "announce_interval_ms": 10000,
+  "parent_timeout_ms": 30000,
+  "routing": "ironwood",
+
+  "address": {
+    "prefix": "600::/7"
+  },
+
   "map": [
     "2001:db8::10=<64-hex-node-id>"
   ],
@@ -96,6 +106,40 @@ jnet stack --config /etc/jnet/jnet.json
 | `path_delay_max_ms` | число | `0` | максимальная случайная задержка relay'я; `0` — выключено |
 
 Cover-трафик и задержка — **opt-in**. По умолчанию выключены.
+
+### Таймеры и лимиты
+
+| Поле | По умолчанию | Что делает |
+|---|---|---|
+| `keepalive_ms` | `5000` | keepalive линка |
+| `rtt_interval_ms` | `5000` | период RTT-проб; `0` — выключить |
+| `announce_interval_ms` | `10000` | фоновый announce; изменения анонсируются сразу |
+| `parent_timeout_ms` | `30000` | таймаут parent при отсутствии announce |
+| `stream_idle_ms` | `0` | закрыть idle-поток; `0` — не закрывать |
+| `lookup_timeout_ms` | `3000` | таймаут поиска пути |
+| `idle_timeout_ms` | `0` | idle timeout линка |
+| `handshake_timeout_ms` | `10000` | таймаут handshake |
+| `rekey_interval_ms` | `3600000` | период rekey |
+| `max_links` | `16` | максимум direct-линков |
+| `lookup_ttl` | внутренний | TTL lookup |
+| `max_hops` | внутренний | максимум hop'ов |
+
+### Routing и служебные флаги
+
+| Поле | Значение | Что делает |
+|---|---|---|
+| `routing` | `ironwood` | основной backend |
+| `routing` | `tree_dht` | эталонное дерево + DHT |
+| `routing` | `tree_flood` | эталонное дерево + flood |
+| `disable_bloom_data` | bool | отключить Bloom-подсказки |
+| `disable_route_ack` | bool | не ждать route-level ACK |
+| `disable_e2e` | bool | raw payload без E2E |
+| `disable_sessions` | bool | не создавать сессии |
+| `control_token` | строка | токен служебного JCTL-канала |
+| `address.prefix` | `600::/7` | IPv6-префикс overlay |
+
+`address.prefix` влияет на вычисление overlay-IPv6 и на автоматический
+маршрут при `tun.install_routes`.
 
 ### Карта адресов
 
@@ -187,6 +231,14 @@ jnet route remove --tun jnet0
 Например, `--listen 7501` переопределит `"listen": 7500` из файла.
 
 ## Проверка конфига
+
+```sh
+jnet config check --config /etc/jnet/jnet.json
+jnet config show --config /etc/jnet/jnet.json
+```
+
+`check` только валидирует файл. `show` печатает нормализованные значения без
+секретов.
 
 ```sh
 jnet tun --config /etc/jnet/jnet.json --seconds 1

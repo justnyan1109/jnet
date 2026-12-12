@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <jnet/node.h>
+
 #define JNET_TOOL_MAX_PEERS 16
 #define JNET_TOOL_MAX_MAPS 64
 #define JNET_TOOL_PATH_MAX 512
@@ -62,11 +64,57 @@ typedef struct jnet_tool_config {
     int have_cover;
     uint32_t path_delay_max_ms;
     int have_path_delay;
+
+    uint32_t keepalive_ms;
+    int have_keepalive;
+    uint32_t rtt_interval_ms;
+    int have_rtt_interval;
+    uint32_t announce_interval_ms;
+    int have_announce_interval;
+    uint32_t parent_timeout_ms;
+    int have_parent_timeout;
+    uint32_t stream_idle_ms;
+    int have_stream_idle;
+    uint32_t lookup_timeout_ms;
+    int have_lookup_timeout;
+    uint32_t idle_timeout_ms;
+    int have_idle_timeout;
+    uint32_t handshake_timeout_ms;
+    int have_handshake_timeout;
+    uint32_t rekey_interval_ms;
+    int have_rekey_interval;
+
+    uint16_t max_links;
+    int have_max_links;
+    uint8_t lookup_ttl;
+    int have_lookup_ttl;
+    uint8_t max_hops;
+    int have_max_hops;
+    uint8_t disable_bloom_data;
+    int have_disable_bloom_data;
+    uint8_t disable_route_ack;
+    int have_disable_route_ack;
+    uint8_t disable_e2e;
+    int have_disable_e2e;
+    uint8_t disable_sessions;
+    int have_disable_sessions;
+
+    int routing;
+    int have_routing;
+    char control_token[512];
+    int have_control_token;
+
+    uint8_t address_prefix[16];
+    uint8_t address_prefix_bits;
+    int have_address_prefix;
 } jnet_tool_config;
 
 void jnet_tool_config_init(jnet_tool_config *cfg);
 /* Returns 1 on success; on failure writes a human-readable reason to err. */
 int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
                           size_t err_cap);
+/* Apply supported settings to a node config. */
+void jnet_tool_config_apply_node(const jnet_tool_config *cfg,
+                                 jnet_node_config *node_cfg);
 
 #endif /* JNET_TOOL_CONFIG_H */

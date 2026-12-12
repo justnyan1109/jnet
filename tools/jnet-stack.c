@@ -106,6 +106,21 @@ static void stack_refresh_maps(stack_state *st)
     }
 }
 
+static int identity_file_exists(const char *path)
+{
+    FILE *fp;
+
+    if (path == NULL) {
+        return 0;
+    }
+    fp = fopen(path, "rb");
+    if (fp == NULL) {
+        return 0;
+    }
+    fclose(fp);
+    return 1;
+}
+
 static void usage(const char *prog)
 {
     fprintf(stderr,
@@ -283,14 +298,23 @@ int main(int argc, char **argv)
     }
     idcfg = jnet_identity_config_default();
     fcfg = jnet_identity_file_config_default();
-    if (id_path == NULL ||
-        jnet_identity_load(id_path, passphrase, &identity) != JNET_OK) {
+    if (id_path != NULL && identity_file_exists(id_path)) {
+        if (jnet_identity_load(id_path, passphrase, &identity) != JNET_OK) {
+            fprintf(stderr,
+                    "identity: cannot load %s (wrong passphrase or bad file)\n",
+                    id_path);
+            return 1;
+        }
+    } else {
         if (jnet_identity_generate(&identity, &idcfg) != JNET_OK) {
             fprintf(stderr, "identity failed\n");
             return 1;
         }
-        if (id_path != NULL) {
-            (void)jnet_identity_save(id_path, &identity, passphrase, &fcfg);
+        if (id_path != NULL &&
+            jnet_identity_save(id_path, &identity, passphrase, &fcfg) !=
+                JNET_OK) {
+            fprintf(stderr, "identity: cannot save %s\n", id_path);
+            return 1;
         }
     }
     st.self = identity.id;
@@ -320,6 +344,7 @@ int main(int argc, char **argv)
     ncfg.cover_interval_ms = cover_interval_ms;
     ncfg.cover_size = cover_size;
     ncfg.path_delay_max_ms = path_delay_max_ms;
+    jnet_tool_config_apply_node(&file_cfg, &ncfg);
     ncfg.on_session_message = stack_on_message;
     ncfg.on_peer = stack_on_peer;
     ncfg.ctx = &st;

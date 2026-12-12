@@ -9,6 +9,8 @@
 #include <jnet/address.h>
 #include <jnet/identity_file.h>
 
+#include "jnet_config.h"
+
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,6 +48,7 @@ static void usage(const char *prog)
         "  node           run the minimal node example\n"
         "  identity       create or show an identity file\n"
         "  route          install/remove the overlay route\n"
+        "  config         check or show a JSON config\n"
         "  version        print version\n"
         "\n"
         "examples:\n"
@@ -253,6 +256,71 @@ static int cmd_route(int argc, char **argv)
 #endif
 }
 
+static int cmd_config(int argc, char **argv)
+{
+    const char *action = NULL;
+    const char *path = NULL;
+    jnet_tool_config cfg;
+    char err[160];
+    int i;
+
+    for (i = 0; i < argc; ++i) {
+        if (strcmp(argv[i], "--config") == 0 && i + 1 < argc) {
+            path = argv[++i];
+        } else if (action == NULL &&
+                   (strcmp(argv[i], "check") == 0 ||
+                    strcmp(argv[i], "show") == 0)) {
+            action = argv[i];
+        } else {
+            fprintf(stderr, "config: unknown argument %s\n", argv[i]);
+            return 2;
+        }
+    }
+    if (action == NULL || path == NULL) {
+        fprintf(stderr,
+                "usage: jnet config check|show --config PATH\n");
+        return 2;
+    }
+    jnet_tool_config_init(&cfg);
+    if (!jnet_tool_config_load(path, &cfg, err, sizeof(err))) {
+        fprintf(stderr, "config: %s\n", err);
+        return 1;
+    }
+    if (strcmp(action, "check") == 0) {
+        printf("ok %s\n", path);
+        return 0;
+    }
+    printf("{\"ok\":true,\"identity\":");
+    if (cfg.have_identity) {
+        printf("\"%s\"", cfg.identity);
+    } else {
+        printf("null");
+    }
+    printf(",\"listen\":%u,\"seconds\":%d,\"peers\":[",
+           (unsigned)(cfg.have_listen ? cfg.listen_port : 0), cfg.seconds);
+    for (i = 0; i < (int)cfg.peer_count; ++i) {
+        printf("%s\"%s:%u\"", i == 0 ? "" : ",",
+               cfg.peers[i].host, (unsigned)cfg.peers[i].port);
+    }
+    printf("],\"tun\":{\"name\":");
+    if (cfg.have_tun_name) {
+        printf("\"%s\"", cfg.tun_name);
+    } else {
+        printf("null");
+    }
+    printf(",\"mtu\":%u,\"install_routes\":%s},\"cover\":{"
+           "\"interval_ms\":%u,\"size\":%u},"
+           "\"path_delay_max_ms\":%u,"
+           "\"keepalive_ms\":%u,\"rtt_interval_ms\":%u,"
+           "\"announce_interval_ms\":%u,\"parent_timeout_ms\":%u,"
+           "\"routing\":%d}\n",
+           (unsigned)cfg.mtu, cfg.install_routes ? "true" : "false",
+           cfg.cover_interval_ms, (unsigned)cfg.cover_size,
+           cfg.path_delay_max_ms, cfg.keepalive_ms, cfg.rtt_interval_ms,
+           cfg.announce_interval_ms, cfg.parent_timeout_ms, cfg.routing);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *command;
@@ -278,6 +346,9 @@ int main(int argc, char **argv)
     }
     if (strcmp(command, "route") == 0) {
         return cmd_route(argc - 2, &argv[2]);
+    }
+    if (strcmp(command, "config") == 0) {
+        return cmd_config(argc - 2, &argv[2]);
     }
     if (strcmp(command, "tun") == 0 || strcmp(command, "daemon") == 0 ||
         strcmp(command, "run") == 0) {

@@ -60,12 +60,13 @@ static int run_ip(char *const argv[])
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
-static int install_tun_routes(const char *name, const char *self_ipv6)
+static int install_tun_routes(const char *name, const char *self_ipv6,
+                              const char *prefix)
 {
     char addr_arg[96];
     char *link_args[] = { "ip", "link", "set", "dev", (char *)name, "up",
                           NULL };
-    char *route_args[] = { "ip", "-6", "route", "replace", "600::/7",
+    char *route_args[] = { "ip", "-6", "route", "replace", (char *)prefix,
                            "dev", (char *)name, NULL };
     char *addr_args[] = { "ip", "-6", "addr", "replace", addr_arg,
                           "dev", (char *)name, NULL };
@@ -81,12 +82,41 @@ static int install_tun_routes(const char *name, const char *self_ipv6)
         }
     }
     if (run_ip(route_args) != 0) {
-        fprintf(stderr, "warning: ip -6 route replace 600::/7 dev %s failed\n",
-                name);
+        fprintf(stderr, "warning: ip -6 route replace %s dev %s failed\n",
+                prefix, name);
         return -1;
     }
-    printf("route=600::/7 dev %s\n", name);
+    printf("route=%s dev %s\n", prefix, name);
     return 0;
+}
+
+static void remove_tun_routes(const char *name, const char *self_ipv6,
+                              const char *prefix)
+{
+    char addr_arg[96];
+    char *route_args[] = { "ip", "-6", "route", "del", (char *)prefix,
+                           "dev", (char *)name, NULL };
+
+    (void)run_ip(route_args);
+    if (self_ipv6 != NULL && self_ipv6[0] != '\0') {
+        char *addr_args[] = { "ip", "-6", "addr", "del", addr_arg,
+                              "dev", (char *)name, NULL };
+
+        snprintf(addr_arg, sizeof(addr_arg), "%s/128", self_ipv6);
+        (void)run_ip(addr_args);
+    }
+}
+
+static void format_prefix(const uint8_t prefix[16], uint8_t bits,
+                          char *out, size_t cap)
+{
+    char addr[64];
+
+    if (jnet_address_ipv6_format(prefix, addr, sizeof(addr)) == JNET_OK) {
+        snprintf(out, cap, "%s/%u", addr, (unsigned)bits);
+    } else {
+        snprintf(out, cap, "600::/7");
+    }
 }
 #endif
 
@@ -619,11 +649,25 @@ static void tun_readable(void *ctx, jnet_reactor_handle handle, int events)
     }
 }
 
+static int identity_file_exists(const char *path)
+{
+    FILE *fp;
+
+    if (path == NULL) {
+        return 0;
+    }
+    fp = fopen(path, "rb");
+    if (fp == NULL) {
+        return 0;
+    }
+    fclose(fp);
+    return 1;
+}
+
 static void usage(const char *prog)
 {
     fprintf(stderr,
-        "usage: %s [--listen PORT] [--connect HOST:PORT ...]\n"
-        "          [--tun NAME] [--mtu N] [--seconds N]\n"
+        "usage: %s [--listen PORT] [--connect HOST:PORT ...]\n"        "          [--tun NAME] [--mtu N] [--seconds N]\n"
         "          [--map IPV6=NODE_ID ...] [--map4 A.B.C.D=NODE_ID ...]\n"
         "          [--exit NODE_ID] [--exit-secret SECRET]\n"
         "          [--exit-allow NODE_ID ...] [--exit-deny NODE_ID ...]\n"
@@ -681,6 +725,7 @@ int main(int argc, char **argv)
     char idtext[65];
     char ipv6text[64];
     char tun_actual[32] = "";
+    char route_prefix[80] = "600::/7";
 
     memset(&st, 0, sizeof(st));
     memset(&tcfg, 0, sizeof(tcfg));
@@ -784,6 +829,11 @@ int main(int argc, char **argv)
         }
         if (file_cfg.have_path_delay) {
             path_delay_max_ms = file_cfg.path_delay_max_ms;
+        }
+        if (file_cfg.have_address_prefix) {
+            format_prefix(file_cfg.address_prefix,
+                          file_cfg.address_prefix_bits, route_prefix,
+                          sizeof(route_prefix));
         }
     }
 
@@ -922,26 +972,28 @@ int main(int argc, char **argv)
     }
     idcfg = jnet_identity_config_default();
     fcfg = jnet_identity_file_config_default();
-    if (id_path != NULL &&
-        jnet_identity_load(id_path, passphrase, &identity) == JNET_OK) {
-        /* loaded */
+    if (id_path != NULL && identity_file_exists(id_path)) {
+        if (jnet_identity_load(id_path, passphrase, &identity) != JNET_OK) {
+            fprintf(stderr,
+                    "identity: cannot load %s (wrong passphrase or bad file)\n",
+                    id_path);
+            return 1;
+        }
     } else {
         if (jnet_identity_generate(&identity, &idcfg) != JNET_OK) {
             fprintf(stderr, "identity failed\n");
             return 1;
         }
-        if (id_path != NULL) {
-            (void)jnet_identity_save(id_path, &identity, passphrase, &fcfg);
+        if (id_path != NULL &&
+            jnet_identity_save(id_path, &identity, passphrase, &fcfg) !=
+                JNET_OK) {
+            fprintf(stderr, "identity: cannot save %s\n", id_path);
+            return 1;
         }
     }
     st.self = identity.id;
     print_id(&st.self, idtext);
     printf("node=%s\n", idtext);
-
-    if (jnet_address_ipv6(&st.self, st.self_ipv6) == JNET_OK) {
-        format_ipv6(st.self_ipv6, ipv6text);
-        printf("ipv6=%s\n", ipv6text);
-    }
 
     if (jnet_reactor_create(&rcfg, &st.reactor) != JNET_OK) {
         fprintf(stderr, "reactor failed\n");
@@ -969,12 +1021,17 @@ int main(int argc, char **argv)
     ncfg.cover_interval_ms = cover_interval_ms;
     ncfg.cover_size = cover_size;
     ncfg.path_delay_max_ms = path_delay_max_ms;
+    jnet_tool_config_apply_node(&file_cfg, &ncfg);
     ncfg.on_session_message = on_session_message;
     ncfg.on_peer = on_peer;
     ncfg.ctx = &st;
     if (jnet_node_create(&ncfg, &st.node) != JNET_OK) {
         fprintf(stderr, "node create failed\n");
         return 1;
+    }
+    if (jnet_node_ipv6(st.node, st.self_ipv6) == JNET_OK) {
+        format_ipv6(st.self_ipv6, ipv6text);
+        printf("ipv6=%s\n", ipv6text);
     }
     if (listen_port != 0) {
         uint16_t bound = 0;
@@ -1002,7 +1059,7 @@ int main(int argc, char **argv)
     }
 #ifndef _WIN32
     if (install_routes && tun_actual[0] != '\0') {
-        (void)install_tun_routes(tun_actual, ipv6text);
+        (void)install_tun_routes(tun_actual, ipv6text, route_prefix);
     }
 #else
     (void)install_routes;
@@ -1101,6 +1158,9 @@ int main(int argc, char **argv)
 
     if (jnet_profile_flag) {
         jnet_profile_dump("jnet-tun final");
+    }
+    if (install_routes && tun_actual[0] != '\0') {
+        remove_tun_routes(tun_actual, ipv6text, route_prefix);
     }
     jnet_api_destroy(api);
     jnet_tun_destroy(st.tun);
