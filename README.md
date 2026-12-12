@@ -249,7 +249,8 @@ size_t count = jnet_node_map_snapshot(node, map, 64);
 - [`docs/guide/troubleshooting.md`](docs/guide/troubleshooting.md) — диагностика;
 - [`docs/guide/development.md`](docs/guide/development.md) — сборка и тесты;
 - [`docs/architecture.md`](docs/architecture.md) — слои и компоненты;
-- [`docs/security.md`](docs/security.md) — модель угроз и ограничения.
+- [`docs/security.md`](docs/security.md) — модель угроз и ограничения;
+- [`docs/plan.md`](docs/plan.md) — план развития.
 
 ## Ограничения
 
