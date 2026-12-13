@@ -436,7 +436,7 @@
     eventsSince: 0, packets: [], stats: {}, params: {}, speedPct: 100,
     algo: "ironwood", crypto: "hybrid", autoTraffic: false, linkMode: false,
     lastStateAt: 0, connected: false, hover: null, drag: null,
-    live: false, liveBase: "", selfId: "", selfIndex: -1,
+    live: false, liveBase: "", selfId: "", selfIndex: -1, liveEventSince: 0,
   };
 
   const PACKET_TYPES = {
@@ -815,12 +815,96 @@
   }
 
   async function pollEvents() {
-    if (state.live) return;
     try {
+      if (state.live) {
+        const data = await apiAbs(state.liveBase + "/v1/events?since=" +
+                                  state.liveEventSince);
+        if (typeof data.last === "number") state.liveEventSince = data.last;
+        for (const ev of data.events || []) handleLiveEvent(ev);
+        return;
+      }
       const data = await api("/api/events?since=" + state.eventsSince);
       if (typeof data.last === "number") state.eventsSince = data.last;
       for (const ev of data.events || []) handleEvent(ev);
     } catch { /* status handled by refresh */ }
+  }
+
+  function indexOfId(id) {
+    const node = state.nodes.find((n) => n.id === id);
+    return node ? node.i : -1;
+  }
+
+  function pathBetween(a, b) {
+    if (a < 0 || b < 0 || a === b) return [];
+    const adj = new Map();
+    for (const n of state.nodes) adj.set(n.i, []);
+    for (const l of state.links) {
+      if (!l.up) continue;
+      if (!adj.has(l.a) || !adj.has(l.b)) continue;
+      adj.get(l.a).push(l.b);
+      adj.get(l.b).push(l.a);
+    }
+    const prev = new Map();
+    const queue = [a];
+    prev.set(a, -1);
+    for (let head = 0; head < queue.length; ++head) {
+      const cur = queue[head];
+      if (cur === b) break;
+      for (const next of adj.get(cur) || []) {
+        if (!prev.has(next)) {
+          prev.set(next, cur);
+          queue.push(next);
+        }
+      }
+    }
+    if (!prev.has(b)) return [];
+    const path = [];
+    for (let cur = b; cur !== -1; cur = prev.get(cur)) {
+      path.push(cur);
+      if (cur === a) break;
+    }
+    return path.reverse();
+  }
+
+  function animatePath(path, color, len) {
+    if (path.length < 2) return;
+    const now = performance.now();
+    for (let i = 0; i + 1 < path.length; ++i) {
+      state.packets.push({
+        from: path[i], to: path[i + 1],
+        start: now + i * 190, dur: 480,
+        kind: "live", len: len || 0, color,
+      });
+    }
+  }
+
+  function handleLiveEvent(ev) {
+    const src = indexOfId(ev.src);
+    const dst = indexOfId(ev.dst);
+    switch (ev.type) {
+      case "send":
+        animatePath(pathBetween(src, dst), "#52e5ff", ev.len);
+        break;
+      case "deliver":
+        flash(dst >= 0 ? dst : src);
+        if (src >= 0 && dst >= 0) {
+          animatePath(pathBetween(src, dst), "#55f2a8", ev.len);
+        }
+        break;
+      case "lookup":
+        pulse(src, dst, ev.status === 0 ? "#ffc76b" : "#ff6b8a");
+        break;
+      case "link_up":
+        log("system", `link up    #${src} ${ev.src.slice(0, 8)}`);
+        refresh();
+        break;
+      case "link_down":
+        log("drop", `link down  #${src} ${ev.src.slice(0, 8)}`);
+        refresh();
+        break;
+      default:
+        break;
+    }
   }
 
   function linkById(id) {
@@ -1230,6 +1314,7 @@
     if (!base) return;
     state.live = true;
     state.liveBase = base.trim().replace(/\/$/, "");
+    state.liveEventSince = 0;
     state.selection.clear();
     state.selected = null;
     state.packets = [];
@@ -1641,6 +1726,7 @@
   if (liveParam) {
     state.live = true;
     state.liveBase = liveParam.trim().replace(/\/$/, "");
+    state.liveEventSince = 0;
     $("liveBtn").classList.add("active");
     log("system", `live API   ${state.liveBase}`);
   }

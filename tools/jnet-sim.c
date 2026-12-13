@@ -173,7 +173,7 @@ static int add_node(sim_state *st)
     jnet_route_config cfg;
     int index;
 
-    if (jnet_sim_node_count(st->sim) >= SIM_MAX_NODES) {
+    if (jnet_sim_node_slots(st->sim) >= SIM_MAX_NODES) {
         return -1;
     }
     if (jnet_crypto_random(id.bytes, sizeof(id.bytes)) != JNET_OK) {
@@ -507,7 +507,7 @@ static void handle_state(sim_state *st, http_conn *conn)
             (unsigned long long)st->tick_ms,
             (unsigned long long)st->latency_ms, st->loss_ppm,
             (unsigned long long)st->jitter_ms, st->duplicate_ppm);
-    for (i = 0; i < jnet_sim_node_count(st->sim); ++i) {
+    for (i = 0; i < jnet_sim_node_slots(st->sim); ++i) {
         jnet_sim_node_info node;
         char hex[65];
 

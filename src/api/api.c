@@ -675,6 +675,57 @@ static int api_config(const jnet_api *api, char *body, size_t cap)
                     s.auto_punch ? "true" : "false") > 0;
 }
 
+static const char *api_event_name(uint8_t type)
+{
+    switch (type) {
+    case JNET_NODE_EVENT_SEND:      return "send";
+    case JNET_NODE_EVENT_DELIVER:   return "deliver";
+    case JNET_NODE_EVENT_LOOKUP:    return "lookup";
+    case JNET_NODE_EVENT_LINK_UP:   return "link_up";
+    case JNET_NODE_EVENT_LINK_DOWN: return "link_down";
+    default:                        return "unknown";
+    }
+}
+
+static int api_events(const jnet_api *api, char *body, size_t cap,
+                      uint64_t since)
+{
+    jnet_node_event events[128];
+    uint64_t last = 0;
+    size_t total = jnet_node_event_list(api->node, since, events,
+                                        sizeof(events) / sizeof(events[0]),
+                                        &last);
+    size_t used = 0;
+    size_t i;
+
+    if (total > sizeof(events) / sizeof(events[0])) {
+        total = sizeof(events) / sizeof(events[0]);
+    }
+    if (!api_append(body, cap, &used, "{\"last\":%llu,\"events\":[",
+                    (unsigned long long)last)) {
+        return 0;
+    }
+    for (i = 0; i < total; ++i) {
+        char src[65];
+        char dst[65];
+
+        api_id_hex(&events[i].src, src);
+        api_id_hex(&events[i].dst, dst);
+        if (!api_append(body, cap, &used,
+                        "%s{\"seq\":%llu,\"at\":%llu,\"type\":\"%s\","
+                        "\"src\":\"%s\",\"dst\":\"%s\",\"link\":%u,"
+                        "\"status\":%d,\"len\":%zu}",
+                        i == 0 ? "" : ",", (unsigned long long)events[i].seq,
+                        (unsigned long long)events[i].at,
+                        api_event_name(events[i].type), src, dst,
+                        (unsigned)events[i].link, (int)events[i].status,
+                        events[i].len)) {
+            return 0;
+        }
+    }
+    return api_append(body, cap, &used, "]}");
+}
+
 static int api_transport(const jnet_api *api, char *body, size_t cap)
 {
     jnet_node_transport_summary s = jnet_node_get_transport_summary(api->node);
@@ -1113,6 +1164,12 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
                     ok = api_config(api, body, sizeof(body));
                 } else if (strcmp(path, "/v1/candidates") == 0) {
                     ok = api_candidates(api, body, sizeof(body));
+                } else if (strcmp(path, "/v1/events") == 0) {
+                    size_t since = api_query_size(query != NULL ? query + 1
+                                                               : "",
+                                                  "since", 0);
+
+                    ok = api_events(api, body, sizeof(body), (uint64_t)since);
                 } else if (strcmp(path, "/v1/transport") == 0) {
                     ok = api_transport(api, body, sizeof(body));
                 } else if (strcmp(path, "/metrics") == 0) {

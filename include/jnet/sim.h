@@ -152,6 +152,8 @@ JNET_API void jnet_sim_set_crypto(jnet_sim *sim, jnet_time_ms delay_ms,
 JNET_API void jnet_sim_set_event_cb(jnet_sim *sim, jnet_sim_event_cb cb,
                                     void *ctx);
 JNET_API int jnet_sim_node_count(const jnet_sim *sim);
+/* High-water mark of allocated node slots, including deleted holes. */
+JNET_API int jnet_sim_node_slots(const jnet_sim *sim);
 JNET_API int jnet_sim_link_count(const jnet_sim *sim);
 JNET_API int jnet_sim_get_node(const jnet_sim *sim, int index,
                                jnet_sim_node_info *out);

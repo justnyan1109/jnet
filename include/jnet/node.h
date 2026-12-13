@@ -361,6 +361,31 @@ typedef struct jnet_node_nat_stats {
 
 JNET_API jnet_node_nat_stats jnet_node_get_nat_stats(const jnet_node *node);
 
+typedef enum jnet_node_event_type {
+    JNET_NODE_EVENT_SEND = 1,
+    JNET_NODE_EVENT_DELIVER,
+    JNET_NODE_EVENT_LOOKUP,
+    JNET_NODE_EVENT_LINK_UP,
+    JNET_NODE_EVENT_LINK_DOWN
+} jnet_node_event_type;
+
+typedef struct jnet_node_event {
+    uint64_t seq;
+    jnet_time_ms at;
+    uint8_t type;
+    jnet_node_id src;
+    jnet_node_id dst;
+    uint16_t link;
+    uint16_t status;
+    size_t len;
+} jnet_node_event;
+
+/* Copy recent node events with seq > since. Returns the number copied and
+ * stores the newest sequence in last (optional). */
+JNET_API size_t jnet_node_event_list(const jnet_node *node, uint64_t since,
+                                     jnet_node_event *out, size_t max,
+                                     uint64_t *last);
+
 typedef struct jnet_node_transport_summary {
     jnet_transport_kind transport;
     size_t links;

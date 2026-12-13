@@ -330,6 +330,19 @@ typedef struct node_map_meta {
     uint32_t flags;
 } node_map_meta;
 
+#define NODE_EVENT_MAX 256u
+
+typedef struct node_event {
+    uint64_t seq;
+    jnet_time_ms at;
+    uint8_t type;
+    jnet_node_id src;
+    jnet_node_id dst;
+    uint16_t link;
+    uint16_t status;
+    size_t len;
+} node_event;
+
 struct jnet_node {
     jnet_node_config cfg;
     jnet_node_id self;
@@ -381,6 +394,8 @@ struct jnet_node {
     jnet_node_id ctl_resp_dst;
     int ctl_resp_pending;
     int ctl_resp_e2e;
+    node_event events[NODE_EVENT_MAX];
+    uint64_t event_seq;
 };
 
 static jnet_time_ms node_clock_ms(void)
@@ -401,6 +416,31 @@ static jnet_time_ms node_clock_ms(void)
 static jnet_time_ms node_now(const jnet_node *node)
 {
     return node->tick_seen ? node->now_ms : node_clock_ms();
+}
+
+static void node_event_emit(jnet_node *node, uint8_t type,
+                            const jnet_node_id *src, const jnet_node_id *dst,
+                            uint16_t link, uint16_t status, size_t len)
+{
+    node_event *ev;
+
+    if (node == NULL) {
+        return;
+    }
+    ev = &node->events[++node->event_seq % NODE_EVENT_MAX];
+    memset(ev, 0, sizeof(*ev));
+    ev->seq = node->event_seq;
+    ev->at = node_now(node);
+    ev->type = type;
+    if (src != NULL) {
+        ev->src = *src;
+    }
+    if (dst != NULL) {
+        ev->dst = *dst;
+    }
+    ev->link = link;
+    ev->status = status;
+    ev->len = len;
 }
 
 static node_link *node_link_by_id(jnet_node *node, jnet_link_id id)
@@ -1737,6 +1777,49 @@ static void node_candidate_tick(jnet_node *node, jnet_time_ms now)
     }
 }
 
+size_t jnet_node_event_list(const jnet_node *node, uint64_t since,
+                            jnet_node_event *out, size_t max, uint64_t *last)
+{
+    uint64_t first;
+    uint64_t seq;
+    size_t count = 0;
+
+    if (last != NULL) {
+        *last = node != NULL ? node->event_seq : 0;
+    }
+    if (node == NULL || node->event_seq == 0) {
+        return 0;
+    }
+    first = node->event_seq >= NODE_EVENT_MAX
+                ? node->event_seq - NODE_EVENT_MAX + 1u
+                : 1u;
+    if (since + 1u < first) {
+        since = first - 1u;
+    }
+    for (seq = since + 1u; seq <= node->event_seq; ++seq) {
+        const node_event *ev = &node->events[seq % NODE_EVENT_MAX];
+
+        if (ev->seq != seq) {
+            continue;
+        }
+        if (out != NULL && count < max) {
+            jnet_node_event *dst = &out[count];
+
+            memset(dst, 0, sizeof(*dst));
+            dst->seq = ev->seq;
+            dst->at = ev->at;
+            dst->type = ev->type;
+            dst->src = ev->src;
+            dst->dst = ev->dst;
+            dst->link = ev->link;
+            dst->status = ev->status;
+            dst->len = ev->len;
+        }
+        ++count;
+    }
+    return count;
+}
+
 size_t jnet_node_candidate_list(const jnet_node *node,
                                 jnet_node_candidate_info *out, size_t max)
 {
@@ -1872,10 +1955,10 @@ static void node_deliver_cb(void *ctx, const jnet_node_id *src,
 {
     jnet_node *node = (jnet_node *)ctx;
 
-    (void)dst;
     if (src != NULL && jnet_node_peer_blocked(node, src)) {
         return;
     }
+    node_event_emit(node, JNET_NODE_EVENT_DELIVER, src, dst, 0, 0, len);
     if (node_channel_dispatch(node, src, data, len)) {
         return;
     }
@@ -1899,6 +1982,8 @@ static void node_lookup_cb(void *ctx, const jnet_node_id *dst,
 {
     jnet_node *node = (jnet_node *)ctx;
 
+    node_event_emit(node, JNET_NODE_EVENT_LOOKUP, &node->self, dst, 0,
+                    (uint16_t)status, path_len);
     if (node->cfg.on_lookup_done != NULL) {
         node->cfg.on_lookup_done(node->cfg.ctx, dst, request_id, status, path,
                                  path_len);
@@ -2415,6 +2500,9 @@ static void node_link_down(jnet_node *node, node_link *link, jnet_time_ms now)
     }
     if (link->up) {
         link->up = 0;
+        node_event_emit(node, JNET_NODE_EVENT_LINK_DOWN,
+                        link->has_peer ? &link->peer : NULL, NULL, link->id,
+                        0, 0);
         if (node->peer_count != 0) {
             --node->peer_count;
         }
@@ -2488,6 +2576,8 @@ static void node_link_up(jnet_node *node, node_link *link,
     }
     if (!was_up) {
         ++node->peer_count;
+        node_event_emit(node, JNET_NODE_EVENT_LINK_UP, &link->peer, NULL,
+                        link->id, 0, 0);
         JNET_TRACE_ID_AT(now, "link_up", &link->peer);
         if (node->cfg.on_peer != NULL) {
             node->cfg.on_peer(node->cfg.ctx, &link->peer, 1);
@@ -3125,6 +3215,7 @@ static jnet_status node_send_raw(jnet_node *node, const jnet_node_id *dst,
     uint64_t t0 = JNET_PROF_T0();
     jnet_status status;
 
+    node_event_emit(node, JNET_NODE_EVENT_SEND, &node->self, dst, 0, 0, len);
     memset(&event, 0, sizeof(event));
     event.kind = JNET_ROUTE_EV_SEND;
     event.now_ms = node_now(node);

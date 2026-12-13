@@ -125,8 +125,25 @@ int main(void)
     CHECK(jnet_sim_link_count(sim) == 2);
     CHECK(jnet_sim_remove_node(sim, n2) == JNET_OK);
     CHECK(jnet_sim_node_count(sim) == 3);
-    CHECK(jnet_sim_find_node(sim, &ids[3]) == 2);
+    CHECK(jnet_sim_node_slots(sim) == 4);
+    CHECK(jnet_sim_find_node(sim, &ids[3]) == 3);
     CHECK(jnet_sim_find_node(sim, &ids[2]) < 0);
+    {
+        int root = -1;
+        int k;
+
+        for (k = 0; k < jnet_sim_node_slots(sim); ++k) {
+            jnet_sim_node_info info;
+
+            if (jnet_sim_get_node(sim, k, &info) && info.parent < 0) {
+                root = k;
+                break;
+            }
+        }
+        CHECK(root >= 0);
+        CHECK(jnet_sim_remove_node(sim, root) == JNET_OK);
+        CHECK(jnet_sim_node_count(sim) == 2);
+    }
 
     jnet_sim_destroy(sim);
     printf("sim tests passed\n");

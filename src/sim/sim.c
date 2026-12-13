@@ -9,6 +9,7 @@
 #define SIM_FRAME_MAX 4096
 
 typedef struct sim_node {
+    int used;
     jnet_route *route;
     jnet_node_id id;
     jnet_node_id parent;
@@ -78,7 +79,8 @@ static int sim_index_of(const jnet_sim *sim, const jnet_node_id *id)
         return -1;
     }
     for (i = 0; i < sim->node_count; ++i) {
-        if (jnet_node_id_equal(&sim->nodes[i].id, id)) {
+        if (sim->nodes[i].used &&
+            jnet_node_id_equal(&sim->nodes[i].id, id)) {
             return i;
         }
     }
@@ -185,6 +187,10 @@ static void sim_deliver_cb(void *ctx, const jnet_node_id *src,
                            const uint8_t *data, size_t len)
 {
     sim_node *n = (sim_node *)ctx;
+
+    if (n == NULL || n->sim == NULL) {
+        return;
+    }
     if (n->sim->cb.deliver != NULL) {
         n->sim->cb.deliver(n->sim->cb.ctx, n->index, src, dst, data, len);
     }
@@ -199,6 +205,10 @@ static void sim_lookup_cb(void *ctx, const jnet_node_id *dst,
                           const jnet_node_id *path, size_t path_len)
 {
     sim_node *n = (sim_node *)ctx;
+
+    if (n == NULL || n->sim == NULL) {
+        return;
+    }
     if (n->sim->cb.lookup != NULL) {
         n->sim->cb.lookup(n->sim->cb.ctx, n->index, dst, request_id,
                           status, path, path_len);
@@ -212,6 +222,9 @@ static void sim_parent_cb(void *ctx, jnet_link_id link,
 {
     sim_node *n = (sim_node *)ctx;
 
+    if (n == NULL || n->sim == NULL) {
+        return;
+    }
     (void)link;
     n->has_parent = parent != NULL;
     if (parent != NULL) {
@@ -230,7 +243,12 @@ static void sim_parent_cb(void *ctx, jnet_link_id link,
 static void sim_stat_cb(void *ctx, jnet_route_stat stat, uint64_t value)
 {
     sim_node *n = (sim_node *)ctx;
-    jnet_sim_stats *st = &n->sim->stats;
+    jnet_sim_stats *st;
+
+    if (n == NULL || n->sim == NULL) {
+        return;
+    }
+    st = &n->sim->stats;
 
     switch (stat) {
     case JNET_ROUTE_STAT_LOOKUP_START:       st->lookup_started += value; break;
@@ -286,7 +304,9 @@ void jnet_sim_destroy(jnet_sim *sim)
         return;
     }
     for (i = 0; i < sim->node_count; ++i) {
-        jnet_route_destroy(sim->nodes[i].route);
+        if (sim->nodes[i].used) {
+            jnet_route_destroy(sim->nodes[i].route);
+        }
     }
     free(sim);
 }
@@ -324,6 +344,7 @@ int jnet_sim_add_node_config_alloc(jnet_sim *sim, jnet_node_id id,
     index = sim->node_count;
     n = &sim->nodes[index];
     memset(n, 0, sizeof(*n));
+    n->used = 1;
     n->id = id;
     n->index = index;
     n->sim = sim;
@@ -366,7 +387,8 @@ int jnet_sim_add_link_ex(jnet_sim *sim, int a, int b,
     int id;
 
     if (sim == NULL || a < 0 || b < 0 || a >= sim->node_count ||
-        b >= sim->node_count || sim->link_count >= SIM_MAX_LINKS ||
+        b >= sim->node_count || !sim->nodes[a].used ||
+        !sim->nodes[b].used || sim->link_count >= SIM_MAX_LINKS ||
         loss_ppm > 1000000u) {
         return -1;
     }
@@ -477,7 +499,8 @@ jnet_status jnet_sim_remove_node(jnet_sim *sim, int index)
     int count = 0;
     int i;
 
-    if (sim == NULL || index < 0 || index >= sim->node_count) {
+    if (sim == NULL || index < 0 || index >= sim->node_count ||
+        !sim->nodes[index].used) {
         return JNET_ERR_INVALID;
     }
     removed = sim->nodes[index].id;
@@ -491,26 +514,15 @@ jnet_status jnet_sim_remove_node(jnet_sim *sim, int index)
         (void)jnet_sim_remove_link(sim, ids[i]);
     }
     jnet_route_destroy(sim->nodes[index].route);
-    if (index + 1 < sim->node_count) {
-        memmove(&sim->nodes[index], &sim->nodes[index + 1],
-                (size_t)(sim->node_count - index - 1) * sizeof(sim->nodes[0]));
-    }
-    --sim->node_count;
-    memset(&sim->nodes[sim->node_count], 0, sizeof(sim->nodes[0]));
+    sim->nodes[index].route = NULL;
+    sim->nodes[index].used = 0;
+    sim->nodes[index].has_parent = 0;
+    memset(&sim->nodes[index].parent, 0, sizeof(sim->nodes[index].parent));
     for (i = 0; i < sim->node_count; ++i) {
-        sim->nodes[i].index = i;
-        if (sim->nodes[i].has_parent &&
+        if (sim->nodes[i].used && sim->nodes[i].has_parent &&
             jnet_node_id_equal(&sim->nodes[i].parent, &removed)) {
             sim->nodes[i].has_parent = 0;
             memset(&sim->nodes[i].parent, 0, sizeof(sim->nodes[i].parent));
-        }
-    }
-    for (i = 0; i < sim->link_count; ++i) {
-        if (sim->links[i].a > index) {
-            --sim->links[i].a;
-        }
-        if (sim->links[i].b > index) {
-            --sim->links[i].b;
         }
     }
     {
@@ -518,15 +530,9 @@ jnet_status jnet_sim_remove_node(jnet_sim *sim, int index)
         size_t r;
 
         for (r = 0; r < sim->queue_len; ++r) {
-            sim_packet p = sim->queue[r];
-
-            if (p.to == index) {
-                continue;
+            if (sim->queue[r].to != index) {
+                sim->queue[w++] = sim->queue[r];
             }
-            if (p.to > index) {
-                --p.to;
-            }
-            sim->queue[w++] = p;
         }
         sim->queue_len = w;
     }
@@ -539,7 +545,8 @@ jnet_status jnet_sim_send(jnet_sim *sim, int from, const jnet_node_id *dst,
                           const uint8_t *data, size_t len)
 {
     jnet_route_event ev;
-    if (sim == NULL || from < 0 || from >= sim->node_count || dst == NULL) {
+    if (sim == NULL || from < 0 || from >= sim->node_count ||
+        !sim->nodes[from].used || dst == NULL) {
         return JNET_ERR_INVALID;
     }
     memset(&ev, 0, sizeof(ev));
@@ -555,7 +562,8 @@ jnet_status jnet_sim_lookup(jnet_sim *sim, int from, const jnet_node_id *dst,
                             uint64_t request_id)
 {
     jnet_route_event ev;
-    if (sim == NULL || from < 0 || from >= sim->node_count || dst == NULL) {
+    if (sim == NULL || from < 0 || from >= sim->node_count ||
+        !sim->nodes[from].used || dst == NULL) {
         return JNET_ERR_INVALID;
     }
     memset(&ev, 0, sizeof(ev));
@@ -586,6 +594,10 @@ static void run_packets(jnet_sim *sim)
         }
         p = sim->queue[best];
         sim->queue[best] = sim->queue[--sim->queue_len];
+        if (p.to < 0 || p.to >= sim->node_count ||
+            sim->nodes[p.to].route == NULL) {
+            continue;
+        }
         memset(&ev, 0, sizeof(ev));
         ev.kind = JNET_ROUTE_EV_RECV;
         ev.now_ms = sim->now;
@@ -606,6 +618,10 @@ void jnet_sim_run_until(jnet_sim *sim, jnet_time_ms until_ms)
         run_packets(sim);
         for (i = 0; i < sim->node_count; ++i) {
             jnet_route_event ev;
+
+            if (!sim->nodes[i].used) {
+                continue;
+            }
             memset(&ev, 0, sizeof(ev));
             ev.kind = JNET_ROUTE_EV_TICK;
             ev.now_ms = sim->now;
@@ -667,6 +683,22 @@ void jnet_sim_set_event_cb(jnet_sim *sim, jnet_sim_event_cb cb, void *ctx)
 
 int jnet_sim_node_count(const jnet_sim *sim)
 {
+    int count = 0;
+    int i;
+
+    if (sim == NULL) {
+        return 0;
+    }
+    for (i = 0; i < sim->node_count; ++i) {
+        if (sim->nodes[i].used) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+int jnet_sim_node_slots(const jnet_sim *sim)
+{
     return sim != NULL ? sim->node_count : 0;
 }
 
@@ -678,7 +710,8 @@ int jnet_sim_link_count(const jnet_sim *sim)
 int jnet_sim_get_node(const jnet_sim *sim, int index,
                       jnet_sim_node_info *out)
 {
-    if (sim == NULL || out == NULL || index < 0 || index >= sim->node_count) {
+    if (sim == NULL || out == NULL || index < 0 || index >= sim->node_count ||
+        !sim->nodes[index].used) {
         return 0;
     }
     memset(out, 0, sizeof(*out));
@@ -729,7 +762,7 @@ jnet_sim_stats jnet_sim_get_stats(const jnet_sim *sim)
     st = sim->stats;
     st.nodes_without_parent = 0;
     for (i = 0; i < sim->node_count; ++i) {
-        if (!sim->nodes[i].has_parent) {
+        if (sim->nodes[i].used && !sim->nodes[i].has_parent) {
             ++st.nodes_without_parent;
         }
     }
