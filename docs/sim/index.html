@@ -313,6 +313,9 @@
         <button id="converge">converge</button>
         <button class="danger" id="reset">reset</button>
       </div>
+      <div class="chips" style="margin-top:8px">
+        <span class="chip" id="rootInfo">root: —</span>
+      </div>
     </section>
 
     <section class="panel card" id="networkCard">
@@ -438,7 +441,7 @@
     lastStateAt: 0, connected: false, hover: null, drag: null,
     live: false, liveBase: "", liveBases: [], liveSince: [],
     selfId: "", selfIndex: -1,
-    rootIndex: null, lastRootLog: 0,
+    rootIndex: null, lastRootLog: 0, routes: [],
     liveStats: { sent: 0, delivered: 0, lookups: 0 },
   };
 
@@ -594,6 +597,7 @@
     if (!a || !b || from === to) {
       return Promise.reject(new Error("choose a different destination"));
     }
+    highlightPath(pathBetween(from, to), "#ffc76b", 3200);
     const done = () => log("lookup", `ping       #${from} → #${to}`);
     if (state.live) {
       return apiAbs(state.liveBase + "/v1/ping", {
@@ -715,6 +719,9 @@
             flash(newRoot, "gold");
         }
         state.rootIndex = newRoot;
+        $("rootInfo").textContent = newRoot >= 0
+          ? `root: #${newRoot} (routing)`
+          : "root: —";
     }
     syncControls();
     refreshNodeSelects();
@@ -916,6 +923,7 @@
     switch (ev.type) {
       case "send":
         ++state.liveStats.sent;
+        highlightPath(pathBetween(src, dst), "#52e5ff", 3200);
         animatePath(pathBetween(src, dst), "#52e5ff", ev.len);
         break;
       case "link_send":
@@ -985,6 +993,8 @@
         const ok = ev.status === 0;
         log("lookup", `lookup     #${ev.from} → #${ev.to}  ${ok ? "ok" : "status " + ev.status}`);
         pulse(ev.from, ev.to, ok ? "#ffc76b" : "#ff6b8a");
+        highlightPath(pathBetween(ev.from, ev.to),
+                      ok ? "#ffc76b" : "#ff6b8a", 2600);
         break;
       }
       case "parent_changed":
@@ -1018,6 +1028,15 @@
   function flash(i, color) {
     const p = state.pos.get(i);
     if (p) p.flash = { at: performance.now(), color: color || "var(--green)" };
+  }
+
+  function highlightPath(path, color, duration) {
+    if (!path || path.length < 2) return;
+    state.routes.push({
+      path: path.slice(), color: color || "#ffc76b",
+      start: performance.now(), dur: duration || 2600,
+    });
+    if (state.routes.length > 24) state.routes.shift();
   }
 
   function pulse(from, to, color) {
@@ -1241,6 +1260,7 @@
     const pair = selectedPair();
     if (pair === null) return;
     const b = nodeById(pair.to);
+    highlightPath(pathBetween(pair.from, pair.to), "#52e5ff", 3200);
     try {
       if (state.live) {
         await apiAbs(state.liveBase + "/v1/send", {
@@ -1748,12 +1768,37 @@
     state.pulses = (state.pulses || []).filter((p) => now - p.start < 900);
   }
 
+  function drawRoutes(now) {
+    for (let i = state.routes.length - 1; i >= 0; --i) {
+      const route = state.routes[i];
+      const t = (now - route.start) / route.dur;
+      if (t >= 1) { state.routes.splice(i, 1); continue; }
+      const alpha = (1 - t) * 0.75;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = route.color;
+      ctx.lineWidth = 4;
+      ctx.shadowColor = route.color;
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      for (let j = 0; j < route.path.length; ++j) {
+        const p = state.pos.get(route.path[j]);
+        if (!p) continue;
+        if (j === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   function frame() {
     resizeIfNeeded();
     physics();
     const w = canvas.clientWidth, h = canvas.clientHeight;
     ctx.clearRect(0, 0, w, h);
     drawGrid();
+    drawRoutes(performance.now());
     for (const l of state.links) drawLink(l);
     for (const n of state.nodes) drawNode(n);
     drawPackets(performance.now());
