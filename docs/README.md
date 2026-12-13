@@ -8,12 +8,14 @@
 1. [Быстрый старт](guide/getting-started.md) — собрать и запустить.
 2. [Как устроена сеть](guide/concepts.md) — узлы, маршруты, сессии, карта.
 3. [C API](guide/c-api.md) — использовать jnet в приложении.
-4. [Конфиг](guide/configuration.md) — JSON-файл.
-5. [API и метрики](guide/api.md) — HTTP/Unix API, `jnetctl`.
-6. [Exit-узлы](guide/exit.md) — доступ в интернет и списки доступа.
-7. [Приватность](guide/privacy.md) — что скрыто, что видно.
-8. [Если что-то не работает](guide/troubleshooting.md).
-9. [Разработка](guide/development.md) — тесты, fuzz, сборка.
+4. [Приложение-мессенджер](guide/messenger.md) — каналы, сессии, карта,
+   потоки и явные пути.
+5. [Конфиг](guide/configuration.md) — JSON-файл.
+6. [API и метрики](guide/api.md) — HTTP/Unix API, `jnetctl`.
+7. [Exit-узлы](guide/exit.md) — доступ в интернет и списки доступа.
+8. [Приватность](guide/privacy.md) — что скрыто, что видно.
+9. [Если что-то не работает](guide/troubleshooting.md).
+10. [Разработка](guide/development.md) — тесты, fuzz, сборка.
 
 ## Устройство
 
