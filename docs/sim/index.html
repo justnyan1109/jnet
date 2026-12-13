@@ -436,7 +436,7 @@
     eventsSince: 0, packets: [], stats: {}, params: {}, speedPct: 100,
     algo: "ironwood", crypto: "hybrid", autoTraffic: false, linkMode: false,
     lastStateAt: 0, connected: false, hover: null, drag: null,
-    live: false, liveBase: "",
+    live: false, liveBase: "", selfId: "", selfIndex: -1,
   };
 
   const PACKET_TYPES = {
@@ -553,10 +553,20 @@
     for (const n of state.nodes) {
       const label = "#" + n.i + "  " + hexShort(n.id);
       from.add(new Option(label, String(n.i)));
-      to.add(new Option(label, String(n.i)));
+      if (!state.live || n.i !== state.selfIndex) {
+        to.add(new Option(label, String(n.i)));
+      }
     }
     if (!state.nodes.length) return;
-    from.value = has(prevFrom) ? prevFrom : String(state.nodes[0].i);
+    if (state.live && state.selfIndex >= 0) {
+      from.value = String(state.selfIndex);
+      from.disabled = true;
+      from.title = "local node (fixed source)";
+    } else {
+      from.disabled = false;
+      from.title = "source";
+      from.value = has(prevFrom) ? prevFrom : String(state.nodes[0].i);
+    }
     to.value = has(prevTo) ? prevTo : String(state.nodes[Math.min(1, state.nodes.length - 1)].i);
     if (from.value === to.value && state.nodes.length > 1) {
       to.value = String((Number(from.value) + 1) % state.nodes.length);
@@ -574,9 +584,12 @@
   }
 
   function pingIndices(from, to) {
+    if (state.live && state.selfIndex >= 0) {
+      from = state.selfIndex;
+    }
     const a = nodeById(from), b = nodeById(to);
     if (!a || !b || from === to) {
-      return Promise.reject(new Error("choose different source and destination"));
+      return Promise.reject(new Error("choose a different destination"));
     }
     const done = () => log("lookup", `ping       #${from} → #${to}`);
     if (state.live) {
@@ -588,12 +601,12 @@
   }
 
   function selectedPair() {
-    const from = Number($("fromNode").value);
+    const from = state.live ? state.selfIndex : Number($("fromNode").value);
     const to = Number($("toNode").value);
-    if (!Number.isInteger(from) || !Number.isInteger(to) ||
+    if (!Number.isInteger(from) || from < 0 || !Number.isInteger(to) ||
         from === to || !state.nodes.some((n) => n.i === from) ||
         !state.nodes.some((n) => n.i === to)) {
-      toast("choose different source and destination", true);
+      toast("choose a different destination", true);
       return null;
     }
     return { from, to };
@@ -611,6 +624,12 @@
       const label = document.createElement("span");
       label.textContent = "#" + n.i + " " + hexShort(n.id);
       row.append(dot, label);
+      if (state.live && n.id === state.selfId) {
+        const badge = document.createElement("span");
+        badge.className = "root-badge";
+        badge.textContent = "you";
+        row.appendChild(badge);
+      }
       if (n.parent < 0) {
         const badge = document.createElement("span");
         badge.className = "root-badge";
@@ -688,7 +707,7 @@
     const cfg = state.liveConfig || {};
     const routing = cfg.routing === 0 ? "tree + DHT"
       : cfg.routing === 1 ? "tree + flood" : "ironwood";
-    const node = state.nodes[0] ? hexShort(state.nodes[0].id) : "?";
+    const node = state.selfId ? hexShort(state.selfId) : "?";
     box.innerHTML = `<span>node</span><b>${node}</b>
       <span>routing</span><b>${routing}</b>
       <span>transport</span><b>${cfg.transport || "?"}</b>
@@ -738,13 +757,19 @@
     const [map, peers, ident, cfg] = await Promise.all([
       apiAbs(base + "/v1/map?limit=512"),
       apiAbs(base + "/v1/peers").catch(() => ({ peers: [] })),
-      apiAbs(base + "/v1/identity").catch(() => ({ id: "" })),
+      apiAbs(base + "/v1/identity").catch(() => ({ node_id: "" })),
       apiAbs(base + "/v1/config").catch(() => ({})),
     ]);
     state.liveConfig = cfg;
+    state.selfId = ident.node_id || "";
     const entries = map.map || [];
     const idIndex = new Map();
     entries.forEach((e, i) => idIndex.set(e.id, i));
+    if (state.selfId && !idIndex.has(state.selfId)) {
+      entries.push({ id: state.selfId, parent: "" });
+      idIndex.set(state.selfId, entries.length - 1);
+    }
+    state.selfIndex = idIndex.has(state.selfId) ? idIndex.get(state.selfId) : -1;
     const nodes = entries.map((e, i) => ({
       i, id: e.id,
       parent: idIndex.has(e.parent) ? idIndex.get(e.parent) : -1,
@@ -1147,6 +1172,7 @@
   };
   $("pingSelected").onclick = pingPair;
   $("swapPair").onclick = () => {
+    if (state.live) return toast("source is fixed to this node", true);
     const from = $("fromNode").value, to = $("toNode").value;
     $("fromNode").value = to;
     $("toNode").value = from;
@@ -1479,17 +1505,22 @@
     const selected = isSelected(node.i);
     const hover = state.hover === node.i;
     const root = node.parent < 0;
+    const self = state.live && node.id === state.selfId;
     const r = selected ? 18 : hover ? 16 : 14;
     ctx.save();
     const glow = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, r * 2.6);
-    glow.addColorStop(0, root
-      ? "rgba(255,199,107,.42)"
-      : (selected ? "rgba(82,229,255,.45)" : "rgba(157,123,255,.22)"));
+    glow.addColorStop(0, self
+      ? "rgba(85,242,168,.48)"
+      : (root ? "rgba(255,199,107,.42)"
+              : (selected ? "rgba(82,229,255,.45)" : "rgba(157,123,255,.22)")));
     glow.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = glow;
     ctx.beginPath(); ctx.arc(p.x, p.y, r * 2.6, 0, Math.PI * 2); ctx.fill();
     const grad = ctx.createLinearGradient(p.x - r, p.y - r, p.x + r, p.y + r);
-    if (root) {
+    if (self) {
+      grad.addColorStop(0, "#b6ffd9");
+      grad.addColorStop(1, "#2fd88b");
+    } else if (root) {
       grad.addColorStop(0, selected ? "#ffe7a8" : "#ffd77d");
       grad.addColorStop(1, selected ? "#e0a84e" : "#b97a2c");
     } else {
@@ -1501,16 +1532,16 @@
     ctx.lineWidth = selected ? 2 : 1;
     ctx.strokeStyle = "rgba(7,10,18,.85)";
     ctx.stroke();
-    if (root) {
-      ctx.setLineDash([2, 4]);
-      ctx.lineWidth = 1.4;
-      ctx.strokeStyle = "rgba(255,199,107,.8)";
+    if (self || root) {
+      ctx.setLineDash(self ? [] : [2, 4]);
+      ctx.lineWidth = self ? 2 : 1.4;
+      ctx.strokeStyle = self ? "rgba(85,242,168,.95)" : "rgba(255,199,107,.8)";
       ctx.beginPath(); ctx.arc(p.x, p.y, r + 6, 0, Math.PI * 2); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = "rgba(255,199,107,.9)";
+      ctx.fillStyle = self ? "rgba(85,242,168,.95)" : "rgba(255,199,107,.9)";
       ctx.font = "8px ui-monospace, Menlo, Consolas, monospace";
       ctx.textAlign = "center";
-      ctx.fillText("ROOT", p.x, p.y - r - 10);
+      ctx.fillText(self ? "YOU" : "ROOT", p.x, p.y - r - 10);
     }
     if (p.flash && now - p.flash.at < 650) {
       const t = (now - p.flash.at) / 650;
