@@ -136,6 +136,10 @@ struct jnet_transport_ops {
 JNET_API const jnet_transport_ops *jnet_transport_tcp(void);
 /* Reliable ordered message transport over UDP with fragmentation. */
 JNET_API const jnet_transport_ops *jnet_transport_udp(void);
+/* QUIC transport when jnet was built with ngtcp2; NULL otherwise. */
+JNET_API const jnet_transport_ops *jnet_transport_quic(void);
+/* 1 when this build includes the built-in QUIC provider. */
+JNET_API int jnet_transport_has_quic(void);
 JNET_API const jnet_transport_ops *jnet_transport_default(void);
 JNET_API const jnet_transport_ops *
 jnet_transport_ops_for(jnet_transport_kind kind);

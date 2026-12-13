@@ -8,21 +8,59 @@ jnet не привязан к TCP на уровне узла. Прямые ли�
 ```text
 tcp  — дефолт
 udp  — reliable message-транспорт с фрагментацией и ACK
+quic — QUIC v1 через ngtcp2 (если собран)
 ```
 
 Выбор:
 
 ```json
 {
-  "transport": "udp"
+  "transport": "quic"
 }
 ```
 
 или:
 
 ```sh
-jnet stack --transport udp
+jnet stack --transport quic
 ```
+
+## Сборка QUIC
+
+QUIC-провайдер включён автоматически, если найдены `libngtcp2` и
+`libngtcp2_crypto_ossl` (pkg-config) и OpenSSL 3.5+:
+
+```sh
+cmake -S . -B build -DJNET_QUIC=ON
+```
+
+`JNET_QUIC` принимает `AUTO` (по умолчанию), `ON` и `OFF`.
+
+```c
+jnet_transport_has_quic();   /* 1, если провайдер собран */
+jnet_transport_quic();       /* ops или NULL */
+```
+
+Внешний провайдер, зарегистрированный через `jnet_transport_register()`,
+по-прежнему имеет приоритет над встроенным QUIC.
+
+На Linux нужны `libngtcp2-dev` и `libngtcp2-crypto-ossl-dev`; на Windows —
+пакет `mingw-w64-x86_64-ngtcp2`; на macOS — `brew install ngtcp2`.
+
+## QUIC
+
+QUIC-адаптер:
+
+- использует TLS 1.3 и ALPN `jnet1`;
+- держит один двунаправленный stream на соединение;
+- упаковывает сообщения в 4-байтовый length-prefix;
+- полагается на congestion control, retransmit и ordering самого QUIC;
+- выполняет jnet link handshake поверх QUIC, поэтому peer authentication
+  остаётся end-to-end;
+- переподключается после разрыва исходящего линка.
+
+TLS-сертификат listener’а генерируется эфемерно; доверие к узлу
+устанавливается jnet link handshake, а не X.509.
 
 ## Интерфейс
 
@@ -68,8 +106,9 @@ jnet_transport_ops_for(JNET_TRANSPORT_QUIC) == my_quic_ops
 - TCP/UDP переопределить нельзя;
 - регистрация выполняется до создания узлов.
 
-Так QUIC можно подключать отдельной библиотекой, не добавляя зависимость в
-дефолтную сборку jnet.
+Так можно подключать альтернативный QUIC или другой транспорт отдельной
+библиотекой. Встроенный QUIC использует тот же интерфейс и не требует
+изменений в ядре.
 
 ## UDP
 

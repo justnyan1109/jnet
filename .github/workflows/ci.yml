@@ -20,7 +20,10 @@ jobs:
         with:
           submodules: recursive
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libssl-dev pkg-config
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libssl-dev pkg-config \
+            libngtcp2-dev libngtcp2-crypto-ossl-dev
       - name: Install liboqs
         run: ./tools/ci-install-liboqs.sh
       - name: Configure
@@ -46,7 +49,8 @@ jobs:
       - name: Install dependencies
         run: >
           sudo apt-get update &&
-          sudo apt-get install -y ninja-build libssl-dev liburing-dev pkg-config
+          sudo apt-get install -y ninja-build libssl-dev liburing-dev \
+            pkg-config libngtcp2-dev libngtcp2-crypto-ossl-dev
       - name: Install liboqs
         run: ./tools/ci-install-liboqs.sh
       - name: Configure
@@ -78,7 +82,10 @@ jobs:
         with:
           submodules: recursive
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libssl-dev pkg-config
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libssl-dev pkg-config \
+            libngtcp2-dev libngtcp2-crypto-ossl-dev
       - name: Install liboqs
         run: ./tools/ci-install-liboqs.sh
       - name: Configure
@@ -115,6 +122,8 @@ jobs:
             mingw-w64-x86_64-cmake
             mingw-w64-x86_64-ninja
             mingw-w64-x86_64-openssl
+            mingw-w64-x86_64-ngtcp2
+            mingw-w64-x86_64-pkgconf
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja
@@ -138,7 +147,7 @@ jobs:
         with:
           submodules: recursive
       - name: Install dependencies
-        run: brew install ninja openssl@3
+        run: brew install ninja openssl@3 ngtcp2 pkg-config
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja

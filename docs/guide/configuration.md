@@ -141,7 +141,7 @@ Cover-трафик и задержка — **opt-in**. По умолчанию �
 | `routing` | `ironwood` | основной backend |
 | `routing` | `tree_dht` | эталонное дерево + DHT |
 | `routing` | `tree_flood` | эталонное дерево + flood |
-| `transport` | `tcp` | прямой транспорт; `udp` — reliable UDP-адаптер |
+| `transport` | `tcp` | `tcp`, `udp` или `quic` (если собран с ngtcp2) |
 | `disable_bloom_data` | bool | отключить Bloom-подсказки |
 | `disable_route_ack` | bool | не ждать route-level ACK |
 | `disable_e2e` | bool | raw payload без E2E |
@@ -283,7 +283,7 @@ jnet stack --listen 7500 --transport udp \
   --stun-server stun.cloudflare.com:3478
 ```
 
-Поддерживаются `--transport tcp|udp`,
+Поддерживаются `--transport tcp|udp|quic`,
 `--routing ironwood|tree_dht|tree_flood`, `--blocklist PATH`, `--auto-punch`
 и `--stun-server HOST:PORT`. STUN печатает `external=IP:PORT` для
 UDP-listener'а.

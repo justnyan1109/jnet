@@ -2,6 +2,11 @@
 
 ## 0.2.7-dev — 2026-12-13
 
+- встроенный QUIC-транспорт на ngtcp2;
+- `jnet_transport_quic()` / `jnet_transport_has_quic()`;
+- `--transport quic` и JSON `"transport": "quic"`;
+- CMake-опция `JNET_QUIC=AUTO|ON|OFF`, по умолчанию `AUTO`;
+- QUIC собирается автоматически при наличии ngtcp2 и OpenSSL 3.5+;
 - fuzz-цель `fuzz_stun` с corpus seed;
 - `fuzz_node_channel` периодически направляет вход в candidate parser;
 - fuzz CI собирает и прогоняет новые цели.

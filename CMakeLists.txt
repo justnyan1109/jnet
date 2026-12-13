@@ -20,6 +20,9 @@ option(JNET_BUILD_TOOLS "Build demo tools" ON)
 option(JNET_BUILD_NETSTACK "Build jnet-stack (userspace lwIP netstack)" OFF)
 option(JNET_BUILD_FUZZERS "Build libFuzzer targets (Clang)" OFF)
 option(JNET_IO_URING "Build the liburing io_uring backend (Linux only)" OFF)
+set(JNET_QUIC "AUTO" CACHE STRING
+    "Build the ngtcp2-based QUIC transport (AUTO, ON, OFF)")
+set_property(CACHE JNET_QUIC PROPERTY STRINGS AUTO ON OFF)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -120,10 +123,45 @@ target_include_directories(jnet
 )
 
 if(JNET_CRYPTO_OPENSSL)
-    find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
+    find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto SSL)
     target_sources(jnet PRIVATE src/crypto/openssl.c)
     target_link_libraries(jnet PRIVATE OpenSSL::Crypto)
     target_compile_definitions(jnet PRIVATE JNET_CRYPTO_OPENSSL=1)
+endif()
+
+set(JNET_QUIC_BUILT OFF)
+if(NOT JNET_QUIC STREQUAL "OFF")
+    if(NOT JNET_CRYPTO_OPENSSL)
+        if(JNET_QUIC STREQUAL "ON")
+            message(FATAL_ERROR "JNET_QUIC requires JNET_CRYPTO_OPENSSL")
+        endif()
+        message(STATUS "QUIC transport: disabled (needs OpenSSL)")
+    else()
+        find_package(PkgConfig QUIET)
+        if(PkgConfig_FOUND)
+            pkg_check_modules(NGTCP2 QUIET IMPORTED_TARGET
+                libngtcp2 libngtcp2_crypto_ossl)
+        endif()
+        include(CheckCSourceCompiles)
+        set(CMAKE_REQUIRED_LIBRARIES OpenSSL::SSL)
+        check_c_source_compiles(
+            "#include <openssl/ssl.h>\nint main(void){ (void)SSL_set_quic_tls_cbs; return 0; }"
+            JNET_QUIC_OPENSSL)
+        unset(CMAKE_REQUIRED_LIBRARIES)
+        if(NGTCP2_FOUND AND JNET_QUIC_OPENSSL)
+            target_sources(jnet PRIVATE src/transport/transport_quic.c)
+            target_link_libraries(jnet PRIVATE PkgConfig::NGTCP2 OpenSSL::SSL)
+            target_compile_definitions(jnet PRIVATE JNET_HAVE_QUIC=1)
+            set(JNET_QUIC_BUILT ON)
+            message(STATUS "QUIC transport: enabled (ngtcp2 ${NGTCP2_VERSION})")
+        elseif(JNET_QUIC STREQUAL "ON")
+            message(FATAL_ERROR
+                "JNET_QUIC=ON needs libngtcp2, libngtcp2_crypto_ossl and OpenSSL 3.5+")
+        else()
+            message(STATUS
+                "QUIC transport: disabled (needs ngtcp2 and OpenSSL 3.5+)")
+        endif()
+    endif()
 endif()
 
 if(JNET_CRYPTO_LIBOQS OR JNET_CRYPTO_LIBSODIUM)
@@ -223,6 +261,17 @@ if(JNET_BUILD_TESTS)
         endif()
         add_test(NAME ${test_name} COMMAND test_${test_name})
     endforeach()
+
+    if(JNET_QUIC_BUILT)
+        add_executable(test_quic tests/test_transport_quic.c)
+        target_link_libraries(test_quic PRIVATE jnet)
+        if(NOT MSVC)
+            target_compile_options(test_quic PRIVATE
+                -Wall -Wextra -Wpedantic -Wshadow
+            )
+        endif()
+        add_test(NAME quic COMMAND test_quic)
+    endif()
 
     if(JNET_BUILD_ALL_TESTS)
         set(JNET_EXTRA_TESTS

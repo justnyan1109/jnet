@@ -13,4 +13,8 @@ struct jnet_transport_listener {
     void *state;
 };
 
+#ifdef JNET_HAVE_QUIC
+const jnet_transport_ops *jnet_transport_quic_ops(void);
+#endif
+
 #endif /* JNET_TRANSPORT_INTERNAL_H */

@@ -31,7 +31,8 @@ jobs:
         run: |
           sudo apt-get update -o Acquire::Retries=3
           sudo apt-get install -y --no-install-recommends \
-            ninja-build libssl-dev pkg-config
+            ninja-build libssl-dev pkg-config patchelf \
+            libngtcp2-dev libngtcp2-crypto-ossl-dev
       - name: Install liboqs
         run: ./tools/ci-install-liboqs.sh
       - name: Configure
@@ -43,6 +44,7 @@ jobs:
           -DJNET_CRYPTO_OPENSSL=ON
           -DJNET_CRYPTO_LIBOQS=ON
           -DJNET_WARNINGS_AS_ERRORS=ON
+          -DJNET_QUIC=ON
       - name: Build library and tests
         run: cmake --build build -j4
       - name: Build tools
@@ -61,6 +63,12 @@ jobs:
           mkdir -p "dist/${NAME}"
           cp build/jnet build/jnet-daemon build/jnet-stack build/jnetctl \
              build/jnet-mesh build/jnet-node build/jnet-socks "dist/${NAME}/"
+          cp /usr/lib/x86_64-linux-gnu/libngtcp2*.so* "dist/${NAME}/" 2>/dev/null || true
+          cp /usr/lib/x86_64-linux-gnu/libssl.so* "dist/${NAME}/" 2>/dev/null || true
+          cp /usr/lib/x86_64-linux-gnu/libcrypto.so* "dist/${NAME}/" 2>/dev/null || true
+          for f in "dist/${NAME}"/jnet*; do
+            patchelf --set-rpath '$ORIGIN' "$f" 2>/dev/null || true
+          done
           cp -r examples docs LICENSE COPYING README.md CHANGELOG.md "dist/${NAME}/"
           mkdir -p "dist/${NAME}/licenses"
           cp third_party/lwip/COPYING "dist/${NAME}/licenses/lwip.txt"
@@ -102,6 +110,7 @@ jobs:
             mingw-w64-x86_64-ninja
             mingw-w64-x86_64-openssl
             mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-ngtcp2
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja
@@ -110,6 +119,7 @@ jobs:
           -DJNET_BUILD_NETSTACK=ON
           -DJNET_CRYPTO_OPENSSL=ON
           -DJNET_WARNINGS_AS_ERRORS=ON
+          -DJNET_QUIC=ON
       - name: Build library and tests
         run: cmake --build build -j4
       - name: Build tools
@@ -132,6 +142,8 @@ jobs:
              build/jnetctl.exe build/jnet-mesh.exe build/jnet-node.exe \
              build/jnet-socks.exe "dist/${NAME}/"
           cp /mingw64/bin/libcrypto-*.dll "dist/${NAME}/" 2>/dev/null || true
+          cp /mingw64/bin/libssl-*.dll "dist/${NAME}/" 2>/dev/null || true
+          cp /mingw64/bin/libngtcp2*.dll "dist/${NAME}/" 2>/dev/null || true
           cp -r examples docs LICENSE COPYING README.md CHANGELOG.md "dist/${NAME}/"
           mkdir -p "dist/${NAME}/licenses"
           cp third_party/lwip/COPYING "dist/${NAME}/licenses/lwip.txt"

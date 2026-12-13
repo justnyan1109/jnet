@@ -325,12 +325,14 @@ int main(void)
           jnet_transport_tcp());
     CHECK(jnet_transport_ops_for(JNET_TRANSPORT_UDP) ==
           jnet_transport_udp());
-    CHECK(jnet_transport_ops_for(JNET_TRANSPORT_QUIC) == NULL);
+    CHECK(jnet_transport_ops_for(JNET_TRANSPORT_QUIC) ==
+          (jnet_transport_has_quic() ? jnet_transport_quic() : NULL));
     CHECK(jnet_transport_register(&mock_quic) == JNET_OK);
     CHECK(jnet_transport_ops_for(JNET_TRANSPORT_QUIC) == &mock_quic);
     CHECK(jnet_transport_register(&mock_quic) == JNET_ERR_EXISTS);
     CHECK(jnet_transport_unregister(&mock_quic) == JNET_OK);
-    CHECK(jnet_transport_ops_for(JNET_TRANSPORT_QUIC) == NULL);
+    CHECK(jnet_transport_ops_for(JNET_TRANSPORT_QUIC) ==
+          (jnet_transport_has_quic() ? jnet_transport_quic() : NULL));
     CHECK(jnet_transport_default() == jnet_transport_tcp());
     CHECK(run_case(jnet_transport_tcp()) == 0);
     set_test_env("JNET_UDP_LOSS_PPM", "50000");

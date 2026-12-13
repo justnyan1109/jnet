@@ -411,7 +411,9 @@ static int cmd_config(int argc, char **argv)
            cfg.announce_interval_ms, cfg.heartbeat_interval_ms,
            cfg.parent_timeout_ms, (unsigned)cfg.max_streams,
            (unsigned)cfg.max_keys, cfg.key_ttl_ms, cfg.routing,
-           cfg.transport == JNET_TRANSPORT_UDP ? "udp" : "tcp",
+           cfg.transport == JNET_TRANSPORT_UDP
+               ? "udp"
+               : (cfg.transport == JNET_TRANSPORT_QUIC ? "quic" : "tcp"),
            cfg.auto_punch ? "true" : "false", cfg.blocklist_file);
     return 0;
 }

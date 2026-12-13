@@ -450,6 +450,9 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
                 cfg->transport = JNET_TRANSPORT_TCP;
             } else if (strcmp(transport, "udp") == 0) {
                 cfg->transport = JNET_TRANSPORT_UDP;
+            } else if (strcmp(transport, "quic") == 0 &&
+                       jnet_transport_has_quic()) {
+                cfg->transport = JNET_TRANSPORT_QUIC;
             } else {
                 config_error(err, err_cap, "unknown transport");
                 free(json);

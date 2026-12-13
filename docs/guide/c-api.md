@@ -246,14 +246,21 @@ jnet_transport_get_stats(conn, &stats);
 
 Для TCP счётчики нулевые, для UDP — датаграммы, retransmit, дубли и dropped.
 
-Внешний провайдер, например QUIC, регистрируется при старте:
+Встроенный QUIC-провайдер доступен через:
+
+```c
+const jnet_transport_ops *ops = jnet_transport_quic();
+int built = jnet_transport_has_quic();
+```
+
+Он собирается автоматически при наличии ngtcp2 и OpenSSL 3.5+
+(`JNET_QUIC=AUTO`). Внешний провайдер того же kind регистрируется при старте:
 
 ```c
 jnet_transport_register(my_quic_ops);
 ```
 
-После этого его можно выбрать через `JNET_TRANSPORT_QUIC`. TCP и UDP нельзя
-переопределить; зависимости QUIC в дефолтную сборку не попадают.
+и имеет приоритет над встроенным. TCP и UDP переопределить нельзя.
 
 ## Ошибки
 

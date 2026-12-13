@@ -55,6 +55,20 @@ jnet_status jnet_transport_unregister(const jnet_transport_ops *ops)
     return JNET_ERR_NOT_FOUND;
 }
 
+const jnet_transport_ops *jnet_transport_quic(void)
+{
+#ifdef JNET_HAVE_QUIC
+    return jnet_transport_quic_ops();
+#else
+    return NULL;
+#endif
+}
+
+int jnet_transport_has_quic(void)
+{
+    return jnet_transport_quic() != NULL;
+}
+
 const jnet_transport_ops *jnet_transport_ops_for(jnet_transport_kind kind)
 {
     size_t i;
@@ -67,10 +81,14 @@ const jnet_transport_ops *jnet_transport_ops_for(jnet_transport_kind kind)
     default:
         break;
     }
+    /* External providers may override the built-in QUIC adapter. */
     for (i = 0; i < g_transport_count; ++i) {
         if (g_transports[i]->kind == kind) {
             return g_transports[i];
         }
+    }
+    if (kind == JNET_TRANSPORT_QUIC) {
+        return jnet_transport_quic();
     }
     return NULL;
 }
