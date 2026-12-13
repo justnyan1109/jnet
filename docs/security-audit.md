@@ -163,6 +163,14 @@ cmake --build build -j4
 ctest --test-dir build --output-on-failure -j4
 ```
 
+Или через пресет:
+
+```sh
+cmake --preset hardening
+cmake --build --preset hardening
+ctest --preset hardening
+```
+
 Зависимости и лицензии: OpenSSL, liboqs (опционально), libsodium
 (опционально), ngtcp2 (опционально), lwIP, Ironwood, wintun. Версии
 фиксируются CI и release workflow. Полный список — [dependencies.md](dependencies.md).

@@ -38,13 +38,24 @@
       "cacheVariables": {
         "CMAKE_C_COMPILER": "C:/msys64/clang64/bin/clang.exe"
       }
+    },
+    {
+      "name": "hardening",
+      "displayName": "Release + hardening flags",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build-hardening",
+      "cacheVariables": {
+        "JNET_HARDENING": "ON",
+        "JNET_BUILD_ALL_TESTS": "ON"
+      }
     }
   ],
   "buildPresets": [
     { "name": "release", "configurePreset": "release" },
     { "name": "release-mingw", "configurePreset": "release-mingw" },
     { "name": "release-ucrt", "configurePreset": "release-ucrt" },
-    { "name": "release-clang", "configurePreset": "release-clang" }
+    { "name": "release-clang", "configurePreset": "release-clang" },
+    { "name": "hardening", "configurePreset": "hardening" }
   ],
   "testPresets": [
     {
@@ -57,6 +68,12 @@
     {
       "name": "full",
       "configurePreset": "release",
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 4 }
+    },
+    {
+      "name": "hardening",
+      "configurePreset": "hardening",
       "output": { "outputOnFailure": true },
       "execution": { "jobs": 4 }
     }
