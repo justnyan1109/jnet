@@ -56,6 +56,9 @@ typedef struct jnet_app_config {
 
     jnet_transport_kind transport; /* 0 selects TCP */
     jnet_node_routing routing;     /* 0 selects Ironwood */
+    /* Skip route-level DATA_ACK. Useful for app channels over TCP/QUIC or
+     * when the application provides its own delivery receipt. */
+    uint8_t disable_route_ack;
 
     /* Local capability annotation published through the map. Only
      * JNET_MAP_FLAG_CAP_MASK bits are accepted. */

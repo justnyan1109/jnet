@@ -33,7 +33,7 @@
  * ratchet chain (bounded) and treat the missing frames as lost; the higher
  * layers retransmit them as new session frames.
  */
-#define SESSION_RESYNC_MAX       8192u
+#define SESSION_RESYNC_MAX       1024u
 
 typedef struct session_writer {
     uint8_t *buf;

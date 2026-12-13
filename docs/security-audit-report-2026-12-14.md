@@ -14,8 +14,8 @@ session resync CPU, Windows ACL для identity-файла и известные
 ```text
 critical: 1 (fixed)
 high:     1 (fixed)
-medium:   4 (fixed) + 1 open (Windows ACL)
-low:      4 (fixed) + 3 open/info
+medium:   5 (fixed) + 1 open (UDP ACK)
+low:      5 (fixed) + 2 open/info
 ```
 
 ## Метод
@@ -138,17 +138,18 @@ Windows использует `_wopen` с owner read/write.
 On-path наблюдатель может инжектировать ACK. Link AEAD защищает payload,
 но не сам ACK. Рекомендация: MAC на ACK-кадр или перенос ACK под link AEAD.
 
-### O-2. Session resync — CPU DoS от аутентифицированного peer — low/medium
+### O-2. Session resync — CPU DoS от аутентифицированного peer — fixed
 
-`SESSION_RESYNC_MAX = 8192`: peer может одним кадром с большим counter
-заставить до 8192 последовательных HKDF-операций. Рекомендация: снизить
-лимит, добавить rate limit на resync или требовать re-handshake.
+`SESSION_RESYNC_MAX` снижен с 8192 до 1024 HKDF-операций на кадр. Этого
+достаточно для потери серии сообщений, но ограничивает работу, которую
+peer может навязать одним кадром.
 
-### O-3. Windows identity ACL — medium
+### O-3. Windows identity ACL — fixed
 
-На POSIX файл получает 0600. На Windows `_wopen` задаёт атрибуты, но не
-явный DACL; доступ зависит от унаследованных ACL каталога. Рекомендация:
-явно ставить DACL «только текущий пользователь» через `SetSecurityInfo`.
+Перед rename на temp-файл ставится explicit DACL только для текущего
+пользователя (`SetNamedSecurityInfoW` с `PROTECTED_DACL_SECURITY_INFORMATION`).
+Ошибка установки ACL теперь отменяет сохранение, не оставляя файл с
+унаследованными правами.
 
 ### O-4. CLI tools используют `atoi`/`strtoul` без строгой проверки — low
 
@@ -179,7 +180,7 @@ On-path наблюдатель может инжектировать ACK. Link A
 
 - fast: **56/56**;
 - Linux full: **69/69**;
-- Windows full: **58/58**;
+- Windows full: **58/58**, включая запись identity-файла с DACL;
 - hardening Linux/Windows: зелёные;
 - live API CORS/token: проверено.
 

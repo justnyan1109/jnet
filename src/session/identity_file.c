@@ -7,6 +7,7 @@
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <aclapi.h>
 #include <fcntl.h>
 #include <io.h>
 #include <sys/stat.h>
@@ -349,6 +350,62 @@ static void id_remove_file(const char *path)
     }
 }
 
+static int id_restrict_acl(const char *path)
+{
+    wchar_t *w = id_wide_path(path);
+    HANDLE token = NULL;
+    TOKEN_USER *user = NULL;
+    EXPLICIT_ACCESSW access;
+    PACL acl = NULL;
+    DWORD len = 0;
+    int ok = 0;
+
+    if (w == NULL) {
+        return 0;
+    }
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+        goto done;
+    }
+    (void)GetTokenInformation(token, TokenUser, NULL, 0, &len);
+    if (len == 0) {
+        goto done;
+    }
+    user = (TOKEN_USER *)malloc(len);
+    if (user == NULL) {
+        goto done;
+    }
+    if (!GetTokenInformation(token, TokenUser, user, len, &len)) {
+        goto done;
+    }
+    memset(&access, 0, sizeof(access));
+    access.grfAccessPermissions = GENERIC_ALL;
+    access.grfAccessMode = SET_ACCESS;
+    access.grfInheritance = NO_INHERITANCE;
+    access.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    access.Trustee.TrusteeType = TRUSTEE_IS_USER;
+    access.Trustee.ptstrName = (LPWSTR)user->User.Sid;
+    if (SetEntriesInAclW(1, &access, NULL, &acl) != ERROR_SUCCESS) {
+        goto done;
+    }
+    if (SetNamedSecurityInfoW(w, SE_FILE_OBJECT,
+                              DACL_SECURITY_INFORMATION |
+                                  PROTECTED_DACL_SECURITY_INFORMATION,
+                              NULL, NULL, acl, NULL) == ERROR_SUCCESS) {
+        ok = 1;
+    }
+
+done:
+    if (acl != NULL) {
+        LocalFree(acl);
+    }
+    free(user);
+    if (token != NULL) {
+        CloseHandle(token);
+    }
+    free(w);
+    return ok;
+}
+
 static int id_replace_file(const char *tmp, const char *path)
 {
     wchar_t *wt = id_wide_path(tmp);
@@ -386,6 +443,12 @@ static FILE *id_open_write(const char *path)
 static void id_remove_file(const char *path)
 {
     (void)remove(path);
+}
+
+static int id_restrict_acl(const char *path)
+{
+    (void)path;
+    return 1; /* the temp file is created with 0600 on POSIX */
 }
 
 static int id_replace_file(const char *tmp, const char *path)
@@ -490,6 +553,10 @@ jnet_status jnet_identity_save(const char *path,
         goto done;
     }
     file = NULL;
+    if (!id_restrict_acl(tmp_path)) {
+        status = JNET_ERR_IO;
+        goto done;
+    }
     if (!id_replace_file(tmp_path, path)) {
         status = JNET_ERR_IO;
         goto done;
@@ -618,10 +685,12 @@ jnet_status jnet_identity_rotate(const char *path, const char *passphrase,
         return JNET_ERR_NOMEM;
     }
     sprintf(backup, "%s.bak", path);
+    (void)id_restrict_acl(path);
     if (!id_replace_file(path, backup)) {
         status = JNET_ERR_IO;
         goto done;
     }
+    (void)id_restrict_acl(backup);
     status = jnet_identity_save(path, &next, passphrase, config);
     if (status != JNET_OK) {
         (void)id_replace_file(backup, path);

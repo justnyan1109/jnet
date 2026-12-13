@@ -93,7 +93,14 @@ int main(void)
     CHECK(jnet_node_listen(node_a, 0, &port) == JNET_OK);
     CHECK(jnet_node_connect(node_b, "127.0.0.1", port) == JNET_OK);
     end = test_now_ms() + 5000;
-    while (test_now_ms() < end && jnet_node_peer_count(node_a) != 1) {
+    for (;;) {
+        if (jnet_node_peer_count(node_a) == 1 &&
+            jnet_node_list_peers(node_a, &info, 1) == 1 && info.up) {
+            break;
+        }
+        if (test_now_ms() >= end) {
+            break;
+        }
         pair_step(&p);
     }
     CHECK(jnet_node_peer_count(node_a) == 1);

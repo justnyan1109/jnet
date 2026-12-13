@@ -27,6 +27,8 @@
   внутренний аудит: findings, fixes и открытые риски.
 - [dependencies.md](dependencies.md) — зависимости, лицензии, release-упаковка.
 - [performance.md](performance.md) — бюджеты, бенчмарки, profiling.
+- [performance-audit-2026-12-14.md](performance-audit-2026-12-14.md) — замеры
+  idle-трафика, per-message overhead, памяти и маршрутизации.
 - [../SECURITY.md](../SECURITY.md) — как сообщать об уязвимостях.
 - [plan.md](plan.md) — согласованный план развития и границы работ.
 

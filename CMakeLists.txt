@@ -119,7 +119,7 @@ endif()
 target_sources(jnet PRIVATE src/route_os/route_os_common.c)
 
 if(WIN32)
-    target_link_libraries(jnet PRIVATE ws2_32)
+    target_link_libraries(jnet PRIVATE ws2_32 advapi32)
     if(NOT MSVC)
         # wintun.h uses MSVC #pragma warning and GetProcAddress casts trip
         # -Wcast-function-type; both are expected for a runtime-loaded DLL.
@@ -395,6 +395,17 @@ if(JNET_BUILD_TESTS)
         )
         if(JNET_WARNINGS_AS_ERRORS)
             target_compile_options(bench_route_memory PRIVATE -Werror)
+        endif()
+    endif()
+
+    add_executable(bench_traffic EXCLUDE_FROM_ALL tests/bench_traffic.c)
+    target_link_libraries(bench_traffic PRIVATE jnet)
+    if(NOT MSVC)
+        target_compile_options(bench_traffic PRIVATE
+            -Wall -Wextra -Wpedantic -Wshadow
+        )
+        if(JNET_WARNINGS_AS_ERRORS)
+            target_compile_options(bench_traffic PRIVATE -Werror)
         endif()
     endif()
 

@@ -75,6 +75,7 @@ jnet_status jnet_app_create(const jnet_app_config *config, jnet_app **out)
     node_config.io = config->io;
     node_config.transport = config->transport;
     node_config.routing = config->routing;
+    node_config.disable_route_ack = config->disable_route_ack != 0 ? 1u : 0u;
     node_config.bind_any = config->bind_any != 0 ? 1u : 0u;
     if (config->delivery_timeout_ms != 0) {
         node_config.delivery_timeout_ms = config->delivery_timeout_ms;

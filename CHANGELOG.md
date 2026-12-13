@@ -7,7 +7,10 @@
 - API-токен сравнивается constant-time, CORS разрешает только loopback и
   private-range origins;
 - security audit fixes: wire TLV length overflow, identity temp-file mode,
-  Argon2 ceiling, strict endpoint ports, size-arithmetic hardening;
+  Argon2 ceiling, strict endpoint ports, size-arithmetic hardening,
+  Windows identity DACL, session resync cap;
+- `jnet_app_config.disable_route_ack` для app-каналов;
+- `bench_traffic` и `docs/performance-audit-2026-12-14.md` — замеры трафика;
 - `docs/security-audit-report-2026-12-14.md` — findings и открытые риски;
 - `SECURITY.md`, `docs/security-audit.md`, `docs/dependencies.md` и
   `docs/performance.md` — политика раскрытия, scope аудита, зависимости,
