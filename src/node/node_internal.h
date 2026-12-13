@@ -380,6 +380,10 @@ struct jnet_node {
     jnet_node_nat_stats nat_stats;
     uint32_t candidate_tokens;
     jnet_time_ms candidate_last_ms;
+    uint32_t key_tokens;
+    jnet_time_ms key_last_ms;
+    uint64_t keys_seen;
+    uint64_t keys_dropped;
     jnet_time_ms last_cover_ms;
     jnet_map_entry map_prev[JNET_NODE_MAX_LINKS];
     size_t map_prev_count;

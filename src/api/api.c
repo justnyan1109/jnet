@@ -657,6 +657,7 @@ static int api_config(const jnet_api *api, char *body, size_t cap)
                     "\"parent_timeout_ms\":%u,\"stream_idle_ms\":%u,"
                     "\"delivery_timeout_ms\":%u,"
                     "\"rate_limit_candidate_pps\":%u,"
+                    "\"rate_limit_key_pps\":%u,"
                     "\"key_ttl_ms\":%u,\"max_links\":%u,"
                     "\"max_streams\":%u,\"max_keys\":%u,"
                     "\"disable_e2e\":%s,\"disable_sessions\":%s,"
@@ -671,6 +672,7 @@ static int api_config(const jnet_api *api, char *body, size_t cap)
                     (unsigned)s.stream_idle_ms,
                     (unsigned)s.delivery_timeout_ms,
                     (unsigned)s.rate_limit_candidate_pps,
+                    (unsigned)s.rate_limit_key_pps,
                     (unsigned)s.key_ttl_ms,
                     (unsigned)s.max_links, (unsigned)s.max_streams,
                     (unsigned)s.max_keys, s.disable_e2e ? "true" : "false",
@@ -840,6 +842,7 @@ static int api_metrics(const jnet_api *api, char *body, size_t cap)
     }
     {
         jnet_node_nat_stats nat = jnet_node_get_nat_stats(api->node);
+        jnet_node_rate_stats rate = jnet_node_get_rate_stats(api->node);
 
         if (!api_append(body, cap, &used,
                         "# HELP jnet_nat_candidates_received_total Candidate "
@@ -865,14 +868,24 @@ static int api_metrics(const jnet_api *api, char *body, size_t cap)
                         "# HELP jnet_nat_candidates_dropped_total Candidate "
                         "payloads dropped by the soft rate limit.\n"
                         "# TYPE jnet_nat_candidates_dropped_total counter\n"
-                        "jnet_nat_candidates_dropped_total{role=\"%s\"} %llu\n",
+                        "jnet_nat_candidates_dropped_total{role=\"%s\"} %llu\n"
+                        "# HELP jnet_key_records_seen_total Key records "
+                        "received before rate limiting.\n"
+                        "# TYPE jnet_key_records_seen_total counter\n"
+                        "jnet_key_records_seen_total{role=\"%s\"} %llu\n"
+                        "# HELP jnet_key_records_dropped_total Key records "
+                        "dropped by the soft rate limit.\n"
+                        "# TYPE jnet_key_records_dropped_total counter\n"
+                        "jnet_key_records_dropped_total{role=\"%s\"} %llu\n",
                         api->role,
                         (unsigned long long)nat.candidates_received, api->role,
                         (unsigned long long)nat.punch_attempts, api->role,
                         (unsigned long long)nat.relay_fallbacks, api->role,
                         (unsigned long long)nat.candidates_seen, api->role,
                         (unsigned long long)nat.candidates_sent, api->role,
-                        (unsigned long long)nat.candidates_dropped)) {
+                        (unsigned long long)nat.candidates_dropped,
+                        api->role, (unsigned long long)rate.keys_seen,
+                        api->role, (unsigned long long)rate.keys_dropped)) {
             return 0;
         }
     }

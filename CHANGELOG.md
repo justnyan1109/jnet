@@ -12,7 +12,10 @@
   счётчик `candidates_dropped`;
 - QUIC burst soak: 32 channel-сообщения без потерь и перестановок;
 - `jnet_node_nat_peer_state()` — IDLE/CHECKING/CONNECTED/RELAY для UI;
-- метрики `jnet_nat_candidates_{seen,sent,dropped}_total`.
+- `rate_limit.key_pps` и `jnet_node_get_rate_stats()`;
+- `jnet_node_app_input()` для custom transports и fuzzing;
+- метрики `jnet_nat_candidates_{seen,sent,dropped}_total` и
+  `jnet_key_records_{seen,dropped}_total`.
 
 ## 0.2.8 — 2026-12-13
 

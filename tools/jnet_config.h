@@ -83,6 +83,8 @@ typedef struct jnet_tool_config {
     int have_delivery_timeout;
     uint32_t rate_limit_candidate_pps;
     int have_rate_limit_candidate;
+    uint32_t rate_limit_key_pps;
+    int have_rate_limit_key;
     uint32_t idle_timeout_ms;
     int have_idle_timeout;
     uint32_t handshake_timeout_ms;

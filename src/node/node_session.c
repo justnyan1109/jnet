@@ -651,6 +651,16 @@ jnet_status jnet_node_channel_input(jnet_node *node, const jnet_node_id *src,
     return JNET_OK;
 }
 
+jnet_status jnet_node_app_input(jnet_node *node, const jnet_node_id *src,
+                                const uint8_t *data, size_t len)
+{
+    if (node == NULL || src == NULL || (data == NULL && len != 0)) {
+        return JNET_ERR_INVALID;
+    }
+    (void)node_handle_app(node, src, &node->self, data, len, 0);
+    return JNET_OK;
+}
+
 static node_e2e *node_e2e_at(jnet_node *node, size_t pos)
 {
     return &node->e2e[(node->e2e_head + pos) % NODE_MAX_E2E];

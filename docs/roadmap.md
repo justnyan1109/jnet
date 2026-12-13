@@ -229,9 +229,9 @@ ngtcp2/OpenSSL DLL (Windows); Windows-пакет проверен по зави�
 Решение: добавить мягкие лимиты по умолчанию, но не делать их обязательной
 политикой.
 
-Сделано: `rate_limit.candidate_pps` для входящих NAT candidates,
-`candidates_dropped` в статистике. Лимиты lookup/announce и квоты key gossip
-остаются.
+Сделано: `rate_limit.candidate_pps` для входящих NAT candidates и
+`rate_limit.key_pps` для key-записей, `jnet_node_get_rate_stats()` и
+метрики. Лимиты lookup/announce остаются.
 
 ### R7. CI-флейки
 

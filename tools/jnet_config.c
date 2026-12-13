@@ -316,6 +316,15 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
         cfg->rate_limit_candidate_pps = (uint32_t)value;
         cfg->have_rate_limit_candidate = 1;
     }
+    if (jnet_json_get_uint64(json, "rate_limit.key_pps", &value)) {
+        if (value > 65535u) {
+            config_error(err, err_cap, "rate_limit.key_pps out of range");
+            free(json);
+            return 0;
+        }
+        cfg->rate_limit_key_pps = (uint32_t)value;
+        cfg->have_rate_limit_key = 1;
+    }
     if (jnet_json_get_uint64(json, "path_delay_max_ms", &value)) {
         if (value > 0xffffffffu) {
             config_error(err, err_cap, "path_delay_max_ms out of range");
@@ -547,6 +556,9 @@ void jnet_tool_config_apply_node(const jnet_tool_config *cfg,
     if (cfg->have_rate_limit_candidate) {
         node_cfg->rate_limit_candidate_pps =
             (uint16_t)cfg->rate_limit_candidate_pps;
+    }
+    if (cfg->have_rate_limit_key) {
+        node_cfg->rate_limit_key_pps = (uint16_t)cfg->rate_limit_key_pps;
     }
     if (cfg->have_idle_timeout) {
         node_cfg->idle_timeout_ms = cfg->idle_timeout_ms;

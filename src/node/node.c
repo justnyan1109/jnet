@@ -121,6 +121,34 @@ size_t node_build_key_record(const uint8_t *sig, size_t sig_len,
     return need;
 }
 
+static int node_key_rate_allow(jnet_node *node, jnet_time_ms now)
+{
+    uint32_t pps = node->cfg.rate_limit_key_pps;
+
+    if (pps == 0) {
+        return 1;
+    }
+    if (node->key_last_ms == 0) {
+        node->key_last_ms = now;
+        node->key_tokens = pps;
+    } else if (now > node->key_last_ms) {
+        uint64_t elapsed = now - node->key_last_ms;
+        uint64_t add = (elapsed * pps) / 1000u;
+
+        if (add != 0) {
+            uint64_t total = (uint64_t)node->key_tokens + add;
+
+            node->key_tokens = total > pps ? pps : (uint32_t)total;
+            node->key_last_ms += (jnet_time_ms)((add * 1000u) / pps);
+        }
+    }
+    if (node->key_tokens == 0) {
+        return 0;
+    }
+    --node->key_tokens;
+    return 1;
+}
+
 int node_handle_app(jnet_node *node, const jnet_node_id *src,
                            const jnet_node_id *dst, const uint8_t *data,
                            size_t len, int via_session)
@@ -133,6 +161,11 @@ int node_handle_app(jnet_node *node, const jnet_node_id *src,
         return 1;
     }
     if (node_is_key_record(data, len)) {
+        ++node->keys_seen;
+        if (!node_key_rate_allow(node, node_now(node))) {
+            ++node->keys_dropped;
+            return 1;
+        }
         if (data[5] == 1u) {
             node_key_chunk(node, src, data, len, node_now(node));
         } else {
@@ -415,11 +448,26 @@ jnet_node_settings jnet_node_get_settings(const jnet_node *node)
             ? node->cfg.delivery_timeout_ms
             : (jnet_time_ms)NODE_DELIVERY_TIMEOUT_MS;
     settings.rate_limit_candidate_pps = node->cfg.rate_limit_candidate_pps;
+    settings.rate_limit_key_pps = node->cfg.rate_limit_key_pps;
     settings.kem_alg = node->cfg.kem_alg;
     settings.aead_alg = node->cfg.aead_alg;
     settings.hash_alg = node->cfg.hash_alg;
     settings.kdf_alg = node->cfg.kdf_alg;
     return settings;
+}
+
+jnet_node_rate_stats jnet_node_get_rate_stats(const jnet_node *node)
+{
+    jnet_node_rate_stats stats;
+
+    memset(&stats, 0, sizeof(stats));
+    if (node != NULL) {
+        stats.candidates_seen = node->nat_stats.candidates_seen;
+        stats.candidates_dropped = node->nat_stats.candidates_dropped;
+        stats.keys_seen = node->keys_seen;
+        stats.keys_dropped = node->keys_dropped;
+    }
+    return stats;
 }
 
 jnet_status jnet_node_stun(const jnet_node *node, const char *server,
