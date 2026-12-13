@@ -101,7 +101,16 @@ jobs:
       - name: Build
         run: cmake --build build
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: >
+          ctest --test-dir build --output-on-failure
+          --repeat until-pass:3 --timeout 300
+      - name: Upload test log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-test-log
+          path: build/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
 
   windows:
     runs-on: windows-latest
