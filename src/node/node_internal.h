@@ -444,6 +444,9 @@ jnet_status node_policy_load(jnet_node *node);
 int node_handle_revocation(jnet_node *node, const jnet_node_id *src,
                            const uint8_t *data, size_t len);
 void node_gossip_tick(jnet_node *node, jnet_time_ms now);
+void node_map_tick(jnet_node *node, jnet_time_ms now);
+void node_delayed_tick(jnet_node *node, jnet_time_ms now);
+void node_cover_tick(jnet_node *node, jnet_time_ms now);
 void node_rev_message(const jnet_node_id *id, uint8_t out[14 + 32]);
 const node_key *node_find_key_entry(const jnet_node *node,
                                     const jnet_node_id *id);
