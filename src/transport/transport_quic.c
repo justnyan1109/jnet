@@ -1027,7 +1027,11 @@ static void quic_process_packet(quic_conn *conn, const uint8_t *data,
                               quic_now_ts());
     if (rv != 0) {
         if (rv == NGTCP2_ERR_DRAINING || rv == NGTCP2_ERR_CLOSING) {
-            conn->closed = 1;
+            if (conn->outbound) {
+                quic_fail(conn, JNET_ERR_IO);
+            } else {
+                conn->closed = 1;
+            }
         } else {
             conn->failed = 1;
         }

@@ -46,6 +46,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 add_library(jnet
+    src/jnet/abi.c
     src/jnet/status.c
     src/jnet/alloc.c
     src/jnet/address.c
@@ -247,7 +248,7 @@ endif()
 if(JNET_BUILD_TESTS)
     enable_testing()
     set(JNET_FAST_TESTS
-        types crypto crypto_backends crypto_compose sigpipe route wire stream
+        abi types crypto crypto_backends crypto_compose sigpipe route wire stream
         stream_ooo stream_loss transport stun node_policy reactor io completion locator ironwood_codec sim path_seq
         lookup_throttle route_full bloom dht dht_lookup dht_iter dht_msg
         fuzz_wire fuzz_route fuzz_session)

@@ -1,6 +1,7 @@
 #ifndef JNET_H
 #define JNET_H
 
+#include "jnet/abi.h"
 #include "jnet/address.h"
 #include "jnet/api.h"
 #include "jnet/alloc.h"
