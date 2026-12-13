@@ -311,6 +311,9 @@
       </div>
       <div class="grid2" style="margin-top:8px">
         <button id="converge">converge</button>
+        <button id="recompute">recompute</button>
+      </div>
+      <div class="grid2" style="margin-top:8px">
         <button class="danger" id="reset">reset</button>
       </div>
     </section>
@@ -910,6 +913,12 @@
         ++state.liveStats.sent;
         animatePath(pathBetween(src, dst), "#52e5ff", ev.len);
         break;
+      case "link_send":
+      case "link_recv":
+        ++state.liveStats.sent;
+        animatePath(pathBetween(src, dst),
+                    packetStyle(ev.pkt).color, ev.len);
+        break;
       case "deliver":
         ++state.liveStats.delivered;
         flash(dst >= 0 ? dst : src);
@@ -1285,6 +1294,17 @@
     if (state.live) return toast("live API is read-only", true);
     try { const r = await api("/api/converge", {}); log("system", `converged in ${r.elapsed_ms} ms`); await refresh(); }
     catch (err) { toast(err.message, true); }
+  };
+  $("recompute").onclick = async () => {
+    if (state.live) return toast("live API is read-only", true);
+    try {
+      await api("/api/recompute", {});
+      state.eventsSince = 0;
+      state.selection.clear();
+      state.selected = null;
+      log("system", "routing recomputed from the current topology");
+      await refresh();
+    } catch (err) { toast(err.message, true); }
   };
   $("linkMode").onclick = () => {
     if (state.live) return toast("live API is read-only", true);

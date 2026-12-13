@@ -21,6 +21,7 @@
 
 #define SIM_MAX_EVENTS 4096
 #define SIM_MAX_NODES 512
+#define SIM_SNAPSHOT_LINKS 4096
 #define HTTP_MAX_CONNS 16
 #define HTTP_REQ_MAX 16384
 #define HTTP_RESP_MAX (256u * 1024u)
@@ -853,6 +854,65 @@ static void handle_reset(sim_state *st, http_conn *conn, const char *body)
                "{\"ok\":true}");
 }
 
+static void handle_recompute(sim_state *st, http_conn *conn)
+{
+    jnet_node_id ids[SIM_MAX_NODES];
+    jnet_sim_link_info links[SIM_SNAPSHOT_LINKS];
+    int node_map[SIM_MAX_NODES];
+    int node_count = 0;
+    int link_count = 0;
+    int i;
+
+    for (i = 0; i < SIM_MAX_NODES; ++i) {
+        node_map[i] = -1;
+    }
+    for (i = 0; i < jnet_sim_node_slots(st->sim); ++i) {
+        jnet_sim_node_info node;
+
+        if (jnet_sim_get_node(st->sim, i, &node) &&
+            node_count < SIM_MAX_NODES) {
+            node_map[i] = node_count;
+            ids[node_count++] = node.id;
+        }
+    }
+    for (i = 0; i < jnet_sim_link_count(st->sim) &&
+                link_count < SIM_SNAPSHOT_LINKS; ++i) {
+        jnet_sim_link_info link;
+
+        if (jnet_sim_get_link(st->sim, i, &link) &&
+            link.a >= 0 && link.a < SIM_MAX_NODES &&
+            link.b >= 0 && link.b < SIM_MAX_NODES &&
+            node_map[link.a] >= 0 && node_map[link.b] >= 0) {
+            link.a = node_map[link.a];
+            link.b = node_map[link.b];
+            links[link_count++] = link;
+        }
+    }
+    jnet_sim_destroy(st->sim);
+    st->sim = jnet_sim_create(st->tick_ms, st->latency_ms, NULL);
+    if (st->sim == NULL) {
+        http_json_error(conn, 500, "cannot rebuild sim");
+        return;
+    }
+    jnet_sim_set_event_cb(st->sim, on_sim_event, st);
+    jnet_sim_set_loss(st->sim, st->loss_ppm);
+    jnet_sim_set_duplicate(st->sim, st->duplicate_ppm);
+    jnet_sim_set_jitter(st->sim, st->jitter_ms);
+    jnet_sim_set_crypto(st->sim, st->crypto_delay_ms, st->crypto_overhead);
+    for (i = 0; i < node_count; ++i) {
+        (void)jnet_sim_add_node(st->sim, ids[i], st->algo);
+    }
+    for (i = 0; i < link_count; ++i) {
+        (void)jnet_sim_add_link_ex(st->sim, links[i].a, links[i].b,
+                                   links[i].latency_ms, links[i].loss_ppm);
+    }
+    memset(g_events, 0, sizeof(g_events));
+    g_event_last = 0;
+    (void)jnet_sim_converge(st->sim, 250, 5000, NULL);
+    http_reply(conn, 200, "OK", "application/json; charset=utf-8",
+               "{\"ok\":true}");
+}
+
 static void handle_converge(sim_state *st, http_conn *conn)
 {
     jnet_time_ms elapsed = 0;
@@ -900,6 +960,9 @@ static void http_dispatch(sim_state *st, http_conn *conn, const char *method,
         handle_params(st, conn, body);
     } else if (strcmp(path, "/api/reset") == 0 && strcmp(method, "POST") == 0) {
         handle_reset(st, conn, body);
+    } else if (strcmp(path, "/api/recompute") == 0 &&
+               strcmp(method, "POST") == 0) {
+        handle_recompute(st, conn);
     } else if (strcmp(path, "/api/converge") == 0 &&
                strcmp(method, "POST") == 0) {
         handle_converge(st, conn);

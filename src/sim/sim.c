@@ -775,6 +775,7 @@ jnet_status jnet_sim_converge(jnet_sim *sim, jnet_time_ms quiet_ms,
 {
     jnet_time_ms start;
     jnet_time_ms last_change;
+    jnet_time_ms settle_ms;
     uint64_t changes;
 
     if (sim == NULL) {
@@ -788,13 +789,14 @@ jnet_status jnet_sim_converge(jnet_sim *sim, jnet_time_ms quiet_ms,
     }
     start = sim->now;
     last_change = sim->now;
+    settle_ms = quiet_ms < 1500u ? 1500u : quiet_ms;
     changes = sim->stats.parent_changes;
     while (sim->now - start <= timeout_ms) {
         if (sim->stats.parent_changes != changes) {
             changes = sim->stats.parent_changes;
             last_change = sim->now;
         }
-        if (sim->now - last_change >= quiet_ms) {
+        if (sim->now - last_change >= settle_ms) {
             if (elapsed_ms != NULL) {
                 *elapsed_ms = sim->now - start;
             }

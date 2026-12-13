@@ -683,6 +683,8 @@ static const char *api_event_name(uint8_t type)
     case JNET_NODE_EVENT_LOOKUP:    return "lookup";
     case JNET_NODE_EVENT_LINK_UP:   return "link_up";
     case JNET_NODE_EVENT_LINK_DOWN: return "link_down";
+    case JNET_NODE_EVENT_LINK_SEND: return "link_send";
+    case JNET_NODE_EVENT_LINK_RECV: return "link_recv";
     default:                        return "unknown";
     }
 }
@@ -714,12 +716,12 @@ static int api_events(const jnet_api *api, char *body, size_t cap,
         if (!api_append(body, cap, &used,
                         "%s{\"seq\":%llu,\"at\":%llu,\"type\":\"%s\","
                         "\"src\":\"%s\",\"dst\":\"%s\",\"link\":%u,"
-                        "\"status\":%d,\"len\":%zu}",
+                        "\"status\":%d,\"len\":%zu,\"pkt\":%u}",
                         i == 0 ? "" : ",", (unsigned long long)events[i].seq,
                         (unsigned long long)events[i].at,
                         api_event_name(events[i].type), src, dst,
                         (unsigned)events[i].link, (int)events[i].status,
-                        events[i].len)) {
+                        events[i].len, (unsigned)events[i].packet_class)) {
             return 0;
         }
     }

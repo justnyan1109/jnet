@@ -341,6 +341,7 @@ typedef struct node_event {
     uint16_t link;
     uint16_t status;
     size_t len;
+    uint8_t packet_class;
 } node_event;
 
 struct jnet_node {
@@ -418,9 +419,24 @@ static jnet_time_ms node_now(const jnet_node *node)
     return node->tick_seen ? node->now_ms : node_clock_ms();
 }
 
+static uint8_t node_packet_class(const uint8_t *data, size_t len)
+{
+    if (data == NULL || len == 0) {
+        return 0;
+    }
+    if (len >= 2 && data[0] == 0xA7u) {
+        return (uint8_t)(0x80u | data[1]);
+    }
+    if (data[0] >= 1u && data[0] <= 6u) {
+        return data[0];
+    }
+    return 0;
+}
+
 static void node_event_emit(jnet_node *node, uint8_t type,
                             const jnet_node_id *src, const jnet_node_id *dst,
-                            uint16_t link, uint16_t status, size_t len)
+                            uint16_t link, uint16_t status, size_t len,
+                            uint8_t packet_class)
 {
     node_event *ev;
 
@@ -441,6 +457,7 @@ static void node_event_emit(jnet_node *node, uint8_t type,
     ev->link = link;
     ev->status = status;
     ev->len = len;
+    ev->packet_class = packet_class;
 }
 
 static node_link *node_link_by_id(jnet_node *node, jnet_link_id id)
@@ -659,6 +676,11 @@ static jnet_status node_send_cb(void *ctx, jnet_link_id link,
 
     if (transport == NULL || !transport->up) {
         return JNET_ERR_AGAIN;
+    }
+    if (transport->has_peer) {
+        node_event_emit(node, JNET_NODE_EVENT_LINK_SEND, &node->self,
+                        &transport->peer, link, 0, len,
+                        node_packet_class(data, len));
     }
     /* Keep FIFO order: once queued, new frames go behind the backlog. */
     if (transport->txq_len != 0) {
@@ -1958,7 +1980,8 @@ static void node_deliver_cb(void *ctx, const jnet_node_id *src,
     if (src != NULL && jnet_node_peer_blocked(node, src)) {
         return;
     }
-    node_event_emit(node, JNET_NODE_EVENT_DELIVER, src, dst, 0, 0, len);
+    node_event_emit(node, JNET_NODE_EVENT_DELIVER, src, dst, 0, 0, len,
+                    node_packet_class(data, len));
     if (node_channel_dispatch(node, src, data, len)) {
         return;
     }
@@ -1983,7 +2006,7 @@ static void node_lookup_cb(void *ctx, const jnet_node_id *dst,
     jnet_node *node = (jnet_node *)ctx;
 
     node_event_emit(node, JNET_NODE_EVENT_LOOKUP, &node->self, dst, 0,
-                    (uint16_t)status, path_len);
+                    (uint16_t)status, path_len, 0);
     if (node->cfg.on_lookup_done != NULL) {
         node->cfg.on_lookup_done(node->cfg.ctx, dst, request_id, status, path,
                                  path_len);
@@ -2502,7 +2525,7 @@ static void node_link_down(jnet_node *node, node_link *link, jnet_time_ms now)
         link->up = 0;
         node_event_emit(node, JNET_NODE_EVENT_LINK_DOWN,
                         link->has_peer ? &link->peer : NULL, NULL, link->id,
-                        0, 0);
+                        0, 0, 0);
         if (node->peer_count != 0) {
             --node->peer_count;
         }
@@ -2577,7 +2600,7 @@ static void node_link_up(jnet_node *node, node_link *link,
     if (!was_up) {
         ++node->peer_count;
         node_event_emit(node, JNET_NODE_EVENT_LINK_UP, &link->peer, NULL,
-                        link->id, 0, 0);
+                        link->id, 0, 0, 0);
         JNET_TRACE_ID_AT(now, "link_up", &link->peer);
         if (node->cfg.on_peer != NULL) {
             node->cfg.on_peer(node->cfg.ctx, &link->peer, 1);
@@ -2650,6 +2673,9 @@ static void node_tcp_message(void *ctx, const jnet_node_id *peer,
         return;
     }
     now = node_now(node);
+    node_event_emit(node, JNET_NODE_EVENT_LINK_RECV,
+                    link->has_peer ? &link->peer : NULL, &node->self,
+                    link->id, 0, len, node_packet_class(data, len));
     link->bytes_received += len;
     link->last_rx_ms = now;
     if (node_is_ctrl(data, len)) {
@@ -3215,7 +3241,8 @@ static jnet_status node_send_raw(jnet_node *node, const jnet_node_id *dst,
     uint64_t t0 = JNET_PROF_T0();
     jnet_status status;
 
-    node_event_emit(node, JNET_NODE_EVENT_SEND, &node->self, dst, 0, 0, len);
+    node_event_emit(node, JNET_NODE_EVENT_SEND, &node->self, dst, 0, 0, len,
+                    0);
     memset(&event, 0, sizeof(event));
     event.kind = JNET_ROUTE_EV_SEND;
     event.now_ms = node_now(node);

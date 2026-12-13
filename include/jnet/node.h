@@ -366,7 +366,9 @@ typedef enum jnet_node_event_type {
     JNET_NODE_EVENT_DELIVER,
     JNET_NODE_EVENT_LOOKUP,
     JNET_NODE_EVENT_LINK_UP,
-    JNET_NODE_EVENT_LINK_DOWN
+    JNET_NODE_EVENT_LINK_DOWN,
+    JNET_NODE_EVENT_LINK_SEND,
+    JNET_NODE_EVENT_LINK_RECV
 } jnet_node_event_type;
 
 typedef struct jnet_node_event {
@@ -378,6 +380,7 @@ typedef struct jnet_node_event {
     uint16_t link;
     uint16_t status;
     size_t len;
+    uint8_t packet_class;
 } jnet_node_event;
 
 /* Copy recent node events with seq > since. Returns the number copied and
