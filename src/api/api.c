@@ -853,11 +853,26 @@ static int api_metrics(const jnet_api *api, char *body, size_t cap)
                         "# HELP jnet_nat_relay_fallbacks_total RELAY candidate "
                         "fallbacks.\n"
                         "# TYPE jnet_nat_relay_fallbacks_total counter\n"
-                        "jnet_nat_relay_fallbacks_total{role=\"%s\"} %llu\n",
+                        "jnet_nat_relay_fallbacks_total{role=\"%s\"} %llu\n"
+                        "# HELP jnet_nat_candidates_seen_total Candidate "
+                        "payloads received before rate limiting.\n"
+                        "# TYPE jnet_nat_candidates_seen_total counter\n"
+                        "jnet_nat_candidates_seen_total{role=\"%s\"} %llu\n"
+                        "# HELP jnet_nat_candidates_sent_total Candidate "
+                        "payloads sent.\n"
+                        "# TYPE jnet_nat_candidates_sent_total counter\n"
+                        "jnet_nat_candidates_sent_total{role=\"%s\"} %llu\n"
+                        "# HELP jnet_nat_candidates_dropped_total Candidate "
+                        "payloads dropped by the soft rate limit.\n"
+                        "# TYPE jnet_nat_candidates_dropped_total counter\n"
+                        "jnet_nat_candidates_dropped_total{role=\"%s\"} %llu\n",
                         api->role,
                         (unsigned long long)nat.candidates_received, api->role,
                         (unsigned long long)nat.punch_attempts, api->role,
-                        (unsigned long long)nat.relay_fallbacks)) {
+                        (unsigned long long)nat.relay_fallbacks, api->role,
+                        (unsigned long long)nat.candidates_seen, api->role,
+                        (unsigned long long)nat.candidates_sent, api->role,
+                        (unsigned long long)nat.candidates_dropped)) {
             return 0;
         }
     }

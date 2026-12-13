@@ -11,7 +11,8 @@
 - мягкий лимит `rate_limit.candidate_pps` на входящие NAT candidates и
   счётчик `candidates_dropped`;
 - QUIC burst soak: 32 channel-сообщения без потерь и перестановок;
-- `jnet_node_nat_peer_state()` — IDLE/CHECKING/CONNECTED/RELAY для UI.
+- `jnet_node_nat_peer_state()` — IDLE/CHECKING/CONNECTED/RELAY для UI;
+- метрики `jnet_nat_candidates_{seen,sent,dropped}_total`.
 
 ## 0.2.8 — 2026-12-13
 
