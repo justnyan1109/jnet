@@ -393,5 +393,9 @@ int node_has_peer_link(const jnet_node *node, const jnet_node_id *peer);
 void node_nat_input(jnet_node *node, const jnet_node_id *peer,
                     const uint8_t *data, size_t len);
 void node_nat_tick(jnet_node *node, jnet_time_ms now);
+int node_stream_input(jnet_node *node, const jnet_node_id *peer,
+                      const uint8_t *data, size_t len);
+void node_stream_tick(jnet_node *node, jnet_time_ms now);
+void node_stream_destroy(jnet_node_stream *stream);
 
 #endif /* JNET_NODE_INTERNAL_H */
