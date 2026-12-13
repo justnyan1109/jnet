@@ -57,7 +57,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     if (g_node == NULL || size < 2) {
         return 0;
     }
-    channel = (jnet_channel)(((uint16_t)data[0] << 8) | data[1]);
+    if ((data[0] & 1u) != 0) {
+        channel = JNET_NODE_CHANNEL_CANDIDATE;
+    } else {
+        channel = (jnet_channel)(((uint16_t)data[0] << 8) | data[1]);
+    }
     (void)jnet_node_channel_input(g_node, &g_src.id, channel,
                                   data + 2, size - 2);
     return 0;

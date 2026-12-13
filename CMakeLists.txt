@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(jnet VERSION 0.2.6 LANGUAGES C)
+project(jnet VERSION 0.2.7 LANGUAGES C)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     # Debug builds are not needed for the normal test/bench loop and are
@@ -822,6 +822,11 @@ if(JNET_BUILD_FUZZERS)
                            -fsanitize=fuzzer,address,undefined)
     target_link_options(fuzz_node_channel PRIVATE
                         -fsanitize=fuzzer,address,undefined)
+
+    add_executable(fuzz_stun fuzz/fuzz_stun.c)
+    target_link_libraries(fuzz_stun PRIVATE jnet)
+    target_compile_options(fuzz_stun PRIVATE -fsanitize=fuzzer,address,undefined)
+    target_link_options(fuzz_stun PRIVATE -fsanitize=fuzzer,address,undefined)
 endif()
 
 include(GNUInstallDirs)

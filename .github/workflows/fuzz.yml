@@ -30,7 +30,7 @@ jobs:
         run: >
           cmake --build build --target
           fuzz_wire fuzz_route fuzz_link fuzz_ironwood fuzz_session
-          fuzz_json fuzz_node_channel
+          fuzz_json fuzz_node_channel fuzz_stun
       - name: Smoke run
         run: |
           ./build/fuzz_wire -runs=2000 fuzz/corpus/wire
@@ -40,3 +40,4 @@ jobs:
           ./build/fuzz_session -runs=1000 fuzz/corpus/session
           ./build/fuzz_json -runs=1000 fuzz/corpus/json
           ./build/fuzz_node_channel -runs=1000 fuzz/corpus/node_channel
+          ./build/fuzz_stun -runs=1000 fuzz/corpus/stun

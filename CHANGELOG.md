@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.7-dev — 2026-12-13
+
+- fuzz-цель `fuzz_stun` с corpus seed;
+- `fuzz_node_channel` периодически направляет вход в candidate parser;
+- fuzz CI собирает и прогоняет новые цели.
+
 ## 0.2.6 — 2026-12-13
 
 - direct candidates всегда приоритетнее RELAY;
