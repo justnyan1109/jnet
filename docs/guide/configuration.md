@@ -128,6 +128,7 @@ Cover-трафик и задержка — **opt-in**. По умолчанию �
 | `stream_idle_ms` | `0` | закрыть idle-поток; `0` — не закрывать |
 | `lookup_timeout_ms` | `3000` | таймаут поиска пути |
 | `delivery_timeout_ms` | `5000` | таймаут receipt для tracked channel |
+| `rate_limit.candidate_pps` | `0` | мягкий лимит входящих NAT candidates; `0` — выключен |
 | `idle_timeout_ms` | `0` | idle timeout линка |
 | `handshake_timeout_ms` | `10000` | таймаут handshake |
 | `rekey_interval_ms` | `3600000` | период rekey |

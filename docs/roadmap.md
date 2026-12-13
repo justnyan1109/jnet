@@ -222,6 +222,10 @@ ACK несёт additive SACK bitmap, поэтому out-of-order сообщен�
 Решение: добавить мягкие лимиты по умолчанию, но не делать их обязательной
 политикой.
 
+Сделано: `rate_limit.candidate_pps` для входящих NAT candidates,
+`candidates_dropped` в статистике. Лимиты lookup/announce и квоты key gossip
+остаются.
+
 ### R7. CI-флейки
 
 Были падения Windows job на зелёных локально коммитах. Добавлен

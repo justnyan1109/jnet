@@ -253,6 +253,8 @@ typedef struct jnet_node_config {
     /* Delivery receipt timeout for tracked channel datagrams. 0 selects the
      * default 5000 ms. Kept at the end so earlier field offsets stay stable. */
     jnet_time_ms delivery_timeout_ms;
+    /* Soft per-second cap on incoming NAT candidate payloads. 0 disables. */
+    uint16_t rate_limit_candidate_pps;
 } jnet_node_config;
 
 JNET_API jnet_node_config jnet_node_config_default(const jnet_identity *identity);
@@ -279,6 +281,7 @@ typedef struct jnet_node_settings {
     jnet_alg hash_alg;
     jnet_alg kdf_alg;
     jnet_time_ms delivery_timeout_ms;
+    uint16_t rate_limit_candidate_pps;
 } jnet_node_settings;
 
 JNET_API jnet_node_settings jnet_node_get_settings(const jnet_node *node);
@@ -365,6 +368,7 @@ typedef struct jnet_node_nat_stats {
     uint64_t relay_fallbacks;
     uint64_t candidates_sent;
     uint64_t candidates_seen;
+    uint64_t candidates_dropped;
 } jnet_node_nat_stats;
 
 JNET_API jnet_node_nat_stats jnet_node_get_nat_stats(const jnet_node *node);

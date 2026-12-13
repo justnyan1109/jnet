@@ -414,6 +414,7 @@ jnet_node_settings jnet_node_get_settings(const jnet_node *node)
         node->cfg.delivery_timeout_ms != 0
             ? node->cfg.delivery_timeout_ms
             : (jnet_time_ms)NODE_DELIVERY_TIMEOUT_MS;
+    settings.rate_limit_candidate_pps = node->cfg.rate_limit_candidate_pps;
     settings.kem_alg = node->cfg.kem_alg;
     settings.aead_alg = node->cfg.aead_alg;
     settings.hash_alg = node->cfg.hash_alg;

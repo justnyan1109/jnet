@@ -370,6 +370,8 @@ struct jnet_node {
     uint64_t next_delivery_id;
     uint64_t route_stats[JNET_ROUTE_STAT_SIGNED_INFO_BAD + 1];
     jnet_node_nat_stats nat_stats;
+    uint32_t candidate_tokens;
+    jnet_time_ms candidate_last_ms;
     jnet_time_ms last_cover_ms;
     jnet_map_entry map_prev[JNET_NODE_MAX_LINKS];
     size_t map_prev_count;

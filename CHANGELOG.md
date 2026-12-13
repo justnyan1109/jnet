@@ -7,7 +7,9 @@
 - UDP ACK несёт additive 32-bit SACK bitmap: полученные вне порядка
   сообщения не переотправляются;
 - порядок доставки сохраняется: получатель собирает out-of-order и отдаёт
-  сообщения по sequence.
+  сообщения по sequence;
+- мягкий лимит `rate_limit.candidate_pps` на входящие NAT candidates и
+  счётчик `candidates_dropped`.
 
 ## 0.2.8 — 2026-12-13
 

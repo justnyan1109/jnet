@@ -656,6 +656,7 @@ static int api_config(const jnet_api *api, char *body, size_t cap)
                     "\"heartbeat_interval_ms\":%u,"
                     "\"parent_timeout_ms\":%u,\"stream_idle_ms\":%u,"
                     "\"delivery_timeout_ms\":%u,"
+                    "\"rate_limit_candidate_pps\":%u,"
                     "\"key_ttl_ms\":%u,\"max_links\":%u,"
                     "\"max_streams\":%u,\"max_keys\":%u,"
                     "\"disable_e2e\":%s,\"disable_sessions\":%s,"
@@ -668,7 +669,9 @@ static int api_config(const jnet_api *api, char *body, size_t cap)
                     (unsigned)s.heartbeat_interval_ms,
                     (unsigned)s.parent_timeout_ms,
                     (unsigned)s.stream_idle_ms,
-                    (unsigned)s.delivery_timeout_ms, (unsigned)s.key_ttl_ms,
+                    (unsigned)s.delivery_timeout_ms,
+                    (unsigned)s.rate_limit_candidate_pps,
+                    (unsigned)s.key_ttl_ms,
                     (unsigned)s.max_links, (unsigned)s.max_streams,
                     (unsigned)s.max_keys, s.disable_e2e ? "true" : "false",
                     s.disable_sessions ? "true" : "false",
