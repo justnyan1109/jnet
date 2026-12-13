@@ -630,7 +630,7 @@
         badge.textContent = "you";
         row.appendChild(badge);
       }
-      if (n.parent < 0) {
+      if (state.live ? n.root : n.parent < 0) {
         const badge = document.createElement("span");
         badge.className = "root-badge";
         badge.textContent = "root";
@@ -773,6 +773,7 @@
     const nodes = entries.map((e, i) => ({
       i, id: e.id,
       parent: idIndex.has(e.parent) ? idIndex.get(e.parent) : -1,
+      root: e.root === e.id,
     }));
     const links = [];
     const seen = new Set();
@@ -994,6 +995,7 @@
       return;
     }
     const degree = state.links.filter((l) => l.a === node.i || l.b === node.i).length;
+    const isRoot = state.live ? !!node.root : node.parent < 0;
     const title = document.createElement("div");
     title.style.cssText = "font-family:var(--mono);font-size:13px;color:var(--cyan)";
     title.textContent = "#" + node.i + "  " + hexShort(node.id);
@@ -1004,8 +1006,8 @@
     kv.className = "kv";
     kv.innerHTML = `<span>parent</span><b>${node.parent >= 0 ? "#" + node.parent : "root / none"}</b>
       <span>links</span><b>${degree}</b>
-      <span>role</span><b>${node.parent < 0 ? "root" : degree > 3 ? "backbone" : degree > 1 ? "relay" : "leaf"}</b>`;
-    if (node.parent < 0) {
+      <span>role</span><b>${isRoot ? "root" : degree > 3 ? "backbone" : degree > 1 ? "relay" : "leaf"}</b>`;
+    if (isRoot) {
       const badge = document.createElement("span");
       badge.className = "root-badge";
       badge.textContent = "tree root";
@@ -1511,7 +1513,7 @@
     const now = performance.now();
     const selected = isSelected(node.i);
     const hover = state.hover === node.i;
-    const root = node.parent < 0;
+    const root = state.live ? !!node.root : node.parent < 0;
     const self = state.live && node.id === state.selfId;
     const r = selected ? 18 : hover ? 16 : 14;
     ctx.save();
