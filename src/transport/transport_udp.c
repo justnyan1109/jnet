@@ -33,6 +33,7 @@
 #define UDP_MIN_RTO_MS 120u
 #define UDP_MAX_RTO_MS 2000u
 #define UDP_TICK_MS 50u
+#define UDP_ACK_DELAY_MS 2u
 #define UDP_REASM_TTL_MS 5000u
 #define UDP_MAX_DATAGRAM 2048u
 
@@ -86,6 +87,10 @@ struct udp_conn {
     jnet_socket sock;
     jnet_reactor_handle read_handle;
     jnet_reactor_handle timer;
+    jnet_reactor_handle ack_timer;
+    uint32_t ack_value;
+    uint32_t ack_sack;
+    int ack_pending;
     char host[128];
     uint16_t port;
     uint64_t conn_id;
@@ -278,6 +283,45 @@ static jnet_status udp_send_ack(udp_conn *conn, uint32_t ack, uint32_t sack)
     udp_wr32(packet + 20, sack);
     udp_wr32(packet + 24, 0);
     return udp_send_datagram(conn, packet, sizeof(packet));
+}
+
+static void udp_ack_timer_cb(void *ctx, jnet_reactor_handle handle)
+{
+    udp_conn *conn = (udp_conn *)ctx;
+
+    (void)handle;
+    conn->ack_timer = 0;
+    if (conn->ack_pending && !conn->closed) {
+        conn->ack_pending = 0;
+        (void)udp_send_ack(conn, conn->ack_value, conn->ack_sack);
+    }
+}
+
+static void udp_queue_ack(udp_conn *conn, uint32_t ack, uint32_t sack)
+{
+    jnet_reactor *reactor;
+
+    if (conn == NULL || conn->closed) {
+        return;
+    }
+    if (!conn->ack_pending || ack > conn->ack_value) {
+        conn->ack_value = ack;
+        conn->ack_sack = sack;
+    } else if (ack == conn->ack_value) {
+        conn->ack_sack |= sack;
+    }
+    conn->ack_pending = 1;
+    if (conn->ack_timer != 0) {
+        return;
+    }
+    reactor = conn->listener != NULL ? conn->listener->cfg.reactor
+                                     : conn->cfg.reactor;
+    if (jnet_reactor_add_timer(reactor, UDP_ACK_DELAY_MS, udp_ack_timer_cb, conn,
+                               &conn->ack_timer) != JNET_OK) {
+        conn->ack_timer = 0;
+        conn->ack_pending = 0;
+        (void)udp_send_ack(conn, conn->ack_value, conn->ack_sack);
+    }
 }
 
 static void udp_notify_state(udp_conn *conn, int established)
@@ -592,7 +636,7 @@ static void udp_drain_reasm(udp_conn *conn)
             progress = 1;
         }
         if (ack != 0) {
-            (void)udp_send_ack(conn, ack, udp_build_sack(conn, ack));
+            udp_queue_ack(conn, ack, udp_build_sack(conn, ack));
         }
     } while (progress);
 }
@@ -627,8 +671,8 @@ static void udp_handle_fragment(udp_conn *conn, const uint8_t *packet,
     }
     if (seq < conn->rx_next) {
         ++conn->stats.duplicates;
-        (void)udp_send_ack(conn, conn->rx_next - 1u,
-                           udp_build_sack(conn, conn->rx_next - 1u));
+        udp_queue_ack(conn, conn->rx_next - 1u,
+                      udp_build_sack(conn, conn->rx_next - 1u));
         return;
     }
     for (i = 0; i < UDP_REASM_SLOTS; ++i) {
@@ -667,8 +711,8 @@ static void udp_handle_fragment(udp_conn *conn, const uint8_t *packet,
     if ((seg->mask & ((uint64_t)1u << frag_idx)) != 0) {
         ++conn->stats.duplicates;
         if (seg->complete) {
-            (void)udp_send_ack(conn, conn->rx_next - 1u,
-                               udp_build_sack(conn, conn->rx_next - 1u));
+            udp_queue_ack(conn, conn->rx_next - 1u,
+                          udp_build_sack(conn, conn->rx_next - 1u));
         }
         return;
     }
@@ -683,8 +727,8 @@ static void udp_handle_fragment(udp_conn *conn, const uint8_t *packet,
         }
         udp_drain_reasm(conn);
         if (seg->used && seg->complete && seg->seq > conn->rx_next) {
-            (void)udp_send_ack(conn, conn->rx_next - 1u,
-                               udp_build_sack(conn, conn->rx_next - 1u));
+            udp_queue_ack(conn, conn->rx_next - 1u,
+                          udp_build_sack(conn, conn->rx_next - 1u));
         }
         if (seg->ready_ms > now) {
             udp_arm_timer(conn);
@@ -798,11 +842,28 @@ static jnet_status udp_start_handshake(udp_conn *conn)
 
 static void udp_conn_destroy(udp_conn *conn);
 
+static void udp_cancel_ack(udp_conn *conn)
+{
+    jnet_reactor *reactor;
+
+    if (conn == NULL) {
+        return;
+    }
+    reactor = conn->listener != NULL ? conn->listener->cfg.reactor
+                                     : conn->cfg.reactor;
+    if (conn->ack_timer != 0) {
+        (void)jnet_reactor_cancel_timer(reactor, conn->ack_timer);
+        conn->ack_timer = 0;
+    }
+    conn->ack_pending = 0;
+}
+
 static void udp_fail(udp_conn *conn, int error)
 {
     if (conn->closed) {
         return;
     }
+    udp_cancel_ack(conn);
     conn->closed = 1;
     if (conn->cfg.on_close != NULL) {
         conn->cfg.on_close(conn->cfg.ctx, jnet_link_peer_id(conn->link), error);
@@ -995,6 +1056,7 @@ static void udp_conn_destroy(udp_conn *conn)
                                                    : conn->cfg.reactor;
 
     conn->closed = 1;
+    udp_cancel_ack(conn);
     if (conn->timer != 0) {
         (void)jnet_reactor_cancel_timer(reactor, conn->timer);
         conn->timer = 0;

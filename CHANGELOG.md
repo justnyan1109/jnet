@@ -12,7 +12,9 @@
 - `jnet_app_config.disable_route_ack` для app-каналов;
 - `jnet_node_send_channel_batch()` / `jnet_app_send_batch()` и channel
   `BATCH`: 8 сообщений по 32 байта в одном frame дают 72.9 B/msg на TCP и
-  75.0 B/msg на UDP;
+  67.5 B/msg на UDP;
+- UDP ACK агрегируется с задержкой 2 мс: 32B batch=8 — 0.23 датаграммы
+  на сообщение вместо 3.99;
 - `bench_traffic` и `docs/performance-audit-2026-12-14.md` — замеры трафика;
 - `docs/security-audit-report-2026-12-14.md` — findings и открытые риски;
 - `SECURITY.md`, `docs/security-audit.md`, `docs/dependencies.md` и
