@@ -437,6 +437,8 @@
     algo: "ironwood", crypto: "hybrid", autoTraffic: false, linkMode: false,
     lastStateAt: 0, connected: false, hover: null, drag: null,
     live: false, liveBase: "", selfId: "", selfIndex: -1, liveEventSince: 0,
+    rootIndex: null, lastRootLog: 0,
+    liveStats: { sent: 0, delivered: 0, lookups: 0 },
   };
 
   const PACKET_TYPES = {
@@ -686,11 +688,33 @@
     $("algoText").textContent = state.algo;
     $("stNodes").textContent = state.nodes.length;
     $("stLinks").textContent = state.links.length;
-    $("stPackets").textContent = state.stats.enqueued ?? 0;
-    $("stDelivered").textContent = state.stats.delivered ?? 0;
-    $("stDropped").textContent = state.stats.dropped ?? 0;
-    $("stLookups").textContent = state.stats.lookup_started ?? 0;
+    $("stPackets").textContent = state.live
+      ? state.liveStats.sent
+      : (state.stats.enqueued ?? 0);
+    $("stDelivered").textContent = state.live
+      ? state.liveStats.delivered
+      : (state.stats.delivered ?? 0);
+    $("stDropped").textContent = state.live
+      ? 0
+      : (state.stats.dropped ?? 0);
+    $("stLookups").textContent = state.live
+      ? state.liveStats.lookups
+      : (state.stats.lookup_started ?? 0);
     $("nodeCount").textContent = state.nodes.length ? "(" + state.nodes.length + ")" : "";
+    {
+        const rootNode = state.nodes.find((n) => state.live ? n.root : n.parent < 0);
+        const newRoot = rootNode ? rootNode.i : -1;
+        if (state.rootIndex !== null && newRoot !== state.rootIndex && newRoot >= 0) {
+            const now = performance.now();
+            if (now - state.lastRootLog > 1500) {
+                log("system", `root       #${state.rootIndex} → #${newRoot}`);
+                toast(`tree root: #${newRoot}`);
+                state.lastRootLog = now;
+            }
+            flash(newRoot, "gold");
+        }
+        state.rootIndex = newRoot;
+    }
     syncControls();
     refreshNodeSelects();
     renderNodeList();
@@ -872,7 +896,7 @@
     for (let i = 0; i + 1 < path.length; ++i) {
       state.packets.push({
         from: path[i], to: path[i + 1],
-        start: now + i * 190, dur: 480,
+        start: now + i * 260, dur: 780,
         kind: "live", len: len || 0, color,
       });
     }
@@ -883,15 +907,18 @@
     const dst = indexOfId(ev.dst);
     switch (ev.type) {
       case "send":
+        ++state.liveStats.sent;
         animatePath(pathBetween(src, dst), "#52e5ff", ev.len);
         break;
       case "deliver":
+        ++state.liveStats.delivered;
         flash(dst >= 0 ? dst : src);
         if (src >= 0 && dst >= 0) {
           animatePath(pathBetween(src, dst), "#55f2a8", ev.len);
         }
         break;
       case "lookup":
+        ++state.liveStats.lookups;
         pulse(src, dst, ev.status === 0 ? "#ffc76b" : "#ff6b8a");
         break;
       case "link_up":
@@ -1315,6 +1342,7 @@
     state.live = true;
     state.liveBase = base.trim().replace(/\/$/, "");
     state.liveEventSince = 0;
+    state.liveStats = { sent: 0, delivered: 0, lookups: 0 };
     state.selection.clear();
     state.selected = null;
     state.packets = [];
@@ -1640,7 +1668,11 @@
     if (p.flash && now - p.flash.at < 650) {
       const t = (now - p.flash.at) / 650;
       ctx.beginPath(); ctx.arc(p.x, p.y, r + 6 + t * 22, 0, Math.PI * 2);
-      ctx.strokeStyle = p.flash.color === "red" ? `rgba(255,107,138,${1 - t})` : `rgba(85,242,168,${1 - t})`;
+      ctx.strokeStyle = p.flash.color === "red"
+        ? `rgba(255,107,138,${1 - t})`
+        : (p.flash.color === "gold"
+             ? `rgba(255,199,107,${1 - t})`
+             : `rgba(85,242,168,${1 - t})`);
       ctx.lineWidth = 2; ctx.stroke();
     }
     ctx.fillStyle = "rgba(5,8,16,.8)";
@@ -1672,9 +1704,11 @@
       ctx.lineTo(x, y);
       ctx.stroke();
       ctx.shadowColor = color;
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = pk.kind === "live" ? 20 : 14;
       ctx.fillStyle = color;
-      ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x, y, pk.kind === "live" ? 4.6 : 3.2, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
     for (const pulse of (state.pulses || [])) {
@@ -1727,6 +1761,7 @@
     state.live = true;
     state.liveBase = liveParam.trim().replace(/\/$/, "");
     state.liveEventSince = 0;
+    state.liveStats = { sent: 0, delivered: 0, lookups: 0 };
     $("liveBtn").classList.add("active");
     log("system", `live API   ${state.liveBase}`);
   }

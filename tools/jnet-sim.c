@@ -490,6 +490,8 @@ static void handle_state(sim_state *st, http_conn *conn)
     char *buf = (char *)malloc(HTTP_RESP_MAX);
     size_t used = 0;
     int i;
+    int node_emitted = 0;
+    int link_emitted = 0;
     jnet_sim_stats stats;
 
     if (buf == NULL) {
@@ -515,7 +517,7 @@ static void handle_state(sim_state *st, http_conn *conn)
             continue;
         }
         id_hex(&node.id, hex);
-        if (i != 0) {
+        if (node_emitted++ != 0) {
             appendf(buf, HTTP_RESP_MAX, &used, ",");
         }
         appendf(buf, HTTP_RESP_MAX, &used,
@@ -529,7 +531,7 @@ static void handle_state(sim_state *st, http_conn *conn)
         if (!jnet_sim_get_link(st->sim, i, &link)) {
             continue;
         }
-        if (i != 0) {
+        if (link_emitted++ != 0) {
             appendf(buf, HTTP_RESP_MAX, &used, ",");
         }
         appendf(buf, HTTP_RESP_MAX, &used,
