@@ -381,6 +381,7 @@ jnet_node_config jnet_node_config_default(const jnet_identity *identity)
     config.max_keys = NODE_DEFAULT_KEYS;
     config.key_ttl_ms = NODE_KEY_TTL_MS;
     config.routing = JNET_NODE_ROUTING_IRONWOOD;
+    config.delivery_timeout_ms = NODE_DELIVERY_TIMEOUT_MS;
     return config;
 }
 
@@ -409,6 +410,10 @@ jnet_node_settings jnet_node_get_settings(const jnet_node *node)
     settings.disable_route_ack = node->cfg.disable_route_ack;
     settings.disable_bloom_data = node->cfg.disable_bloom_data;
     settings.auto_punch = node->cfg.auto_punch;
+    settings.delivery_timeout_ms =
+        node->cfg.delivery_timeout_ms != 0
+            ? node->cfg.delivery_timeout_ms
+            : (jnet_time_ms)NODE_DELIVERY_TIMEOUT_MS;
     settings.kem_alg = node->cfg.kem_alg;
     settings.aead_alg = node->cfg.aead_alg;
     settings.hash_alg = node->cfg.hash_alg;

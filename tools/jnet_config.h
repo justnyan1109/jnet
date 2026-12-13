@@ -79,6 +79,8 @@ typedef struct jnet_tool_config {
     int have_stream_idle;
     uint32_t lookup_timeout_ms;
     int have_lookup_timeout;
+    uint32_t delivery_timeout_ms;
+    int have_delivery_timeout;
     uint32_t idle_timeout_ms;
     int have_idle_timeout;
     uint32_t handshake_timeout_ms;

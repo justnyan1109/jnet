@@ -336,6 +336,8 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
               &cfg->have_stream_idle },
             { "lookup_timeout_ms", &cfg->lookup_timeout_ms,
               &cfg->have_lookup_timeout },
+            { "delivery_timeout_ms", &cfg->delivery_timeout_ms,
+              &cfg->have_delivery_timeout },
             { "idle_timeout_ms", &cfg->idle_timeout_ms,
               &cfg->have_idle_timeout },
             { "handshake_timeout_ms", &cfg->handshake_timeout_ms,
@@ -529,6 +531,9 @@ void jnet_tool_config_apply_node(const jnet_tool_config *cfg,
     }
     if (cfg->have_lookup_timeout) {
         node_cfg->lookup_timeout_ms = cfg->lookup_timeout_ms;
+    }
+    if (cfg->have_delivery_timeout) {
+        node_cfg->delivery_timeout_ms = cfg->delivery_timeout_ms;
     }
     if (cfg->have_idle_timeout) {
         node_cfg->idle_timeout_ms = cfg->idle_timeout_ms;

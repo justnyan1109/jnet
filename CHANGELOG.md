@@ -8,6 +8,8 @@
   ~1.5k строк;
 - `jnet_app` — фасад приложения: reactor, узел, listener, bootstrap-пиры,
   callbacks, poll, каналы, явные пути, потоки, карта и route readiness;
+- `delivery_timeout_ms` в node/app/config — настраиваемый таймаут receipt
+  для tracked channel;
 - `jnet_node_poll()` — tick узла плюс неблокирующие итерации reactor;
 - ответ из `on_message`/`on_channel_message` больше не требует собственной
   очереди: payload ставится в очередь и уходит на следующем tick;

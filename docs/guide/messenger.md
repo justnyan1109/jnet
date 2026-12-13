@@ -76,6 +76,11 @@ jnet_app_send_tracked(app, &contact_id, APP_CHANNEL_MESSAGE,
 
 `on_delivery` получит `JNET_OK` или `JNET_ERR_TIMEOUT`. Таймаут означает, что
 получатель не подтвердил приём; приложение решает, повторять ли отправку.
+Окно можно настроить под WAN:
+
+```c
+cfg.delivery_timeout_ms = 15000;
+```
 
 Приём:
 

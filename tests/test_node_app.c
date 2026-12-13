@@ -139,11 +139,14 @@ int main(void)
     config.listen = 1;
     config.on_channel_message = on_channel;
     config.map_flags = JNET_MAP_FLAG_FEDERATION;
+    config.delivery_timeout_ms = 2000;
     config.ctx = &ep_a;
     CHECK(jnet_app_create(&config, &app_a) == JNET_OK);
     port = jnet_app_bound_port(app_a);
     CHECK(port != 0);
     ep_a.app = app_a;
+    CHECK(jnet_node_get_settings(jnet_app_node(app_a)).delivery_timeout_ms ==
+          2000);
 
     /* Client with a bootstrap peer. */
     peer.host = "127.0.0.1";

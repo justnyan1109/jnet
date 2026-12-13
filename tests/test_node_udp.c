@@ -222,6 +222,20 @@ int main(void)
     while (test_now_ms() < end && !ep_a.candidate_got) {
         pair_step(&p);
     }
+    if (!ep_a.candidate_got) {
+        jnet_node_nat_stats sa = jnet_node_get_nat_stats(node_a);
+        jnet_node_nat_stats sb = jnet_node_get_nat_stats(node_b);
+
+        fprintf(stderr,
+                "candidate diag: a_recv=%llu b_recv=%llu a_session=%d "
+                "b_session=%d\n",
+                (unsigned long long)sa.candidates_received,
+                (unsigned long long)sb.candidates_received,
+                jnet_node_session_is_established(node_a,
+                                                 jnet_node_local_id(node_b)),
+                jnet_node_session_is_established(node_b,
+                                                 jnet_node_local_id(node_a)));
+    }
     CHECK(ep_a.candidate_got == 1);
     CHECK(strcmp(ep_a.candidate_ip, "203.0.113.7") == 0);
     CHECK(ep_a.candidate_port == 4242);

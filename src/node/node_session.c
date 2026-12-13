@@ -677,7 +677,11 @@ void node_e2e_flush(jnet_node *node, jnet_time_ms now)
             jnet_status status = jnet_node_session_send(
                 node, &entry->dst, entry->data, entry->len);
 
-            if (status == JNET_ERR_AGAIN || status == JNET_ERR_FULL) {
+            /* A transient route/session state must not drop an application
+             * message. Keep it until the e2e TTL expires. */
+            if (status == JNET_ERR_AGAIN || status == JNET_ERR_FULL ||
+                status == JNET_ERR_NO_ROUTE || status == JNET_ERR_TIMEOUT ||
+                status == JNET_ERR_IO) {
                 keep[keep_count++] = *entry;
                 continue;
             }

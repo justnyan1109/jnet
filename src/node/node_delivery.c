@@ -4,6 +4,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+static jnet_time_ms node_delivery_timeout(const jnet_node *node)
+{
+    return node->cfg.delivery_timeout_ms != 0
+               ? node->cfg.delivery_timeout_ms
+               : (jnet_time_ms)NODE_DELIVERY_TIMEOUT_MS;
+}
+
 jnet_status jnet_node_send_channel_delayed(jnet_node *node,
                                            const jnet_node_id *dst,
                                            jnet_channel channel,
@@ -226,7 +233,7 @@ jnet_status jnet_node_send_channel_tracked(
         slot->used = 1;
         slot->dst = *dst;
         slot->id = id;
-        slot->expires = node_now(node) + NODE_DELIVERY_TIMEOUT_MS;
+        slot->expires = node_now(node) + node_delivery_timeout(node);
         slot->cb = cb;
         slot->ctx = cb_ctx;
     }
@@ -425,7 +432,7 @@ jnet_status jnet_node_send_path_tracked(
         slot->used = 1;
         slot->dst = path[path_len - 1];
         slot->id = id;
-        slot->expires = node_now(node) + NODE_DELIVERY_TIMEOUT_MS;
+        slot->expires = node_now(node) + node_delivery_timeout(node);
         slot->cb = cb;
         slot->ctx = cb_ctx;
     }

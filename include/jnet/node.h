@@ -250,6 +250,9 @@ typedef struct jnet_node_config {
     jnet_node_lookup_cb on_lookup_done;
     jnet_node_send_filter_cb send_filter;
     void *ctx;
+    /* Delivery receipt timeout for tracked channel datagrams. 0 selects the
+     * default 5000 ms. Kept at the end so earlier field offsets stay stable. */
+    jnet_time_ms delivery_timeout_ms;
 } jnet_node_config;
 
 JNET_API jnet_node_config jnet_node_config_default(const jnet_identity *identity);
@@ -271,6 +274,7 @@ typedef struct jnet_node_settings {
     uint8_t disable_route_ack;
     uint8_t disable_bloom_data;
     uint8_t auto_punch;
+    jnet_time_ms delivery_timeout_ms;
     jnet_alg kem_alg;
     jnet_alg aead_alg;
     jnet_alg hash_alg;

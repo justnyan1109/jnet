@@ -51,6 +51,8 @@ typedef struct jnet_app_config {
     uint8_t listen;      /* 1: create a listener */
     uint8_t bind_any;    /* 1: bind 0.0.0.0 instead of loopback */
     uint16_t listen_port; /* 0 with listen=1 binds an ephemeral port */
+    /* Tracked channel receipt timeout. 0 selects the default 5000 ms. */
+    jnet_time_ms delivery_timeout_ms;
 
     jnet_transport_kind transport; /* 0 selects TCP */
     jnet_node_routing routing;     /* 0 selects Ironwood */
