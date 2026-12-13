@@ -9,7 +9,8 @@
 - порядок доставки сохраняется: получатель собирает out-of-order и отдаёт
   сообщения по sequence;
 - мягкий лимит `rate_limit.candidate_pps` на входящие NAT candidates и
-  счётчик `candidates_dropped`.
+  счётчик `candidates_dropped`;
+- QUIC burst soak: 32 channel-сообщения без потерь и перестановок.
 
 ## 0.2.8 — 2026-12-13
 

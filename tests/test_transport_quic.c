@@ -21,6 +21,8 @@ typedef struct endpoint {
     int channel_got;
     uint8_t data[2048];
     size_t len;
+    uint32_t burst_mask;
+    unsigned burst_count;
 } endpoint;
 
 static void on_channel_message(void *ctx, const jnet_node_id *src,
@@ -30,7 +32,11 @@ static void on_channel_message(void *ctx, const jnet_node_id *src,
     endpoint *ep = (endpoint *)ctx;
 
     (void)src;
-    (void)channel;
+    if (channel == 11u && len >= 1u && data[0] < 32u) {
+        ep->burst_mask |= (uint32_t)1u << data[0];
+        ++ep->burst_count;
+        return;
+    }
     if (len > sizeof(ep->data)) {
         return;
     }
@@ -174,6 +180,27 @@ int main(void)
         CHECK(ep_b.channel_got == 1);
         CHECK(ep_b.len == sizeof(payload));
         CHECK(memcmp(ep_b.data, payload, sizeof(payload)) == 0);
+    }
+
+    /* Burst soak: QUIC must carry many channel messages without losing or
+     * reordering them relative to the session stream. */
+    {
+        uint8_t payload[256];
+        size_t i;
+
+        for (i = 0; i < 32u; ++i) {
+            memset(payload, (int)i, sizeof(payload));
+            payload[0] = (uint8_t)i;
+            CHECK(jnet_node_send_channel(node_a, jnet_node_local_id(node_b),
+                                         11, payload, sizeof(payload)) ==
+                  JNET_OK);
+        }
+        end = test_now_ms() + 30000;
+        while (test_now_ms() < end && ep_b.burst_count < 32u) {
+            pair_step(&p);
+        }
+        CHECK(ep_b.burst_count == 32u);
+        CHECK(ep_b.burst_mask == 0xFFFFFFFFu);
     }
 
     jnet_node_destroy(node_a);

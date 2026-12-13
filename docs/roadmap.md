@@ -215,6 +215,7 @@ ACK несёт additive SACK bitmap, поэтому out-of-order сообщен�
 
 Сделано: релизы упаковывают libngtcp2/libssl/libcrypto (Linux) и
 ngtcp2/OpenSSL DLL (Windows); Windows-пакет проверен по зависимостям.
+Добавлен burst-soak: 32 channel-сообщения через QUIC.
 
 ### R6. Ограничения DoS/Sybil не enforce
 
