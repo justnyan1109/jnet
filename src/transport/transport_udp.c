@@ -42,6 +42,7 @@ static const uint8_t udp_punch_magic[8] = {
 
 typedef struct udp_msg {
     int used;
+    int acked;
     uint32_t seq;
     size_t len;
     uint16_t frag_count;
@@ -244,7 +245,23 @@ static jnet_status udp_send_datagram(udp_conn *conn, const uint8_t *data,
     return status;
 }
 
-static jnet_status udp_send_ack(udp_conn *conn, uint32_t ack)
+static uint32_t udp_build_sack(const udp_conn *conn, uint32_t ack)
+{
+    uint32_t sack = 0;
+    size_t i;
+
+    for (i = 0; i < UDP_REASM_SLOTS; ++i) {
+        const udp_reasm *seg = &conn->reasm[i];
+
+        if (seg->used && seg->complete && seg->seq > ack &&
+            seg->seq - ack <= 32u) {
+            sack |= (uint32_t)1u << (seg->seq - ack - 1u);
+        }
+    }
+    return sack;
+}
+
+static jnet_status udp_send_ack(udp_conn *conn, uint32_t ack, uint32_t sack)
 {
     uint8_t packet[UDP_HEADER];
 
@@ -257,8 +274,8 @@ static jnet_status udp_send_ack(udp_conn *conn, uint32_t ack)
     udp_wr16(packet + 6, 0);
     udp_wr64(packet + 8, conn->conn_id);
     udp_wr32(packet + 16, ack);
-    udp_wr16(packet + 20, 0);
-    udp_wr16(packet + 22, 0);
+    /* Additive SACK: old senders ignore bytes 20..27 and only read ack. */
+    udp_wr32(packet + 20, sack);
     udp_wr32(packet + 24, 0);
     return udp_send_datagram(conn, packet, sizeof(packet));
 }
@@ -426,23 +443,73 @@ static jnet_status udp_queue_message(udp_conn *conn, const uint8_t *data,
     return JNET_OK;
 }
 
-static void udp_ack_sent(udp_conn *conn, uint32_t ack)
+static void udp_ack_sent(udp_conn *conn, uint32_t ack, uint32_t sack)
 {
     size_t i;
+    int advanced = 0;
 
-    if (ack <= conn->tx_ack) {
-        return;
+    if (ack > conn->tx_ack) {
+        conn->tx_ack = ack;
     }
-    conn->tx_ack = ack;
     for (i = 0; i < UDP_WINDOW; ++i) {
-        if (conn->tx[i].used && conn->tx[i].seq <= ack) {
-            udp_free_msg(&conn->tx[i]);
+        udp_msg *msg = &conn->tx[i];
+
+        if (!msg->used) {
+            continue;
+        }
+        if (msg->seq <= ack) {
+            msg->acked = 1;
+        } else if (msg->seq - ack <= 32u &&
+                   (sack & ((uint32_t)1u << (msg->seq - ack - 1u))) != 0) {
+            msg->acked = 1;
+        }
+    }
+    /* Advance the cumulative ACK over the contiguous acked prefix. A missing
+     * entry below tx_next was already SACKed and freed, so skip the hole. */
+    for (;;) {
+        udp_msg *next = NULL;
+
+        for (i = 0; i < UDP_WINDOW; ++i) {
+            if (conn->tx[i].used && conn->tx[i].seq == conn->tx_ack + 1u) {
+                next = &conn->tx[i];
+                break;
+            }
+        }
+        if (next != NULL) {
+            if (!next->acked) {
+                break;
+            }
+            udp_free_msg(next);
             if (conn->tx_count != 0) {
                 --conn->tx_count;
             }
+            ++conn->tx_ack;
+            advanced = 1;
+            continue;
+        }
+        if (conn->tx_ack + 1u < conn->tx_next) {
+            ++conn->tx_ack;
+            advanced = 1;
+            continue;
+        }
+        break;
+    }
+    /* Out-of-order SACKed messages can be freed too: the receiver buffers
+     * them and will deliver them once the gap fills. */
+    for (i = 0; i < UDP_WINDOW; ++i) {
+        udp_msg *msg = &conn->tx[i];
+
+        if (msg->used && msg->acked) {
+            udp_free_msg(msg);
+            if (conn->tx_count != 0) {
+                --conn->tx_count;
+            }
+            advanced = 1;
         }
     }
-    conn->rto_ms = UDP_MIN_RTO_MS;
+    if (advanced) {
+        conn->rto_ms = UDP_MIN_RTO_MS;
+    }
     udp_pump_tx(conn);
 }
 
@@ -525,7 +592,7 @@ static void udp_drain_reasm(udp_conn *conn)
             progress = 1;
         }
         if (ack != 0) {
-            (void)udp_send_ack(conn, ack);
+            (void)udp_send_ack(conn, ack, udp_build_sack(conn, ack));
         }
     } while (progress);
 }
@@ -560,7 +627,8 @@ static void udp_handle_fragment(udp_conn *conn, const uint8_t *packet,
     }
     if (seq < conn->rx_next) {
         ++conn->stats.duplicates;
-        (void)udp_send_ack(conn, conn->rx_next - 1u);
+        (void)udp_send_ack(conn, conn->rx_next - 1u,
+                           udp_build_sack(conn, conn->rx_next - 1u));
         return;
     }
     for (i = 0; i < UDP_REASM_SLOTS; ++i) {
@@ -599,7 +667,8 @@ static void udp_handle_fragment(udp_conn *conn, const uint8_t *packet,
     if ((seg->mask & ((uint64_t)1u << frag_idx)) != 0) {
         ++conn->stats.duplicates;
         if (seg->complete) {
-            (void)udp_send_ack(conn, conn->rx_next - 1u);
+            (void)udp_send_ack(conn, conn->rx_next - 1u,
+                               udp_build_sack(conn, conn->rx_next - 1u));
         }
         return;
     }
@@ -613,6 +682,10 @@ static void udp_handle_fragment(udp_conn *conn, const uint8_t *packet,
             seg->ready_ms = now + udp_test_delay_ms;
         }
         udp_drain_reasm(conn);
+        if (seg->used && seg->complete && seg->seq > conn->rx_next) {
+            (void)udp_send_ack(conn, conn->rx_next - 1u,
+                               udp_build_sack(conn, conn->rx_next - 1u));
+        }
         if (seg->ready_ms > now) {
             udp_arm_timer(conn);
         }
@@ -624,7 +697,7 @@ static void udp_handle_ack(udp_conn *conn, const uint8_t *packet, size_t len)
     if (len < UDP_HEADER) {
         return;
     }
-    udp_ack_sent(conn, udp_rd32(packet + 16));
+    udp_ack_sent(conn, udp_rd32(packet + 16), udp_rd32(packet + 20));
 }
 
 static int udp_header_ok(udp_conn *conn, const uint8_t *packet, size_t len)

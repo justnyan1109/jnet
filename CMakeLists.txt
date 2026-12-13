@@ -567,6 +567,9 @@ if(JNET_BUILD_TESTS)
         endif()
         add_test(NAME node_udp COMMAND test_node_udp)
         set_tests_properties(node_udp PROPERTIES RUN_SERIAL TRUE)
+        add_test(NAME node_udp_loss COMMAND test_node_udp)
+        set_tests_properties(node_udp_loss PROPERTIES RUN_SERIAL TRUE
+            ENVIRONMENT "JNET_UDP_LOSS_PPM=10000")
 
         add_executable(test_node_punch tests/test_node_punch.c)
         target_link_libraries(test_node_punch PRIVATE jnet)
