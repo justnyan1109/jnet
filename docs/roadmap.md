@@ -118,7 +118,9 @@ src/node/node_gossip.c
 src/node/node_internal.h
 ```
 
-Сделано: `node_internal.h` и `node_nat.c`. Остальные модули ещё в `node.c`.
+Сделано: `node_internal.h`, `node_nat.c`, `node_stream.c` и
+`node_delivery.c`. `node.c` уменьшился с ~5.6k до ~3.8k строк. Остальные
+модули ещё в `node.c`.
 
 ### R2. Нет единой ABI-политики
 
