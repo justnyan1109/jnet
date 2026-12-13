@@ -112,7 +112,8 @@ PQ-стойким за счёт сессии.
 - ASan/UBSan CI;
 - fuzz-цели: wire, route, link, Ironwood, session, JSON, node channel, STUN;
 - hardening-флаги релизной сборки: stack protector, FORTIFY, RELRO/NOW,
-  NX stack (Linux), `/GS` и CFG (MSVC);
+  NX stack (Linux), `/GS` и CFG (MSVC); отдельный CI job собирает и тестирует
+  `JNET_HARDENING=ON`;
 - воспроизводимые CMake-флаги и версии зависимостей.
 
 ## Известные риски
