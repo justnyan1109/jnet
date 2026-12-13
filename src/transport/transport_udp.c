@@ -357,11 +357,28 @@ static udp_msg *udp_oldest_unacked(udp_conn *conn)
 
 static void udp_pump_tx(udp_conn *conn)
 {
-    udp_msg *msg = udp_oldest_unacked(conn);
+    jnet_time_ms now = udp_now_ms();
+    uint32_t base = conn->tx_ack + 1u;
+    size_t i;
+    int sent = 0;
 
-    if (msg != NULL) {
-        msg->sent_ms = udp_now_ms();
+    /*
+     * Keep the whole window in flight instead of waiting for each cumulative
+     * ACK. The receiver reassembles out of order and delivers in sequence, so
+     * this removes the RTT-per-message limit without changing the wire format.
+     */
+    for (i = 0; i < UDP_WINDOW; ++i) {
+        udp_msg *msg = &conn->tx[i];
+
+        if (!msg->used || msg->sent_ms != 0 || msg->seq < base ||
+            msg->seq - base >= UDP_WINDOW) {
+            continue;
+        }
+        msg->sent_ms = now;
         (void)udp_send_fragments(conn, msg);
+        sent = 1;
+    }
+    if (sent) {
         udp_arm_timer(conn);
     }
 }
@@ -402,11 +419,9 @@ static jnet_status udp_queue_message(udp_conn *conn, const uint8_t *data,
     if (msg->frag_count == 0) {
         msg->frag_count = 1;
     }
-    msg->sent_ms = udp_now_ms();
+    msg->sent_ms = 0;
     ++conn->tx_count;
-    if (conn->tx_count == 1) {
-        (void)udp_send_fragments(conn, msg);
-    }
+    udp_pump_tx(conn);
     udp_arm_timer(conn);
     return JNET_OK;
 }
@@ -778,10 +793,13 @@ static void udp_tick(udp_conn *conn)
         }
     }
     if (conn->tx_count != 0) {
-        udp_msg *msg = udp_oldest_unacked(conn);
+        udp_msg *msg;
 
+        udp_pump_tx(conn);
+        msg = udp_oldest_unacked(conn);
         pending = 1;
-        if (msg != NULL && now - msg->sent_ms >= conn->rto_ms) {
+        if (msg != NULL && msg->sent_ms != 0 &&
+            now - msg->sent_ms >= conn->rto_ms) {
             (void)udp_send_fragments(conn, msg);
             msg->sent_ms = now;
             ++msg->retries;
