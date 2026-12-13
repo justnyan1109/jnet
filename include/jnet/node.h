@@ -257,6 +257,9 @@ typedef struct jnet_node_config {
     uint16_t rate_limit_candidate_pps;
     /* Soft per-second cap on incoming key-directory records. 0 disables. */
     uint16_t rate_limit_key_pps;
+    /* Soft per-link caps on Ironwood lookup/announce frames. 0 disables. */
+    uint16_t rate_limit_lookup_pps;
+    uint16_t rate_limit_announce_pps;
 } jnet_node_config;
 
 JNET_API jnet_node_config jnet_node_config_default(const jnet_identity *identity);
@@ -285,6 +288,8 @@ typedef struct jnet_node_settings {
     jnet_time_ms delivery_timeout_ms;
     uint16_t rate_limit_candidate_pps;
     uint16_t rate_limit_key_pps;
+    uint16_t rate_limit_lookup_pps;
+    uint16_t rate_limit_announce_pps;
 } jnet_node_settings;
 
 JNET_API jnet_node_settings jnet_node_get_settings(const jnet_node *node);
@@ -393,6 +398,10 @@ typedef struct jnet_node_rate_stats {
     uint64_t candidates_dropped;
     uint64_t keys_seen;
     uint64_t keys_dropped;
+    uint64_t lookups_seen;
+    uint64_t lookups_dropped;
+    uint64_t announces_seen;
+    uint64_t announces_dropped;
 } jnet_node_rate_stats;
 
 JNET_API jnet_node_rate_stats jnet_node_get_rate_stats(const jnet_node *node);
@@ -476,6 +485,11 @@ JNET_API jnet_status jnet_node_channel_input(jnet_node *node,
 JNET_API jnet_status jnet_node_app_input(jnet_node *node,
                                          const jnet_node_id *src,
                                          const uint8_t *data, size_t len);
+/* Experimental ingress for custom transports: feed a decrypted route frame as
+ * if it arrived on link_id. Used by fuzzing and embedded transports. */
+JNET_API jnet_status jnet_node_route_input(jnet_node *node,
+                                           jnet_link_id link_id,
+                                           const uint8_t *data, size_t len);
 /* Fast-path route readiness check; 1 means a direct link, cached path/coords
  * or Bloom-positive next hop exists. Not an end-to-end liveness guarantee. */
 JNET_API int jnet_node_has_route(const jnet_node *node,

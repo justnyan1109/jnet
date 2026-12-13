@@ -449,6 +449,8 @@ jnet_node_settings jnet_node_get_settings(const jnet_node *node)
             : (jnet_time_ms)NODE_DELIVERY_TIMEOUT_MS;
     settings.rate_limit_candidate_pps = node->cfg.rate_limit_candidate_pps;
     settings.rate_limit_key_pps = node->cfg.rate_limit_key_pps;
+    settings.rate_limit_lookup_pps = node->cfg.rate_limit_lookup_pps;
+    settings.rate_limit_announce_pps = node->cfg.rate_limit_announce_pps;
     settings.kem_alg = node->cfg.kem_alg;
     settings.aead_alg = node->cfg.aead_alg;
     settings.hash_alg = node->cfg.hash_alg;
@@ -466,6 +468,10 @@ jnet_node_rate_stats jnet_node_get_rate_stats(const jnet_node *node)
         stats.candidates_dropped = node->nat_stats.candidates_dropped;
         stats.keys_seen = node->keys_seen;
         stats.keys_dropped = node->keys_dropped;
+        stats.lookups_seen = node->lookups_seen;
+        stats.lookups_dropped = node->lookups_dropped;
+        stats.announces_seen = node->announces_seen;
+        stats.announces_dropped = node->announces_dropped;
     }
     return stats;
 }

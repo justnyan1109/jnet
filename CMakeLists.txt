@@ -595,6 +595,19 @@ if(JNET_BUILD_TESTS)
         endif()
         add_test(NAME node_key_limit COMMAND test_node_key_limit)
 
+        add_executable(test_node_route_limit tests/test_node_route_limit.c)
+        target_link_libraries(test_node_route_limit PRIVATE jnet)
+        if(NOT MSVC)
+            target_compile_options(test_node_route_limit PRIVATE
+                -Wall -Wextra -Wpedantic -Wshadow
+            )
+            if(JNET_WARNINGS_AS_ERRORS)
+                target_compile_options(test_node_route_limit PRIVATE -Werror)
+            endif()
+        endif()
+        add_test(NAME node_route_limit COMMAND test_node_route_limit)
+        set_tests_properties(node_route_limit PROPERTIES RUN_SERIAL TRUE)
+
         add_executable(test_node_punch tests/test_node_punch.c)
         target_link_libraries(test_node_punch PRIVATE jnet)
         if(NOT MSVC)

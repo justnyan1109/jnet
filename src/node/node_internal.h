@@ -35,12 +35,25 @@ typedef struct node_link {
     jnet_time_ms ping_sent_ms;
     uint64_t ping_nonce;
     int ping_pending;
+    uint32_t lookup_tokens;
+    jnet_time_ms lookup_last_ms;
+    uint32_t announce_tokens;
+    jnet_time_ms announce_last_ms;
     uint8_t peer_sig_pk[JNET_SIG_MAX_PUBLIC_KEY];
     size_t peer_sig_pk_len;
     uint8_t peer_pq_pk[JNET_SIG_MAX_PUBLIC_KEY];
     size_t peer_pq_pk_len;
     int blocked;
 } node_link;
+
+#define NODE_IW_MAGIC 0xA7u
+#define NODE_IW_PROTO_ANNOUNCE 4u
+#define NODE_IW_PROTO_BLOOM 5u
+#define NODE_IW_PROTO_PATH_LOOKUP 6u
+#define NODE_IW_PROTO_PATH_NOTIFY 7u
+#define NODE_IW_PROTO_PATH_BROKEN 8u
+#define NODE_IW_ROUTER_INFO 11u
+#define NODE_IW_ANNOUNCE_SIG 12u
 
 #define NODE_FRAG_MAGIC0 0x4Au /* 'J' */
 #define NODE_FRAG_MAGIC1 0x53u /* 'S' */
@@ -384,6 +397,10 @@ struct jnet_node {
     jnet_time_ms key_last_ms;
     uint64_t keys_seen;
     uint64_t keys_dropped;
+    uint64_t lookups_seen;
+    uint64_t lookups_dropped;
+    uint64_t announces_seen;
+    uint64_t announces_dropped;
     jnet_time_ms last_cover_ms;
     jnet_map_entry map_prev[JNET_NODE_MAX_LINKS];
     size_t map_prev_count;

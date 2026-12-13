@@ -358,6 +358,33 @@ static void node_tcp_state(void *ctx, const jnet_node_id *peer, int established)
     }
 }
 
+static int node_link_rate_allow(uint32_t *tokens, jnet_time_ms *last,
+                                uint16_t pps, jnet_time_ms now)
+{
+    if (pps == 0) {
+        return 1;
+    }
+    if (*last == 0) {
+        *last = now;
+        *tokens = pps;
+    } else if (now > *last) {
+        uint64_t elapsed = now - *last;
+        uint64_t add = (elapsed * pps) / 1000u;
+
+        if (add != 0) {
+            uint64_t total = (uint64_t)*tokens + add;
+
+            *tokens = total > pps ? pps : (uint32_t)total;
+            *last += (jnet_time_ms)((add * 1000u) / pps);
+        }
+    }
+    if (*tokens == 0) {
+        return 0;
+    }
+    --*tokens;
+    return 1;
+}
+
 static void node_tcp_message(void *ctx, const jnet_node_id *peer,
                              const uint8_t *data, size_t len)
 {
@@ -397,6 +424,32 @@ static void node_tcp_message(void *ctx, const jnet_node_id *peer,
         }
         return;
     }
+    if (len >= 2u && data[0] == NODE_IW_MAGIC) {
+        uint8_t type = data[1];
+
+        if (type == NODE_IW_PROTO_ANNOUNCE ||
+            type == NODE_IW_PROTO_BLOOM ||
+            type == NODE_IW_ROUTER_INFO ||
+            type == NODE_IW_ANNOUNCE_SIG) {
+            ++node->announces_seen;
+            if (!node_link_rate_allow(&link->announce_tokens,
+                                      &link->announce_last_ms,
+                                      node->cfg.rate_limit_announce_pps, now)) {
+                ++node->announces_dropped;
+                return;
+            }
+        } else if (type == NODE_IW_PROTO_PATH_LOOKUP ||
+                   type == NODE_IW_PROTO_PATH_NOTIFY ||
+                   type == NODE_IW_PROTO_PATH_BROKEN) {
+            ++node->lookups_seen;
+            if (!node_link_rate_allow(&link->lookup_tokens,
+                                      &link->lookup_last_ms,
+                                      node->cfg.rate_limit_lookup_pps, now)) {
+                ++node->lookups_dropped;
+                return;
+            }
+        }
+    }
     memset(&event, 0, sizeof(event));
     event.kind = JNET_ROUTE_EV_RECV;
     event.now_ms = now;
@@ -405,6 +458,22 @@ static void node_tcp_message(void *ctx, const jnet_node_id *peer,
     event.data = data;
     event.len = len;
     (void)node_dispatch(node, &event);
+}
+
+jnet_status jnet_node_route_input(jnet_node *node, jnet_link_id link_id,
+                                  const uint8_t *data, size_t len)
+{
+    node_link *link;
+
+    if (node == NULL || data == NULL || len == 0u) {
+        return JNET_ERR_INVALID;
+    }
+    link = node_link_by_id(node, link_id);
+    if (link == NULL || !link->up || !link->has_peer) {
+        return JNET_ERR_NOT_FOUND;
+    }
+    node_tcp_message(link, &link->peer, data, len);
+    return JNET_OK;
 }
 
 static void node_transport_close(void *ctx, const jnet_node_id *peer,

@@ -658,6 +658,8 @@ static int api_config(const jnet_api *api, char *body, size_t cap)
                     "\"delivery_timeout_ms\":%u,"
                     "\"rate_limit_candidate_pps\":%u,"
                     "\"rate_limit_key_pps\":%u,"
+                    "\"rate_limit_lookup_pps\":%u,"
+                    "\"rate_limit_announce_pps\":%u,"
                     "\"key_ttl_ms\":%u,\"max_links\":%u,"
                     "\"max_streams\":%u,\"max_keys\":%u,"
                     "\"disable_e2e\":%s,\"disable_sessions\":%s,"
@@ -673,6 +675,8 @@ static int api_config(const jnet_api *api, char *body, size_t cap)
                     (unsigned)s.delivery_timeout_ms,
                     (unsigned)s.rate_limit_candidate_pps,
                     (unsigned)s.rate_limit_key_pps,
+                    (unsigned)s.rate_limit_lookup_pps,
+                    (unsigned)s.rate_limit_announce_pps,
                     (unsigned)s.key_ttl_ms,
                     (unsigned)s.max_links, (unsigned)s.max_streams,
                     (unsigned)s.max_keys, s.disable_e2e ? "true" : "false",
@@ -876,7 +880,23 @@ static int api_metrics(const jnet_api *api, char *body, size_t cap)
                         "# HELP jnet_key_records_dropped_total Key records "
                         "dropped by the soft rate limit.\n"
                         "# TYPE jnet_key_records_dropped_total counter\n"
-                        "jnet_key_records_dropped_total{role=\"%s\"} %llu\n",
+                        "jnet_key_records_dropped_total{role=\"%s\"} %llu\n"
+                        "# HELP jnet_route_lookups_seen_total Lookup frames "
+                        "received.\n"
+                        "# TYPE jnet_route_lookups_seen_total counter\n"
+                        "jnet_route_lookups_seen_total{role=\"%s\"} %llu\n"
+                        "# HELP jnet_route_lookups_dropped_total Lookup frames "
+                        "dropped by the soft rate limit.\n"
+                        "# TYPE jnet_route_lookups_dropped_total counter\n"
+                        "jnet_route_lookups_dropped_total{role=\"%s\"} %llu\n"
+                        "# HELP jnet_route_announces_seen_total Announce frames "
+                        "received.\n"
+                        "# TYPE jnet_route_announces_seen_total counter\n"
+                        "jnet_route_announces_seen_total{role=\"%s\"} %llu\n"
+                        "# HELP jnet_route_announces_dropped_total Announce "
+                        "frames dropped by the soft rate limit.\n"
+                        "# TYPE jnet_route_announces_dropped_total counter\n"
+                        "jnet_route_announces_dropped_total{role=\"%s\"} %llu\n",
                         api->role,
                         (unsigned long long)nat.candidates_received, api->role,
                         (unsigned long long)nat.punch_attempts, api->role,
@@ -885,7 +905,11 @@ static int api_metrics(const jnet_api *api, char *body, size_t cap)
                         (unsigned long long)nat.candidates_sent, api->role,
                         (unsigned long long)nat.candidates_dropped,
                         api->role, (unsigned long long)rate.keys_seen,
-                        api->role, (unsigned long long)rate.keys_dropped)) {
+                        api->role, (unsigned long long)rate.keys_dropped,
+                        api->role, (unsigned long long)rate.lookups_seen,
+                        api->role, (unsigned long long)rate.lookups_dropped,
+                        api->role, (unsigned long long)rate.announces_seen,
+                        api->role, (unsigned long long)rate.announces_dropped)) {
             return 0;
         }
     }

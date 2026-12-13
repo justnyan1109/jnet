@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `rate_limit.lookup_pps` и `rate_limit.announce_pps` — мягкие лимиты
+  Ironwood lookup/announce на линк;
+- `jnet_node_route_input()` для custom transports и fuzzing;
+- метрики `jnet_route_{lookups,announces}_{seen,dropped}_total`.
+
 ## 0.2.9 — 2026-12-14
 
 - UDP-адаптер держит в полёте всё окно сообщений, а не только самое старое:

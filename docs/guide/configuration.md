@@ -130,6 +130,8 @@ Cover-трафик и задержка — **opt-in**. По умолчанию �
 | `delivery_timeout_ms` | `5000` | таймаут receipt для tracked channel |
 | `rate_limit.candidate_pps` | `0` | мягкий лимит входящих NAT candidates; `0` — выключен |
 | `rate_limit.key_pps` | `0` | мягкий лимит входящих key-записей; `0` — выключен |
+| `rate_limit.lookup_pps` | `0` | мягкий лимит lookup-кадров на линк; `0` — выключен |
+| `rate_limit.announce_pps` | `0` | мягкий лимит announce-кадров на линк; `0` — выключен |
 | `idle_timeout_ms` | `0` | idle timeout линка |
 | `handshake_timeout_ms` | `10000` | таймаут handshake |
 | `rekey_interval_ms` | `3600000` | период rekey |
