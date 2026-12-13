@@ -72,6 +72,12 @@ typedef struct node_link {
 #define NODE_CHANNEL_MAGIC2 0x48u /* 'H' */
 #define NODE_CHANNEL_MAGIC3 0x31u /* '1' */
 #define NODE_CHANNEL_HEADER 6u
+#define NODE_BATCH_MAGIC0 0x4Au /* 'J' */
+#define NODE_BATCH_MAGIC1 0x43u /* 'C' */
+#define NODE_BATCH_MAGIC2 0x42u /* 'B' */
+#define NODE_BATCH_MAGIC3 0x31u /* '1' */
+#define NODE_BATCH_HEADER 6u
+#define NODE_BATCH_MAX 64u
 #define NODE_PATH_MAGIC0 0x4Au /* 'J' */
 #define NODE_PATH_MAGIC1 0x50u /* 'P' */
 #define NODE_PATH_MAGIC2 0x54u /* 'T' */

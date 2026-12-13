@@ -40,6 +40,8 @@ typedef struct app_endpoint {
     int reply_status;
     int receipts;
     jnet_status receipt_status;
+    int batch_count;
+    uint32_t batch_mask;
 } app_endpoint;
 
 typedef struct app_pair {
@@ -86,6 +88,11 @@ static void on_channel(void *ctx, const jnet_node_id *src, jnet_channel channel,
     }
     if (channel == APP_CHANNEL_PATH) {
         ep->got_path = 1;
+        return;
+    }
+    if (channel >= 50u && channel <= 53u) {
+        ++ep->batch_count;
+        ep->batch_mask |= (uint32_t)1u << (channel - 50u);
     }
 }
 
@@ -240,6 +247,28 @@ int main(void)
             app_step(&pair);
         }
         CHECK(ep_b.got_path == 1);
+    }
+
+    /* Batch: four datagrams in one frame, four callbacks on the peer. */
+    {
+        jnet_channel_msg msgs[4];
+        uint8_t data[4][2];
+        size_t i;
+
+        for (i = 0; i < 4u; ++i) {
+            data[i][0] = 'b';
+            data[i][1] = (uint8_t)('0' + i);
+            msgs[i].channel = (jnet_channel)(50u + i);
+            msgs[i].data = data[i];
+            msgs[i].len = sizeof(data[i]);
+        }
+        CHECK(jnet_app_send_batch(app_a, &id_b.id, msgs, 4u) == JNET_OK);
+        end = test_now_ms() + 5000;
+        while (test_now_ms() < end && ep_b.batch_count < 4) {
+            app_step(&pair);
+        }
+        CHECK(ep_b.batch_count == 4);
+        CHECK(ep_b.batch_mask == 0xFu);
     }
 
     /* Tracked datagram: the destination delivers a receipt. */

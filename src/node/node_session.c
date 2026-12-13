@@ -577,6 +577,63 @@ jnet_status jnet_node_send_channel(jnet_node *node, const jnet_node_id *dst,
     return status;
 }
 
+jnet_status jnet_node_send_channel_batch(jnet_node *node,
+                                         const jnet_node_id *dst,
+                                         const jnet_channel_msg *msgs,
+                                         size_t count)
+{
+    const size_t cap = JNET_SESSION_MAX_PAYLOAD - NODE_CHANNEL_HEADER;
+    uint8_t *frame;
+    size_t total = NODE_BATCH_HEADER;
+    size_t i;
+    jnet_status status;
+
+    if (node == NULL || dst == NULL || msgs == NULL || count == 0 ||
+        count > NODE_BATCH_MAX) {
+        return JNET_ERR_INVALID;
+    }
+    for (i = 0; i < count; ++i) {
+        const jnet_channel_msg *msg = &msgs[i];
+
+        if (msg->channel == JNET_CHANNEL_RAW ||
+            msg->channel == JNET_NODE_CHANNEL_BATCH ||
+            (msg->data == NULL && msg->len != 0) ||
+            msg->len > 0xffffu || total > cap ||
+            4u + msg->len > cap - total) {
+            return JNET_ERR_LIMIT;
+        }
+        total += 4u + msg->len;
+    }
+    frame = (uint8_t *)malloc(total);
+    if (frame == NULL) {
+        return JNET_ERR_NOMEM;
+    }
+    frame[0] = NODE_BATCH_MAGIC0;
+    frame[1] = NODE_BATCH_MAGIC1;
+    frame[2] = NODE_BATCH_MAGIC2;
+    frame[3] = NODE_BATCH_MAGIC3;
+    node_put_u16(frame + 4, (uint16_t)count);
+    {
+        size_t pos = NODE_BATCH_HEADER;
+
+        for (i = 0; i < count; ++i) {
+            const jnet_channel_msg *msg = &msgs[i];
+
+            node_put_u16(frame + pos, msg->channel);
+            node_put_u16(frame + pos + 2u, (uint16_t)msg->len);
+            pos += 4u;
+            if (msg->len != 0) {
+                memcpy(frame + pos, msg->data, msg->len);
+                pos += msg->len;
+            }
+        }
+    }
+    status = jnet_node_send_channel(node, dst, JNET_NODE_CHANNEL_BATCH, frame,
+                                    total);
+    free(frame);
+    return status;
+}
+
 jnet_status jnet_node_send_candidate_ex(
     jnet_node *node, const jnet_node_id *dst, const char *ip, uint16_t port,
     jnet_node_candidate_kind kind, uint16_t priority)

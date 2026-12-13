@@ -98,6 +98,12 @@ JNET_API uint16_t jnet_app_bound_port(const jnet_app *app);
 JNET_API jnet_status jnet_app_send(jnet_app *app, const jnet_node_id *dst,
                                    jnet_channel channel,
                                    const uint8_t *data, size_t len);
+/* Send several datagrams in one frame; the peer still gets one callback per
+ * message. */
+JNET_API jnet_status jnet_app_send_batch(jnet_app *app,
+                                         const jnet_node_id *dst,
+                                         const jnet_channel_msg *msgs,
+                                         size_t count);
 /* Same, with an application-level delivery receipt. */
 JNET_API jnet_status jnet_app_send_tracked(
     jnet_app *app, const jnet_node_id *dst, jnet_channel channel,

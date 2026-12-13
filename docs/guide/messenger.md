@@ -99,6 +99,14 @@ static void on_channel(void *ctx, const jnet_node_id *src,
 Ответ можно отправлять прямо из callback: `jnet_app_send()` поставит его в
 очередь, и он уйдёт на ближайшем `jnet_app_poll()`.
 
+Короткие сообщения лучше отправлять batch'ем, иначе route/link headers
+доминируют в трафике:
+
+```c
+jnet_channel_msg msgs[8];
+jnet_app_send_batch(app, &contact_id, msgs, 8);
+```
+
 ## Сессии
 
 Каналы идут поверх E2E-сессий. Сессия открывается автоматически при первой

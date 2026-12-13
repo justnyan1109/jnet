@@ -636,6 +636,18 @@ if(JNET_BUILD_TESTS)
         add_test(NAME node_route_limit COMMAND test_node_route_limit)
         set_tests_properties(node_route_limit PROPERTIES RUN_SERIAL TRUE)
 
+        add_executable(test_node_batch tests/test_node_batch.c)
+        target_link_libraries(test_node_batch PRIVATE jnet)
+        if(NOT MSVC)
+            target_compile_options(test_node_batch PRIVATE
+                -Wall -Wextra -Wpedantic -Wshadow
+            )
+            if(JNET_WARNINGS_AS_ERRORS)
+                target_compile_options(test_node_batch PRIVATE -Werror)
+            endif()
+        endif()
+        add_test(NAME node_batch COMMAND test_node_batch)
+
         add_executable(test_node_punch tests/test_node_punch.c)
         target_link_libraries(test_node_punch PRIVATE jnet)
         if(NOT MSVC)

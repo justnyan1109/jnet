@@ -72,7 +72,7 @@ static void pair_pump(pair *p, int ms)
 }
 
 static int run_case(jnet_transport_kind transport, size_t msg_len,
-                    unsigned count, int no_route_ack)
+                    unsigned count, int no_route_ack, unsigned batch)
 {
     jnet_identity_config idcfg = jnet_identity_config_default();
     jnet_identity id_a;
@@ -174,11 +174,34 @@ static int run_case(jnet_transport_kind transport, size_t msg_len,
         goto done;
     }
 
-    for (i = 0; i < count; ++i) {
-        if (jnet_node_send_channel(p.nodes[0], jnet_node_local_id(p.nodes[1]),
-                                   BENCH_CHANNEL, payload, msg_len) !=
-            JNET_OK) {
-            goto done;
+    if (batch == 0) {
+        for (i = 0; i < count; ++i) {
+            if (jnet_node_send_channel(p.nodes[0],
+                                       jnet_node_local_id(p.nodes[1]),
+                                       BENCH_CHANNEL, payload, msg_len) !=
+                JNET_OK) {
+                goto done;
+            }
+        }
+    } else {
+        jnet_channel_msg msgs[64];
+
+        i = 0;
+        while (i < count) {
+            unsigned n = 0;
+
+            while (n < batch && i < count && n < 64u) {
+                msgs[n].channel = BENCH_CHANNEL;
+                msgs[n].data = payload;
+                msgs[n].len = msg_len;
+                ++n;
+                ++i;
+            }
+            if (jnet_node_send_channel_batch(p.nodes[0],
+                                             jnet_node_local_id(p.nodes[1]),
+                                             msgs, n) != JNET_OK) {
+                goto done;
+            }
         }
     }
     end = now_ms() + 10000;
@@ -199,10 +222,10 @@ static int run_case(jnet_transport_kind transport, size_t msg_len,
                  before_a.transport_stats.datagrams_sent) +
                 (after_b.transport_stats.datagrams_sent -
                  before_b.transport_stats.datagrams_sent);
-    printf("%s size=%zu count=%u ack=%d link_bytes=%llu per_msg=%.1f "
+    printf("%s size=%zu count=%u ack=%d batch=%u link_bytes=%llu per_msg=%.1f "
            "datagrams=%llu per_msg_datagrams=%.2f\n",
            transport == JNET_TRANSPORT_UDP ? "udp" : "tcp", msg_len, count,
-           no_route_ack == 0,
+           no_route_ack == 0, batch,
            (unsigned long long)bytes,
            (double)bytes / (double)count,
            (unsigned long long)datagrams,
@@ -239,12 +262,14 @@ int main(void)
     if (jnet_net_init() != JNET_OK || jnet_crypto_init() != JNET_OK) {
         return 1;
     }
-    if (!run_case(JNET_TRANSPORT_TCP, 32, BENCH_COUNT, 0) ||
-        !run_case(JNET_TRANSPORT_TCP, 1200, BENCH_COUNT, 0) ||
-        !run_case(JNET_TRANSPORT_UDP, 32, BENCH_COUNT, 0) ||
-        !run_case(JNET_TRANSPORT_UDP, 1200, BENCH_COUNT, 0) ||
-        !run_case(JNET_TRANSPORT_TCP, 32, BENCH_COUNT, 1) ||
-        !run_case(JNET_TRANSPORT_UDP, 32, BENCH_COUNT, 1)) {
+    if (!run_case(JNET_TRANSPORT_TCP, 32, BENCH_COUNT, 0, 0) ||
+        !run_case(JNET_TRANSPORT_TCP, 1200, BENCH_COUNT, 0, 0) ||
+        !run_case(JNET_TRANSPORT_UDP, 32, BENCH_COUNT, 0, 0) ||
+        !run_case(JNET_TRANSPORT_UDP, 1200, BENCH_COUNT, 0, 0) ||
+        !run_case(JNET_TRANSPORT_TCP, 32, BENCH_COUNT, 1, 0) ||
+        !run_case(JNET_TRANSPORT_UDP, 32, BENCH_COUNT, 1, 0) ||
+        !run_case(JNET_TRANSPORT_TCP, 32, BENCH_COUNT, 0, 8) ||
+        !run_case(JNET_TRANSPORT_UDP, 32, BENCH_COUNT, 0, 8)) {
         fprintf(stderr, "traffic benchmark failed\n");
         return 1;
     }

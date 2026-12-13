@@ -278,10 +278,63 @@ jnet_node_get_transport_summary(const jnet_node *node)
     return summary;
 }
 
+static void node_batch_input(jnet_node *node, const jnet_node_id *peer,
+                             const uint8_t *data, size_t len)
+{
+    size_t pos = NODE_BATCH_HEADER;
+    uint16_t count;
+    uint16_t i;
+
+    if (node == NULL || peer == NULL || data == NULL ||
+        len < NODE_BATCH_HEADER || data[0] != NODE_BATCH_MAGIC0 ||
+        data[1] != NODE_BATCH_MAGIC1 || data[2] != NODE_BATCH_MAGIC2 ||
+        data[3] != NODE_BATCH_MAGIC3) {
+        return;
+    }
+    count = node_u16(data + 4);
+    if (count == 0 || count > NODE_BATCH_MAX) {
+        return;
+    }
+    /* Validate the whole batch before dispatching any callback. */
+    for (i = 0; i < count; ++i) {
+        uint16_t channel;
+        uint16_t item_len;
+
+        if (pos > len || len - pos < 4u) {
+            return;
+        }
+        channel = node_u16(data + pos);
+        item_len = node_u16(data + pos + 2u);
+        pos += 4u;
+        if (channel == JNET_CHANNEL_RAW ||
+            channel == JNET_NODE_CHANNEL_BATCH ||
+            item_len > len - pos) {
+            return;
+        }
+        pos += item_len;
+    }
+    if (pos != len) {
+        return;
+    }
+    pos = NODE_BATCH_HEADER;
+    for (i = 0; i < count; ++i) {
+        uint16_t channel = node_u16(data + pos);
+        uint16_t item_len = node_u16(data + pos + 2u);
+
+        pos += 4u;
+        (void)node_channel_payload(node, peer, channel, data + pos, item_len);
+        pos += item_len;
+    }
+}
+
 int node_channel_payload(jnet_node *node, const jnet_node_id *peer,
                                 jnet_channel channel, const uint8_t *data,
                                 size_t len)
 {
+    if (channel == JNET_NODE_CHANNEL_BATCH) {
+        node_batch_input(node, peer, data, len);
+        return 1;
+    }
     if (channel == JNET_NODE_CHANNEL_COVER) {
         return 1;
     }

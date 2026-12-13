@@ -173,6 +173,15 @@ jnet_status jnet_app_send(jnet_app *app, const jnet_node_id *dst,
     return jnet_node_send_channel(app->node, dst, channel, data, len);
 }
 
+jnet_status jnet_app_send_batch(jnet_app *app, const jnet_node_id *dst,
+                                const jnet_channel_msg *msgs, size_t count)
+{
+    if (app == NULL || app->node == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    return jnet_node_send_channel_batch(app->node, dst, msgs, count);
+}
+
 jnet_status jnet_app_send_tracked(jnet_app *app, const jnet_node_id *dst,
                                   jnet_channel channel, const uint8_t *data,
                                   size_t len, uint64_t *message_id,

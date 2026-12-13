@@ -128,6 +128,18 @@ jnet_node_send_channel_tracked(
 
 Подтверждение отправляется отдельным служебным сообщением.
 
+Несколько коротких сообщений можно отправить одним frame:
+
+```c
+jnet_channel_msg msgs[8];
+/* msgs[i].channel, msgs[i].data, msgs[i].len */
+jnet_node_send_channel_batch(node, &peer_id, msgs, 8);
+```
+
+Получатель по-прежнему получает отдельный `on_channel_message` на каждое
+сообщение. Это сильно снижает overhead route/link заголовков для маленьких
+payload'ов.
+
 ## Поток
 
 ```c

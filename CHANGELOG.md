@@ -10,6 +10,9 @@
   Argon2 ceiling, strict endpoint ports, size-arithmetic hardening,
   Windows identity DACL, session resync cap;
 - `jnet_app_config.disable_route_ack` для app-каналов;
+- `jnet_node_send_channel_batch()` / `jnet_app_send_batch()` и channel
+  `BATCH`: 8 сообщений по 32 байта в одном frame дают 72.9 B/msg на TCP и
+  75.0 B/msg на UDP;
 - `bench_traffic` и `docs/performance-audit-2026-12-14.md` — замеры трафика;
 - `docs/security-audit-report-2026-12-14.md` — findings и открытые риски;
 - `SECURITY.md`, `docs/security-audit.md`, `docs/dependencies.md` и

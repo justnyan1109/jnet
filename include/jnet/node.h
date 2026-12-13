@@ -59,6 +59,7 @@ typedef void (*jnet_node_channel_msg_cb)(void *ctx,
 #define JNET_NODE_CHANNEL_STREAM 0xFFFFu
 #define JNET_NODE_CHANNEL_COVER 0xFFFEu
 #define JNET_NODE_CHANNEL_PATH 0xFFFDu
+#define JNET_NODE_CHANNEL_BATCH 0xFFFAu
 #define JNET_NODE_CHANNEL_RECEIPT 0xFFFBu
 #define JNET_NODE_CHANNEL_CANDIDATE 0xFFFCu
 #define JNET_NODE_CHANNEL_PING 0xFFF9u
@@ -346,6 +347,20 @@ JNET_API jnet_status jnet_node_send_channel(jnet_node *node,
                                             const jnet_node_id *dst,
                                             jnet_channel channel,
                                             const uint8_t *data, size_t len);
+
+typedef struct jnet_channel_msg {
+    jnet_channel channel;
+    const uint8_t *data;
+    size_t len;
+} jnet_channel_msg;
+
+/* Send several application datagrams in one route/session frame. The receiver
+ * still gets one on_channel_message callback per message. This amortizes the
+ * per-frame overhead for short messages. */
+JNET_API jnet_status jnet_node_send_channel_batch(
+    jnet_node *node, const jnet_node_id *dst, const jnet_channel_msg *msgs,
+    size_t count);
+
 /* Exchange an external UDP candidate with a peer over the overlay. The peer's
  * on_candidate callback fires; this is signaling only, not hole punching. */
 JNET_API jnet_status jnet_node_send_candidate(jnet_node *node,
