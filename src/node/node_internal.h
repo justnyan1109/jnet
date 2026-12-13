@@ -424,5 +424,38 @@ void node_session_release(jnet_node *node, node_session *session,
                           int notify);
 void node_sessions_tick(jnet_node *node, jnet_time_ms now);
 void node_e2e_flush(jnet_node *node, jnet_time_ms now);
+size_t node_build_key_record(const uint8_t *sig, size_t sig_len,
+                             const uint8_t *pq, size_t pq_len, uint8_t *out,
+                             size_t cap);
+int node_is_key_record(const uint8_t *data, size_t len);
+int node_parse_key_record(const uint8_t *data, size_t len,
+                          const uint8_t **sig, size_t *sig_len,
+                          const uint8_t **pq, size_t *pq_len);
+void node_key_chunk(jnet_node *node, const jnet_node_id *src,
+                    const uint8_t *data, size_t len, jnet_time_ms now);
+int node_key_store(jnet_node *node, const uint8_t *sig, size_t sig_len,
+                   const uint8_t *pq, size_t pq_len,
+                   const jnet_node_id *source, jnet_time_ms now);
+void node_send_key(jnet_node *node, const jnet_node_id *peer,
+                   const uint8_t *sig, size_t sig_len,
+                   const uint8_t *pq, size_t pq_len);
+void node_policy_save(jnet_node *node);
+jnet_status node_policy_load(jnet_node *node);
+int node_handle_revocation(jnet_node *node, const jnet_node_id *src,
+                           const uint8_t *data, size_t len);
+void node_gossip_tick(jnet_node *node, jnet_time_ms now);
+void node_rev_message(const jnet_node_id *id, uint8_t out[14 + 32]);
+const node_key *node_find_key_entry(const jnet_node *node,
+                                    const jnet_node_id *id);
+node_revocation *node_revocation_find(jnet_node *node,
+                                      const jnet_node_id *id);
+node_revocation *node_revocation_add(jnet_node *node,
+                                     const jnet_node_id *id,
+                                     const uint8_t *sig,
+                                     const jnet_node_id *source);
+int node_send_revocation_to(jnet_node *node, const jnet_node_id *dst,
+                            const node_revocation *rev);
+int node_broadcast_revocation(jnet_node *node, const node_revocation *rev,
+                              const jnet_node_id *skip);
 
 #endif /* JNET_NODE_INTERNAL_H */
