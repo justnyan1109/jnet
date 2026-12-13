@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `JNET_HARDENING=ON`: stack protector, FORTIFY, RELRO/NOW, NX stack,
+  MSVC `/GS` и CFG; release workflow собирает с ним;
+- `SECURITY.md`, `docs/security-audit.md` и `docs/performance.md` — политика
+  раскрытия, scope аудита и методика замеров;
 - `rate_limit.lookup_pps` и `rate_limit.announce_pps` — мягкие лимиты
   Ironwood lookup/announce на линк;
 - `jnet_node_route_input()` для custom transports и fuzzing;

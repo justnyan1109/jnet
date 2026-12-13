@@ -45,6 +45,7 @@ jobs:
           -DJNET_CRYPTO_OPENSSL=ON
           -DJNET_CRYPTO_LIBOQS=ON
           -DJNET_WARNINGS_AS_ERRORS=ON
+          -DJNET_HARDENING=ON
       - name: Build library and tests
         run: cmake --build build -j4
       - name: Build tools
@@ -125,6 +126,7 @@ jobs:
           -DJNET_BUILD_NETSTACK=ON
           -DJNET_CRYPTO_OPENSSL=ON
           -DJNET_WARNINGS_AS_ERRORS=ON
+          -DJNET_HARDENING=ON
       - name: Build library and tests
         run: cmake --build build -j4
       - name: Build tools

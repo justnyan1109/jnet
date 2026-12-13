@@ -21,6 +21,10 @@
 
 - [architecture.md](architecture.md) — слои, маршрутизация, сессии, API.
 - [security.md](security.md) — криптография, модель угроз, ограничения.
+- [security-audit.md](security-audit.md) — scope, поверхности входа и чек-лист
+  к внешнему аудиту.
+- [performance.md](performance.md) — бюджеты, бенчмарки, profiling.
+- [../SECURITY.md](../SECURITY.md) — как сообщать об уязвимостях.
 - [plan.md](plan.md) — согласованный план развития и границы работ.
 
 ## Правила
