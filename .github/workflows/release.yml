@@ -77,6 +77,10 @@ jobs:
           cp third_party/wintun/prebuilt-binaries-license.txt \
              "dist/${NAME}/licenses/wintun-binaries.txt"
           cp /tmp/liboqs/LICENSE.txt "dist/${NAME}/licenses/liboqs.txt" 2>/dev/null || true
+          cp /usr/share/doc/libngtcp2*/copyright \
+             "dist/${NAME}/licenses/ngtcp2.txt" 2>/dev/null || true
+          cp /usr/share/doc/libssl3/copyright \
+             "dist/${NAME}/licenses/openssl.txt" 2>/dev/null || true
           tar -C dist -czf "dist/${NAME}.tar.gz" "${NAME}"
       - name: Smoke test package
         run: |
@@ -151,6 +155,8 @@ jobs:
           cp third_party/wintun/COPYING "dist/${NAME}/licenses/wintun.txt"
           cp third_party/wintun/prebuilt-binaries-license.txt \
              "dist/${NAME}/licenses/wintun-binaries.txt"
+          cp /mingw64/share/licenses/ngtcp2 \
+             "dist/${NAME}/licenses/ngtcp2.txt" 2>/dev/null || true
           cat > "dist/${NAME}/WINTUN.txt" <<'EOF'
           Windows TUN needs the official wintun.dll from https://www.wintun.net/.
           It is not bundled in this archive. Put wintun.dll next to jnet-daemon.exe.
