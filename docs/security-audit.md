@@ -107,7 +107,9 @@ PQ-стойким за счёт сессии.
 - bounded key cache, candidate table, TX/RX queues;
 - soft rate limits: candidate, key, lookup, announce;
 - blocklist и self-revocation;
-- constant-time сравнение токена;
+- constant-time сравнение API-токена;
+- CORS разрешает только loopback и private-range origins, публичные
+  источники не получают `Access-Control-Allow-Origin`;
 - zeroization ключей и промежуточных буферов;
 - ASan/UBSan CI;
 - fuzz-цели: wire, route, link, Ironwood, session, JSON, node channel, STUN;
@@ -143,7 +145,8 @@ PQ-стойким за счёт сессии.
 - поведение при malformed/truncated route и Ironwood кадрах;
 - подпись и проверку router info / announce;
 - identity-файл: KDF-параметры, atomic save, права, обработку ошибок;
-- API: токен, CORS, размеры запросов, отсутствие секретов в логах;
+- API: постоянное время сравнения токена, CORS-политика, размеры запросов,
+  отсутствие секретов в логах;
 - UDP reassembly/SACK: память, переполнение, spoofed ACK;
 - QUIC: конфигурация TLS, проверку сертификатов/ключей;
 - rate limits: обход, starvation, влияние на легитимный трафик;

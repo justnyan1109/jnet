@@ -103,20 +103,74 @@ static void api_conn_forget(jnet_api *api, api_conn *conn)
     conn->fd = JNET_SOCKET_INVALID;
 }
 
+static int api_origin_allowed(const char *req)
+{
+    const char *p;
+    const char *host;
+    char origin[160];
+    size_t len;
+    unsigned a = 0;
+    unsigned b = 0;
+    unsigned c = 0;
+    unsigned d = 0;
+
+    p = strstr(req != NULL ? req : "", "\r\nOrigin: ");
+    if (p == NULL) {
+        p = strstr(req != NULL ? req : "", "\r\norigin: ");
+    }
+    if (p == NULL) {
+        return 1; /* non-browser client: curl, jnetctl, tests */
+    }
+    p += 10;
+    len = strcspn(p, "\r\n");
+    if (len == 0 || len >= sizeof(origin)) {
+        return 0;
+    }
+    memcpy(origin, p, len);
+    origin[len] = '\0';
+    if (strncmp(origin, "http://", 7) == 0) {
+        host = origin + 7;
+    } else if (strncmp(origin, "https://", 8) == 0) {
+        host = origin + 8;
+    } else {
+        return 0;
+    }
+    if ((strncmp(host, "127.0.0.1", 9) == 0 ||
+         strncmp(host, "localhost", 9) == 0) &&
+        (host[9] == ':' || host[9] == '\0')) {
+        return 1;
+    }
+    if (strncmp(host, "[::1]", 5) == 0 &&
+        (host[5] == ':' || host[5] == '\0')) {
+        return 1;
+    }
+    if (sscanf(host, "%u.%u.%u.%u", &a, &b, &c, &d) == 4) {
+        if (a == 127 || a == 10 ||
+            (a == 192 && b == 168) ||
+            (a == 172 && b >= 16 && b <= 31)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void api_reply_type(api_conn *conn, int code, const char *reason,
                            const char *content_type, const char *body)
 {
+    const char *cors = api_origin_allowed(conn->req)
+                           ? "Access-Control-Allow-Origin: *\r\n"
+                           : "";
     int n = snprintf(conn->resp, sizeof(conn->resp),
                      "HTTP/1.1 %d %s\r\n"
                      "Content-Type: %s\r\n"
                      "Content-Length: %zu\r\n"
-                     "Access-Control-Allow-Origin: *\r\n"
+                     "%s"
                      "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
                      "Access-Control-Allow-Headers: Content-Type, Authorization\r\n"
                      "Connection: close\r\n"
                      "\r\n"
                      "%s",
-                     code, reason, content_type, strlen(body), body);
+                     code, reason, content_type, strlen(body), cors, body);
 
     if (n < 0 || (size_t)n >= sizeof(conn->resp)) {
         static const char fallback[] =
@@ -125,10 +179,10 @@ static void api_reply_type(api_conn *conn, int code, const char *reason,
                      "HTTP/1.1 500 Internal Server Error\r\n"
                      "Content-Type: application/json\r\n"
                      "Content-Length: %zu\r\n"
-                     "Access-Control-Allow-Origin: *\r\n"
+                     "%s"
                      "Connection: close\r\n\r\n"
                      "%s",
-                     strlen(fallback), fallback);
+                     strlen(fallback), cors, fallback);
     }
     conn->resp_len = n > 0 ? (size_t)n : 0;
     conn->resp_off = 0;
@@ -143,17 +197,41 @@ static void api_reply(api_conn *conn, int code, const char *reason,
 
 static int api_token_ok(const jnet_api *api, const char *req)
 {
-    char needle[600];
+    const char *p;
+    const char *end;
+    size_t len;
+    size_t token_len;
+    size_t i;
+    unsigned char diff = 0;
 
     if (api->token[0] == '\0') {
         return 1;
     }
-    snprintf(needle, sizeof(needle), "Authorization: Bearer %s", api->token);
-    if (strstr(req, needle) != NULL) {
-        return 1;
+    p = strstr(req, "\r\nAuthorization:");
+    if (p == NULL) {
+        p = strstr(req, "\r\nauthorization:");
     }
-    snprintf(needle, sizeof(needle), "authorization: Bearer %s", api->token);
-    return strstr(req, needle) != NULL;
+    if (p == NULL) {
+        return 0;
+    }
+    p += strlen("\r\nAuthorization:");
+    while (*p == ' ' || *p == '\t') {
+        ++p;
+    }
+    if (strncmp(p, "Bearer ", 7) != 0) {
+        return 0;
+    }
+    p += 7;
+    end = strstr(p, "\r\n");
+    len = end != NULL ? (size_t)(end - p) : strlen(p);
+    token_len = strlen(api->token);
+    if (len != token_len) {
+        return 0;
+    }
+    for (i = 0; i < len; ++i) {
+        diff |= (unsigned char)(p[i] ^ api->token[i]);
+    }
+    return diff == 0;
 }
 
 static size_t api_content_length(const char *req)

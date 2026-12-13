@@ -4,6 +4,8 @@
 
 - `JNET_HARDENING=ON`: stack protector, FORTIFY, RELRO/NOW, NX stack,
   MSVC `/GS` и CFG; release workflow собирает с ним;
+- API-токен сравнивается constant-time, CORS разрешает только loopback и
+  private-range origins;
 - `SECURITY.md`, `docs/security-audit.md`, `docs/dependencies.md` и
   `docs/performance.md` — политика раскрытия, scope аудита, зависимости,
   методика замеров и baseline 0.2.9;
