@@ -274,11 +274,11 @@ typedef struct jnet_node_settings {
     uint8_t disable_route_ack;
     uint8_t disable_bloom_data;
     uint8_t auto_punch;
-    jnet_time_ms delivery_timeout_ms;
     jnet_alg kem_alg;
     jnet_alg aead_alg;
     jnet_alg hash_alg;
     jnet_alg kdf_alg;
+    jnet_time_ms delivery_timeout_ms;
 } jnet_node_settings;
 
 JNET_API jnet_node_settings jnet_node_get_settings(const jnet_node *node);
