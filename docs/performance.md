@@ -72,6 +72,22 @@ perf report
 Для Windows: ETW/WPA или Visual Studio profiler. Для аллокаций — ASan или
 `heaptrack`/`valgrind --tool=massif`.
 
+## Baseline 0.2.9
+
+Замеры на WSL2, Release, без CPU pinning. Это ориентир для сравнения, а не
+абсолютный SLA.
+
+| Сценарий | Результат |
+|---|---|
+| Ironwood 500 узлов | setup 13 мс, run 355 мс, lookup 100/100, avg 188 мс, max 390 мс |
+| Route memory 1000 узлов | live 43.6 МБ, peak 43.7 МБ, ~44.7 КБ/узел peak |
+| Ironwood churn 3000 узлов, 20 циклов | lookup 20/20, send 20/20, parent_changes 17 414 |
+| Realistic node bench | 26/30 sends, 41.4 с (включая timeout/retry сценарии) |
+
+`bench_node_realistic` намеренно гоняет разрезы и восстановление; отдельные
+timeout/no-route — часть сценария, а не обязательно регрессия. Для сравнения
+фиксируйте одну и ту же машину и сборку.
+
 ## Известные hotspots
 
 - `jnet_node_tick` и route tick на большом числе узлов;
