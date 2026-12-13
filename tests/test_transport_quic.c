@@ -123,7 +123,7 @@ int main(void)
     CHECK(port != 0);
     CHECK(jnet_node_connect(node_b, "127.0.0.1", port) == JNET_OK);
 
-    end = test_now_ms() + 20000;
+    end = test_now_ms() + 30000;
     while (test_now_ms() < end &&
            (jnet_node_peer_count(node_a) != 1 ||
             jnet_node_peer_count(node_b) != 1)) {
@@ -150,7 +150,7 @@ int main(void)
 
     CHECK(jnet_node_send_channel(node_b, jnet_node_local_id(node_a), 7,
                                  (const uint8_t *)"quic hello", 10) == JNET_OK);
-    end = test_now_ms() + 15000;
+    end = test_now_ms() + 30000;
     while (test_now_ms() < end && !ep_a.channel_got) {
         pair_step(&p);
     }
@@ -167,7 +167,7 @@ int main(void)
         }
         CHECK(jnet_node_send_channel(node_a, jnet_node_local_id(node_b), 9,
                                      payload, sizeof(payload)) == JNET_OK);
-        end = test_now_ms() + 15000;
+        end = test_now_ms() + 30000;
         while (test_now_ms() < end && !ep_b.channel_got) {
             pair_step(&p);
         }

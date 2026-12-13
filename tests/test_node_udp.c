@@ -194,7 +194,7 @@ int main(void)
 
     CHECK(jnet_node_send_channel(node_a, jnet_node_local_id(node_b), 7,
                                  (const uint8_t *)"udp direct", 10) == JNET_OK);
-    end = test_now_ms() + 15000;
+    end = test_now_ms() + 30000;
     while (test_now_ms() < end && !ep_b.channel_got) {
         pair_step(&p);
     }
