@@ -148,7 +148,7 @@ jobs:
         with:
           submodules: recursive
       - name: Install dependencies
-        run: brew install ninja openssl@3 ngtcp2 pkg-config
+        run: brew install ninja openssl@3 pkg-config
       - name: Configure
         run: >
           cmake -S . -B build -G Ninja
