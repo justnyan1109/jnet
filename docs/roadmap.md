@@ -119,9 +119,9 @@ src/node/node_internal.h
 ```
 
 Сделано: `node_internal.h`, `node_nat.c`, `node_stream.c`,
-`node_delivery.c`, `node_session.c`, `node_policy.c`, `node_map.c` и
-`node_link.c`. `node.c` уменьшился с ~5.6k до ~1.5k строк. Остались
-create/destroy, control-ответы, tick и публичные getters.
+`node_delivery.c`, `node_session.c`, `node_policy.c`, `node_map.c`,
+`node_link.c`, `node_control.c` и `node_event.c`. `node.c` уменьшился с
+~5.6k до ~1.5k строк. Остались create/destroy, tick и публичные getters.
 
 ### R2. Нет единой ABI-политики
 
@@ -141,6 +141,10 @@ ABI-версии есть у route, transport и crypto, но:
 - версионировать wire-протокол на уровне link/session;
 - зафиксировать policy: до 1.0 ABI может меняться, после 1.0 — только
   additive.
+
+Сделано: `JNET_ABI_VERSION`, `jnet_abi_version()`/`jnet_abi_policy()`,
+`struct_size` у `jnet_node_config`, отдельные версии link/session/wire.
+Политика зафиксирована в `docs/abi.md`.
 
 ### R3. Смешение manual и automatic NAT
 

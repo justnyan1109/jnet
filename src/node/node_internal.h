@@ -434,6 +434,11 @@ int node_track_input(jnet_node *node, const jnet_node_id *peer,
                      const uint8_t *data, size_t len);
 jnet_status node_send_raw(jnet_node *node, const jnet_node_id *dst,
                           const uint8_t *data, size_t len);
+int node_is_ctl_request(const uint8_t *data, size_t len);
+int node_ctl_authorized(const jnet_node *node, const uint8_t *data,
+                        size_t len);
+void node_ctl_stats(jnet_node *node, const jnet_node_id *src,
+                    int via_session);
 int node_handle_app(jnet_node *node, const jnet_node_id *src,
                     const jnet_node_id *dst, const uint8_t *data, size_t len,
                     int via_session);

@@ -81,6 +81,8 @@ add_library(jnet
     src/node/node_policy.c
     src/node/node_map.c
     src/node/node_link.c
+    src/node/node_control.c
+    src/node/node_event.c
     src/sim/sim.c
     src/util/bloom.c
     src/util/completion.c
