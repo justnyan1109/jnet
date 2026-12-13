@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.8 — 2026-12-13
 
 - `node.c` разбит на модули: `node_nat`, `node_stream`, `node_delivery`,
   `node_session`, `node_policy`, `node_map`, `node_link`, `node_control`,
@@ -8,6 +8,10 @@
   ~1.5k строк;
 - `jnet_app` — фасад приложения: reactor, узел, listener, bootstrap-пиры,
   callbacks, poll, каналы, явные пути, потоки, карта и route readiness;
+- исправлен разрыв link-счётчика в UDP-адаптере: кадр больше не
+  шифруется, если его нельзя поставить в очередь, поэтому peer не рвёт
+  линк с `JNET_ERR_PROTOCOL` под нагрузкой;
+- `candidates_sent`/`candidates_seen` в NAT-статистике;
 - `delivery_timeout_ms` в node/app/config — настраиваемый таймаут receipt
   для tracked channel;
 - `jnet_node_poll()` — tick узла плюс неблокирующие итерации reactor;

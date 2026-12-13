@@ -363,6 +363,8 @@ typedef struct jnet_node_nat_stats {
     uint64_t candidates_received;
     uint64_t punch_attempts;
     uint64_t relay_fallbacks;
+    uint64_t candidates_sent;
+    uint64_t candidates_seen;
 } jnet_node_nat_stats;
 
 JNET_API jnet_node_nat_stats jnet_node_get_nat_stats(const jnet_node *node);

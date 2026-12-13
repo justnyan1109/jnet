@@ -22,6 +22,7 @@ typedef struct endpoint {
     jnet_node_stream *incoming;
     int channel_got;
     int candidate_got;
+    int candidate_count;
     char candidate_ip[64];
     uint16_t candidate_port;
     uint8_t data[20000];
@@ -35,6 +36,7 @@ static void on_candidate(void *ctx, const jnet_node_id *peer, const char *ip,
 
     (void)peer;
     ep->candidate_got = 1;
+    ++ep->candidate_count;
     snprintf(ep->candidate_ip, sizeof(ep->candidate_ip), "%s", ip);
     ep->candidate_port = port;
 }
@@ -50,6 +52,32 @@ static void on_channel_message(void *ctx, const jnet_node_id *src,
     (void)data;
     (void)len;
     ep->channel_got = 1;
+}
+
+static void dump_events(const char *tag, const jnet_node *node)
+{
+    jnet_node_event events[256];
+    uint64_t last = 0;
+    size_t n = jnet_node_event_list(node, 0, events, 256, &last);
+    size_t i;
+    int up = 0;
+    int down = 0;
+    int send = 0;
+    int deliver = 0;
+
+    for (i = 0; i < n; ++i) {
+        if (events[i].type == JNET_NODE_EVENT_LINK_UP) {
+            ++up;
+        } else if (events[i].type == JNET_NODE_EVENT_LINK_DOWN) {
+            ++down;
+        } else if (events[i].type == JNET_NODE_EVENT_SEND) {
+            ++send;
+        } else if (events[i].type == JNET_NODE_EVENT_DELIVER) {
+            ++deliver;
+        }
+    }
+    fprintf(stderr, "%s events: n=%zu up=%d down=%d send=%d deliver=%d\n",
+            tag, n, up, down, send, deliver);
 }
 
 static jnet_time_ms test_now_ms(void)
@@ -227,18 +255,49 @@ int main(void)
         jnet_node_nat_stats sb = jnet_node_get_nat_stats(node_b);
 
         fprintf(stderr,
-                "candidate diag: a_recv=%llu b_recv=%llu a_session=%d "
-                "b_session=%d\n",
+                "candidate diag: a_seen=%llu a_recv=%llu b_sent=%llu "
+                "b_seen=%llu a_session=%d b_session=%d\n",
+                (unsigned long long)sa.candidates_seen,
                 (unsigned long long)sa.candidates_received,
-                (unsigned long long)sb.candidates_received,
+                (unsigned long long)sb.candidates_sent,
+                (unsigned long long)sb.candidates_seen,
                 jnet_node_session_is_established(node_a,
                                                  jnet_node_local_id(node_b)),
                 jnet_node_session_is_established(node_b,
                                                  jnet_node_local_id(node_a)));
+        dump_events("a", node_a);
+        dump_events("b", node_b);
     }
     CHECK(ep_a.candidate_got == 1);
     CHECK(strcmp(ep_a.candidate_ip, "203.0.113.7") == 0);
     CHECK(ep_a.candidate_port == 4242);
+
+    /* Burst: every candidate must survive the e2e/session/UDP path. */
+    for (i = 0; i < 16u; ++i) {
+        char ip[32];
+
+        snprintf(ip, sizeof(ip), "198.51.100.%u", (unsigned)(20u + i));
+        CHECK(jnet_node_send_candidate(node_b, jnet_node_local_id(node_a), ip,
+                                       (uint16_t)(5000u + i)) == JNET_OK);
+    }
+    end = test_now_ms() + 15000;
+    while (test_now_ms() < end && ep_a.candidate_count < 17) {
+        pair_step(&p);
+    }
+    if (ep_a.candidate_count < 17) {
+        jnet_node_nat_stats sa = jnet_node_get_nat_stats(node_a);
+        jnet_node_nat_stats sb = jnet_node_get_nat_stats(node_b);
+
+        fprintf(stderr,
+                "candidate burst diag: count=%d a_seen=%llu a_recv=%llu "
+                "b_sent=%llu\n",
+                ep_a.candidate_count, (unsigned long long)sa.candidates_seen,
+                (unsigned long long)sa.candidates_received,
+                (unsigned long long)sb.candidates_sent);
+        dump_events("a", node_a);
+        dump_events("b", node_b);
+    }
+    CHECK(ep_a.candidate_count >= 17);
 
     CHECK(jnet_node_stream_open(node_b, jnet_node_local_id(node_a),
                                 &client) == JNET_OK);

@@ -597,8 +597,16 @@ jnet_status jnet_node_send_candidate_ex(
     payload[4] = (uint8_t)ip_len;
     memcpy(payload + 5u, ip, ip_len);
     node_put_u16(payload + 5u + ip_len, port);
-    return jnet_node_send_channel(node, dst, JNET_NODE_CHANNEL_CANDIDATE,
-                                  payload, 5u + ip_len + 2u);
+    {
+        jnet_status status = jnet_node_send_channel(
+            node, dst, JNET_NODE_CHANNEL_CANDIDATE, payload,
+            5u + ip_len + 2u);
+
+        if (status == JNET_OK) {
+            ++node->nat_stats.candidates_sent;
+        }
+        return status;
+    }
 }
 
 jnet_status jnet_node_send_candidate(jnet_node *node,
@@ -619,8 +627,16 @@ jnet_status jnet_node_send_candidate(jnet_node *node,
     payload[1] = (uint8_t)ip_len;
     memcpy(payload + 2u, ip, ip_len);
     node_put_u16(payload + 2u + ip_len, port);
-    return jnet_node_send_channel(node, dst, JNET_NODE_CHANNEL_CANDIDATE,
-                                  payload, 2u + ip_len + 2u);
+    {
+        jnet_status status = jnet_node_send_channel(
+            node, dst, JNET_NODE_CHANNEL_CANDIDATE, payload,
+            2u + ip_len + 2u);
+
+        if (status == JNET_OK) {
+            ++node->nat_stats.candidates_sent;
+        }
+        return status;
+    }
 }
 
 jnet_status jnet_node_channel_input(jnet_node *node, const jnet_node_id *src,

@@ -22,6 +22,7 @@ void node_nat_input(jnet_node *node, const jnet_node_id *peer,
     if (node == NULL || peer == NULL || data == NULL || len < 4u) {
         return;
     }
+    ++node->nat_stats.candidates_seen;
     memset(&cand, 0, sizeof(cand));
     cand.peer = *peer;
     if (data[0] == 1u) {

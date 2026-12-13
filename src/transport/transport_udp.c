@@ -1350,6 +1350,13 @@ static jnet_status udp_conn_send(jnet_transport_conn *conn, const uint8_t *data,
     if (!state->established || state->closed) {
         return JNET_ERR_AGAIN;
     }
+    /* Do not advance the link send counter unless the encrypted frame can be
+     * queued. The node retries the plaintext on AGAIN; re-encrypting after a
+     * failed queue would leave a counter gap and the peer would reject every
+     * later frame as a protocol violation. */
+    if (state->tx_count >= UDP_WINDOW) {
+        return JNET_ERR_AGAIN;
+    }
     {
         uint8_t frame[JNET_LINK_MAX_FRAME];
         size_t frame_len = sizeof(frame);
