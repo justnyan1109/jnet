@@ -138,6 +138,9 @@ typedef struct jnet_node_peer_config {
 } jnet_node_peer_config;
 
 typedef struct jnet_node_config {
+    /* Set by jnet_node_config_default(). Zero is accepted for legacy
+     * callers; a non-zero value must match the library's struct size. */
+    uint32_t struct_size;
     jnet_reactor *reactor;        /* required */
     jnet_io *io;                  /* optional, shared completion backend */
     /* Link I/O path: 0 = default (completion when io is set, readiness

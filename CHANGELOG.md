@@ -3,6 +3,7 @@
 ## 0.2.7-dev — 2026-12-13
 
 - `JNET_ABI_VERSION`, `jnet_abi_version()` и `jnet_abi_policy()`;
+- `jnet_node_config.struct_size` и проверка размера в `jnet_node_create()`;
 - встроенный QUIC-транспорт на ngtcp2;
 - `jnet_transport_quic()` / `jnet_transport_has_quic()`;
 - `--transport quic` и JSON `"transport": "quic"`;

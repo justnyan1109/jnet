@@ -228,6 +228,13 @@ int main(void)
     config.ctx = &ep_a;
     config.rtt_interval_ms = 50;
     config.disable_e2e = 1; /* this test checks raw payload delivery */
+    CHECK(config.struct_size == sizeof(config));
+    {
+        jnet_node_config bad = config;
+
+        bad.struct_size = 1;
+        CHECK(jnet_node_create(&bad, &node_a) == JNET_ERR_INVALID);
+    }
     CHECK(jnet_node_create(&config, &node_a) == JNET_OK);
     p.nodes[0] = node_a;
 

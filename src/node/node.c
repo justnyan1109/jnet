@@ -2618,6 +2618,7 @@ jnet_node_config jnet_node_config_default(const jnet_identity *identity)
     jnet_node_config config;
 
     memset(&config, 0, sizeof(config));
+    config.struct_size = (uint32_t)sizeof(config);
     config.identity = identity;
     config.backlog = 16;
     config.reconnect_ms = 1000;
@@ -2775,6 +2776,10 @@ jnet_status jnet_node_create(const jnet_node_config *config, jnet_node **out)
     if (config == NULL || out == NULL || config->reactor == NULL ||
         config->identity == NULL ||
         jnet_node_id_is_zero(&config->identity->id)) {
+        return JNET_ERR_INVALID;
+    }
+    if (config->struct_size != 0 &&
+        config->struct_size != (uint32_t)sizeof(*config)) {
         return JNET_ERR_INVALID;
     }
     if ((int)config->routing < JNET_NODE_ROUTING_TREE_DHT ||
