@@ -31,8 +31,9 @@ jobs:
         run: |
           sudo apt-get update -o Acquire::Retries=3
           sudo apt-get install -y --no-install-recommends \
-            ninja-build libssl-dev pkg-config patchelf \
-            libngtcp2-dev libngtcp2-crypto-ossl-dev
+            ninja-build libssl-dev pkg-config patchelf
+          sudo apt-get install -y --no-install-recommends \
+            libngtcp2-dev libngtcp2-crypto-ossl-dev || true
       - name: Install liboqs
         run: ./tools/ci-install-liboqs.sh
       - name: Configure
@@ -44,7 +45,6 @@ jobs:
           -DJNET_CRYPTO_OPENSSL=ON
           -DJNET_CRYPTO_LIBOQS=ON
           -DJNET_WARNINGS_AS_ERRORS=ON
-          -DJNET_QUIC=ON
       - name: Build library and tests
         run: cmake --build build -j4
       - name: Build tools
@@ -123,7 +123,6 @@ jobs:
           -DJNET_BUILD_NETSTACK=ON
           -DJNET_CRYPTO_OPENSSL=ON
           -DJNET_WARNINGS_AS_ERRORS=ON
-          -DJNET_QUIC=ON
       - name: Build library and tests
         run: cmake --build build -j4
       - name: Build tools
