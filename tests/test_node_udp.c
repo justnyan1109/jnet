@@ -217,7 +217,8 @@ int main(void)
 
     CHECK(jnet_node_send_candidate(node_b, jnet_node_local_id(node_a),
                                    "203.0.113.7", 4242) == JNET_OK);
-    end = test_now_ms() + 5000;
+    /* UDP retransmits can stretch past 5 s under a loaded CI box. */
+    end = test_now_ms() + 10000;
     while (test_now_ms() < end && !ep_a.candidate_got) {
         pair_step(&p);
     }

@@ -41,6 +41,31 @@ Callbacks вызываются синхронно. Ответ из callback мо
 отправят его на ближайшем tick. Нельзя повторно входить только в
 `jnet_node_tick()`/`jnet_node_poll()`.
 
+## Фасад приложения
+
+Если не нужен ручной контроль над reactor'ом, используйте `jnet_app`. Он
+создаёт reactor, узел, listener и bootstrap-линки, а приложению оставляет
+только свой state и callbacks:
+
+```c
+jnet_app_config cfg = jnet_app_config_default(&identity);
+cfg.listen = 1;
+cfg.on_channel_message = on_channel;
+cfg.map_flags = JNET_MAP_FLAG_FEDERATION;
+cfg.ctx = app;
+
+jnet_app *app = NULL;
+jnet_app_create(&cfg, &app);
+
+/* основной цикл */
+jnet_app_poll(app, now_ms(), 8);
+
+jnet_app_destroy(app);
+```
+
+`jnet_app_node()` возвращает внутренний `jnet_node *` для потоков, явных
+путей, статистики и остальных продвинутых сценариев.
+
 ## Отправка сообщения
 
 ```c
@@ -287,28 +312,24 @@ jnet_transport_register(my_quic_ops);
 сессий, карта сети и route readiness:
 
 ```c
-/* 1. Дождаться линка и открыть E2E-сессию. */
-jnet_node_session_open(node, &peer);
+/* 1. Отправить сообщение: сессия откроется автоматически. */
+jnet_app_send_tracked(app, &peer, APP_CHANNEL_MESSAGE,
+                      data, len, &msg_id, on_delivery, app);
 
-/* 2. Отправить сообщение по каналу приложения. */
-jnet_node_send_channel_tracked(node, &peer, APP_CHANNEL_MESSAGE,
-                               data, len, &msg_id, on_delivery, app);
-
-/* 3. Ответить из on_channel_message можно сразу. */
+/* 2. Ответить из on_channel_message можно сразу. */
 static void on_channel(void *ctx, const jnet_node_id *src,
                        jnet_channel channel,
                        const uint8_t *data, size_t len)
 {
-    jnet_node_send_channel(node, src, APP_CHANNEL_REPLY, reply, reply_len);
+    jnet_app_send(app, src, APP_CHANNEL_REPLY, reply, reply_len);
 }
 
-/* 4. Карта и роли для UI. */
+/* 3. Карта и роли для UI. */
 jnet_map_entry map[64];
-size_t n = jnet_node_map_snapshot(node, map, 64);
-jnet_node_set_map_flags(node, &id, JNET_MAP_FLAG_FEDERATION);
+size_t n = jnet_app_map_snapshot(app, map, 64);
 
-/* 5. Проверка готовности маршрута. */
-if (jnet_node_has_route(node, &peer)) { /* можно отправлять */ }
+/* 4. Проверка готовности маршрута. */
+if (jnet_app_has_route(app, &peer)) { /* можно отправлять */ }
 ```
 
 Рекомендации:

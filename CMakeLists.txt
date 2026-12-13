@@ -46,6 +46,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 add_library(jnet
+    src/app/app.c
     src/jnet/abi.c
     src/jnet/status.c
     src/jnet/alloc.c
