@@ -158,6 +158,24 @@ static int test_frame(void)
     return 0;
 }
 
+static int test_huge_tlv_length(void)
+{
+    uint8_t buf[32];
+    jnet_wire_writer w;
+    jnet_wire_reader r;
+    uint64_t type;
+    const uint8_t *value;
+    size_t len;
+
+    jnet_wire_writer_init(&w, buf, sizeof(buf));
+    CHECK(jnet_wire_put_varint(&w, 1) == JNET_OK);
+    CHECK(jnet_wire_put_varint(&w, UINT64_MAX) == JNET_OK);
+    CHECK(jnet_wire_put_u8(&w, 0xAA) == JNET_OK);
+    jnet_wire_reader_init(&r, buf, w.len);
+    CHECK(jnet_wire_get_tlv(&r, &type, &value, &len) == JNET_ERR_PROTOCOL);
+    return 0;
+}
+
 static int test_limits(void)
 {
     uint8_t buf[2];
@@ -179,6 +197,7 @@ int main(void)
     failures += test_varint();
     failures += test_fixed();
     failures += test_tlv();
+    failures += test_huge_tlv_length();
     failures += test_frame();
     failures += test_limits();
 

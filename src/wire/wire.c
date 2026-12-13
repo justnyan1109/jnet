@@ -29,7 +29,7 @@ jnet_status jnet_wire_put_u8(jnet_wire_writer *w, uint8_t v)
     if (w == NULL) {
         return JNET_ERR_INVALID;
     }
-    if (!w->ok || w->len + 1 > w->cap) {
+    if (!w->ok || w->len >= w->cap) {
         w->ok = 0;
         return JNET_ERR_LIMIT;
     }
@@ -43,7 +43,7 @@ jnet_status jnet_wire_put_bytes(jnet_wire_writer *w, const void *data,
     if (w == NULL || (data == NULL && len != 0)) {
         return JNET_ERR_INVALID;
     }
-    if (!w->ok || w->len + len > w->cap) {
+    if (!w->ok || w->len > w->cap || len > w->cap - w->len) {
         w->ok = 0;
         return JNET_ERR_LIMIT;
     }
@@ -127,7 +127,7 @@ jnet_status jnet_wire_get_bytes(jnet_wire_reader *r, size_t len,
     if (r == NULL || out == NULL || (r->buf == NULL && r->len != 0)) {
         return JNET_ERR_INVALID;
     }
-    if (!r->ok || r->pos + len > r->len) {
+    if (!r->ok || r->pos > r->len || len > r->len - r->pos) {
         r->ok = 0;
         return JNET_ERR_PROTOCOL;
     }

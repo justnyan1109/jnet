@@ -86,7 +86,7 @@ static void fw_u64(fw *w, uint64_t v)
 
 static void fw_bytes(fw *w, const void *p, size_t n)
 {
-    if (!w->ok || w->len + n > w->cap) {
+    if (!w->ok || w->len > w->cap || n > w->cap - w->len) {
         w->ok = 0;
         return;
     }

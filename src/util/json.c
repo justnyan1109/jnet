@@ -394,6 +394,15 @@ int jnet_json_parse_endpoint(const char *text, char *host, size_t host_cap,
         memcpy(host, text, host_len);
         host[host_len] = '\0';
     }
-    *port = (uint16_t)strtoul(colon + 1, NULL, 10);
-    return *port != 0 || colon[1] == '0';
+    {
+        char *end = NULL;
+        unsigned long value = strtoul(colon + 1, &end, 10);
+
+        if (end == colon + 1 || end == NULL || *end != '\0' ||
+            value > 65535u) {
+            return 0;
+        }
+        *port = (uint16_t)value;
+    }
+    return 1;
 }

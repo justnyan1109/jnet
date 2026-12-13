@@ -208,7 +208,7 @@ static void tw_u64(tree_writer *w, uint64_t v)
 
 static void tw_bytes(tree_writer *w, const void *data, size_t len)
 {
-    if (!w->ok || w->len + len > w->cap) {
+    if (!w->ok || w->len > w->cap || len > w->cap - w->len) {
         w->ok = 0;
         return;
     }
@@ -225,7 +225,7 @@ static void tw_node(tree_writer *w, const jnet_node_id *id)
 
 static uint8_t tr_u8(tree_reader *r)
 {
-    if (!r->ok || r->pos + 1 > r->len) {
+    if (!r->ok || r->pos >= r->len) {
         r->ok = 0;
         return 0;
     }
@@ -259,7 +259,7 @@ static const uint8_t *tr_bytes(tree_reader *r, size_t len)
 {
     const uint8_t *p;
 
-    if (!r->ok || r->pos + len > r->len) {
+    if (!r->ok || r->pos > r->len || len > r->len - r->pos) {
         r->ok = 0;
         return NULL;
     }

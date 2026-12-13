@@ -1,0 +1,193 @@
+# Внутренний аудит безопасности — 2026-12-14
+
+Это внутренний обзор кода перед внешним аудитом, а не независимый отчёт.
+Проверялись парсеры, криптографические границы, API, identity-файл,
+транспорты и обработка недоверенных размеров.
+
+## Итог
+
+Найдено и исправлено несколько проблем, включая одну critical в wire-парсере.
+Открытые риски в основном архитектурные: UDP ACK без аутентификации,
+session resync CPU, Windows ACL для identity-файла и известные ограничения
+модели угроз.
+
+```text
+critical: 1 (fixed)
+high:     1 (fixed)
+medium:   4 (fixed) + 1 open (Windows ACL)
+low:      4 (fixed) + 3 open/info
+```
+
+## Метод
+
+- ручной review `src/link`, `src/session`, `src/route`, `src/node`,
+  `src/transport`, `src/api`, `src/util`, `src/session/identity_file.c`;
+- поиск `strcpy`, `sprintf`, `atoi`, `memcpy`, `+ len > cap`,
+  парсеров длины и токенов;
+- сверка с fuzz-целями и ASan/UBSan CI;
+- проверка live API (CORS и токен) на реальном `jnet-stack`;
+- сборка с `JNET_HARDENING=ON` на Linux и Windows.
+
+## Findings
+
+### C-1. Integer overflow в `jnet_wire_get_bytes` — fixed
+
+**Где:** `src/wire/wire.c`, `jnet_wire_get_bytes()`.
+
+**Проблема:** проверка `r->pos + len > r->len` переполнялась при
+`len` около `SIZE_MAX`. TLV с огромной длиной мог пройти проверку, после
+чего `r->pos` переполнялся, а вызывающий код получал указатель и длину,
+выходящие за буфер.
+
+**Влияние:** out-of-bounds read, crash/DoS на недоверенном wire/route/TLV
+входе.
+
+**Fix:** проверка через вычитание:
+
+```c
+if (!r->ok || r->pos > r->len || len > r->len - r->pos) { ... }
+```
+
+Аналогично ужесточены writer/reader в session, route_tree, flood,
+wire/stream, TCP и node.
+
+**Тест:** `test_wire.c::test_huge_tlv_length` — TLV с `UINT64_MAX`
+возвращает `JNET_ERR_PROTOCOL`.
+
+### H-1. CORS `*` на локальном API — fixed
+
+**Где:** `src/api/api.c`, `api_reply_type()`.
+
+**Проблема:** любой сайт мог читать ответы локального API через браузер,
+а при отсутствии токена — инициировать управляющие запросы.
+
+**Fix:** `Access-Control-Allow-Origin` отдаётся только для loopback и
+private-range origins (`127.0.0.0/8`, `10/8`, `192.168/16`,
+`172.16/12`, `localhost`, `[::1]`). Публичные origins заголовок не получают.
+
+**Проверка:** live `jnet-stack` + `curl`:
+- `http://127.0.0.1:7613` → ACAO есть;
+- `http://192.168.1.5:7613` → ACAO есть;
+- `https://evil.example` → ACAO нет.
+
+### M-1. Сравнение API-токена не constant-time — fixed
+
+**Где:** `src/api/api.c`, `api_token_ok()`.
+
+**Проблема:** токен искался через `strstr`, сравнение зависело от содержимого.
+
+**Fix:** заголовок `Authorization` парсится, `Bearer`-значение сравнивается
+побайтно с накоплением `diff`.
+
+**Проверка:** live API — 401 без токена/с неверным, 200 с верным
+(включая lowercase `authorization`).
+
+### M-2. Временный identity-файл мог быть world-readable — fixed
+
+**Где:** `src/session/identity_file.c`, `id_open_write()`.
+
+**Проблема:** `fopen(tmp, "wb")` создавал файл с umask (например, 0644),
+и только после rename вызывался `chmod(0600)`. Секретный ciphertext был
+доступен в окне между create и chmod.
+
+**Fix:** POSIX использует `open(..., O_CREAT|O_TRUNC, 0600)` до записи;
+Windows использует `_wopen` с owner read/write.
+
+### M-3. Слишком высокий ceiling Argon2 из файла — fixed
+
+**Где:** `src/session/identity_file.c`, `ID_MAX_*`.
+
+**Проблема:** malicious identity-файл мог запросить 1 GiB памяти, 64
+итерации и 64 lanes, вызвав resource exhaustion при загрузке.
+
+**Fix:** ceiling снижен до 256 MiB, 32 итераций, 16 lanes. Дефолтный
+профиль (64 MiB / 3 / 4) не затронут.
+
+### M-4. Unchecked size arithmetic в нескольких слоях — fixed
+
+**Где:** `session.c`, `route_tree.c`, `flood.c`, `wire/stream.c`, `tcp.c`,
+`node.c`, `node_stream.c`, `node_link.c`.
+
+**Проблема:** шаблон `x + len > cap` переполняется на 32-bit и на
+экстремальных `len`.
+
+**Fix:** везде заменено на `x > cap || len > cap - x`; для stream/txq
+добавлены отдельные проверки. `seq + len` в stream переведён в `uint64_t`.
+
+### L-1. Endpoint parser принимал некорректные порты — fixed
+
+**Где:** `src/util/json.c`, `jnet_json_parse_endpoint()`.
+
+**Проблема:** `host:70000` усекался до 16-bit, `host:123abc` принимался
+частично.
+
+**Fix:** strict `strtoul`, проверка конца строки и диапазона `0..65535`.
+Добавлены тесты в `test_json.c`.
+
+### L-2. API token/request buffers не зачищались — fixed
+
+**Где:** `src/api/api.c`, `api_conn_forget()`, `jnet_api_destroy()`.
+
+**Fix:** `jnet_secure_zero()` для `req`, `resp` и `api->token`.
+
+## Открытые риски
+
+### O-1. UDP ACK и conn_id не аутентифицированы — medium
+
+`transport_udp` принимает ACK по `conn_id`, который виден на проводе.
+On-path наблюдатель может инжектировать ACK. Link AEAD защищает payload,
+но не сам ACK. Рекомендация: MAC на ACK-кадр или перенос ACK под link AEAD.
+
+### O-2. Session resync — CPU DoS от аутентифицированного peer — low/medium
+
+`SESSION_RESYNC_MAX = 8192`: peer может одним кадром с большим counter
+заставить до 8192 последовательных HKDF-операций. Рекомендация: снизить
+лимит, добавить rate limit на resync или требовать re-handshake.
+
+### O-3. Windows identity ACL — medium
+
+На POSIX файл получает 0600. На Windows `_wopen` задаёт атрибуты, но не
+явный DACL; доступ зависит от унаследованных ACL каталога. Рекомендация:
+явно ставить DACL «только текущий пользователь» через `SetSecurityInfo`.
+
+### O-4. CLI tools используют `atoi`/`strtoul` без строгой проверки — low
+
+`jnet-mesh`, `jnet-node`, `jnet-sim` и др. принимают порты/интервалы через
+`atoi`, возможны усечения. Это локальный CLI, не remote input.
+
+### O-5. Известные ограничения модели — info
+
+- метаданные видны соседям/relay;
+- маршрутные подписи Ed25519, без PQ;
+- нет глобального отзыва identity;
+- Sybil не решается на уровне jnet;
+- нет HSM;
+- pre-1.0 ABI.
+
+## Положительные контроли
+
+- AEAD на link и session, монотонные counter'ы, replay window;
+- подписанные announce/router info;
+- bounded queues, key cache, candidate table;
+- soft rate limits: candidate, key, lookup, announce;
+- ASan/UBSan CI;
+- fuzz-цели: wire, route, link, Ironwood, session, JSON, node channel, STUN;
+- hardening-сборка в CI и release;
+- constant-time API token, CORS allowlist.
+
+## Проверки после фиксов
+
+- fast: **56/56**;
+- Linux full: **69/69**;
+- Windows full: **58/58**;
+- hardening Linux/Windows: зелёные;
+- live API CORS/token: проверено.
+
+## Рекомендации к внешнему аудиту
+
+1. Сфокусироваться на hybrid KEM combiner, ratchet и replay edge cases.
+2. Проверить все TLV/route парсеры на 32-bit и целочисленные границы.
+3. Проверить UDP ACK spoofing и session resync как DoS.
+4. Проверить Windows DACL для identity-файла.
+5. Проверить API CORS/токен и обработку chunked/Content-Length.
+6. Прогнать fuzzers 24h+ и ASan/UBSan на 32-bit сборке.

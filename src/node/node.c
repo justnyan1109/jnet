@@ -782,7 +782,8 @@ static jnet_status node_rawq_push(jnet_node *node, const jnet_node_id *dst,
     uint8_t *copy;
 
     if (node->rawq_count >= NODE_MAX_RAWQ ||
-        node->rawq_bytes + len > NODE_RAWQ_BYTES) {
+        node->rawq_bytes > NODE_RAWQ_BYTES ||
+        len > NODE_RAWQ_BYTES - node->rawq_bytes) {
         return JNET_ERR_FULL;
     }
     copy = (uint8_t *)malloc(len != 0 ? len : 1u);

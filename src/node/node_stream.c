@@ -468,11 +468,14 @@ static void node_stream_store_ooo(jnet_node_stream *stream, uint32_t seq,
 
     if (len == 0 || seq <= stream->rx_seq ||
         seq - stream->rx_seq >= NODE_STREAM_RX_BYTES ||
-        stream->ooo_bytes + len > NODE_STREAM_RX_BYTES) {
+        stream->ooo_bytes > NODE_STREAM_RX_BYTES ||
+        len > NODE_STREAM_RX_BYTES - stream->ooo_bytes) {
         return;
     }
     for (i = 0; i < NODE_STREAM_MAX_OOO; ++i) {
         node_stream_ooo *seg = &stream->ooo[i];
+        uint64_t seq_end;
+        uint64_t seg_end;
 
         if (!seg->used) {
             if (free_slot == NODE_STREAM_MAX_OOO) {
@@ -480,10 +483,12 @@ static void node_stream_store_ooo(jnet_node_stream *stream, uint32_t seq,
             }
             continue;
         }
-        if (seq >= seg->seq && seq + len <= seg->seq + seg->len) {
+        seq_end = (uint64_t)seq + (uint64_t)len;
+        seg_end = (uint64_t)seg->seq + (uint64_t)seg->len;
+        if (seq >= seg->seq && seq_end <= seg_end) {
             return;
         }
-        if (seq <= seg->seq && seq + len >= seg->seq + seg->len) {
+        if (seq <= seg->seq && seq_end >= seg_end) {
             return;
         }
     }

@@ -6,6 +6,9 @@
   MSVC `/GS` и CFG; release workflow собирает с ним;
 - API-токен сравнивается constant-time, CORS разрешает только loopback и
   private-range origins;
+- security audit fixes: wire TLV length overflow, identity temp-file mode,
+  Argon2 ceiling, strict endpoint ports, size-arithmetic hardening;
+- `docs/security-audit-report-2026-12-14.md` — findings и открытые риски;
 - `SECURITY.md`, `docs/security-audit.md`, `docs/dependencies.md` и
   `docs/performance.md` — политика раскрытия, scope аудита, зависимости,
   методика замеров и baseline 0.2.9;

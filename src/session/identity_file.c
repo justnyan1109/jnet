@@ -7,8 +7,13 @@
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#else
+#include <fcntl.h>
+#include <io.h>
 #include <sys/stat.h>
+#else
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 #define ID_MAGIC_SIZE        8u
@@ -18,9 +23,12 @@
 #define ID_MAX_CIPHERTEXT    32768u
 #define ID_MAX_PAYLOAD       32768u
 #define ID_VERSION           1u
-#define ID_MAX_ITERATIONS    64u
-#define ID_MAX_MEMORY_KIB    1048576u
-#define ID_MAX_LANES         64u
+/* Identity files are local, but they can still be malicious input. Keep the
+ * Argon2 ceiling high enough for the default profile (64 MiB / 3 / 4) while
+ * rejecting files that would make load consume gigabytes or huge CPU. */
+#define ID_MAX_ITERATIONS    32u
+#define ID_MAX_MEMORY_KIB    (256u * 1024u)
+#define ID_MAX_LANES         16u
 
 static const uint8_t id_magic[ID_MAGIC_SIZE] = {
     'J', 'N', 'E', 'T', 'I', 'D', 'F', '1'
@@ -79,7 +87,7 @@ static uint32_t get_u32(const uint8_t *p)
 
 static void iw_u16(id_writer *w, uint16_t v)
 {
-    if (!w->ok || w->len + 2 > w->cap) {
+    if (!w->ok || w->len > w->cap || w->cap - w->len < 2u) {
         w->ok = 0;
         return;
     }
@@ -89,7 +97,7 @@ static void iw_u16(id_writer *w, uint16_t v)
 
 static void iw_bytes(id_writer *w, const void *data, size_t len)
 {
-    if (!w->ok || w->len + len > w->cap) {
+    if (!w->ok || w->len > w->cap || len > w->cap - w->len) {
         w->ok = 0;
         return;
     }
@@ -311,7 +319,24 @@ static FILE *id_open_read(const char *path)
 
 static FILE *id_open_write(const char *path)
 {
-    return id_open_mode(path, L"wb");
+    wchar_t *w = id_wide_path(path);
+    int fd;
+    FILE *file;
+
+    if (w == NULL) {
+        return NULL;
+    }
+    fd = _wopen(w, _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY,
+                _S_IREAD | _S_IWRITE);
+    free(w);
+    if (fd < 0) {
+        return NULL;
+    }
+    file = _fdopen(fd, "wb");
+    if (file == NULL) {
+        _close(fd);
+    }
+    return file;
 }
 
 static void id_remove_file(const char *path)
@@ -345,7 +370,17 @@ static FILE *id_open_read(const char *path)
 
 static FILE *id_open_write(const char *path)
 {
-    return fopen(path, "wb");
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR);
+    FILE *file;
+
+    if (fd < 0) {
+        return NULL;
+    }
+    file = fdopen(fd, "wb");
+    if (file == NULL) {
+        close(fd);
+    }
+    return file;
 }
 
 static void id_remove_file(const char *path)

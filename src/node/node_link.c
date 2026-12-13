@@ -130,9 +130,12 @@ static int node_link_txq_push(node_link *link, const uint8_t *data, size_t len)
         link->txq_cap = NODE_TXQ_BYTES;
         link->txq_len = 0;
     }
-    need = NODE_TXQ_HDR + len;
-    if (link->txq_len + need > link->txq_cap) {
+    if (len > link->txq_cap || link->txq_len > link->txq_cap - len) {
         return 0; /* bounded per-link queue: drop on overflow */
+    }
+    need = NODE_TXQ_HDR + len;
+    if (need > link->txq_cap - link->txq_len) {
+        return 0;
     }
     link->txq[link->txq_len + 0] = (uint8_t)(len & 0xffu);
     link->txq[link->txq_len + 1] = (uint8_t)((len >> 8) & 0xffu);

@@ -103,7 +103,7 @@ static jnet_status tcp_conn_flush(jnet_tcp_conn *conn)
 static jnet_status tcp_conn_enqueue(jnet_tcp_conn *conn, const uint8_t *data,
                                     size_t len)
 {
-    if (conn->out_len + len > conn->out_cap) {
+    if (conn->out_len > conn->out_cap || len > conn->out_cap - conn->out_len) {
         return JNET_ERR_LIMIT;
     }
     if (len != 0) {

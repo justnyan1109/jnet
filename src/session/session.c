@@ -126,7 +126,7 @@ static void sw_u16(session_writer *w, uint16_t v)
 
 static void sw_bytes(session_writer *w, const void *data, size_t len)
 {
-    if (!w->ok || w->len + len > w->cap) {
+    if (!w->ok || w->len > w->cap || len > w->cap - w->len) {
         w->ok = 0;
         return;
     }
@@ -144,7 +144,7 @@ static void sw_blob(session_writer *w, const uint8_t *data, size_t len)
 
 static uint8_t sr_u8(session_reader *r)
 {
-    if (!r->ok || r->pos + 1 > r->len) {
+    if (!r->ok || r->pos >= r->len) {
         r->ok = 0;
         return 0;
     }
@@ -162,7 +162,7 @@ static const uint8_t *sr_bytes(session_reader *r, size_t len)
 {
     const uint8_t *p;
 
-    if (!r->ok || r->pos + len > r->len) {
+    if (!r->ok || r->pos > r->len || len > r->len - r->pos) {
         r->ok = 0;
         return NULL;
     }

@@ -1,6 +1,7 @@
 #include "jnet/api.h"
 
 #include <jnet/address.h>
+#include <jnet/crypto.h>
 #include <jnet/json.h>
 #include <jnet/net.h>
 
@@ -99,6 +100,8 @@ static void api_conn_forget(jnet_api *api, api_conn *conn)
     if (conn->fd != JNET_SOCKET_INVALID) {
         jnet_socket_close(conn->fd);
     }
+    jnet_secure_zero(conn->req, sizeof(conn->req));
+    jnet_secure_zero(conn->resp, sizeof(conn->resp));
     memset(conn, 0, sizeof(*conn));
     conn->fd = JNET_SOCKET_INVALID;
 }
@@ -1649,5 +1652,6 @@ void jnet_api_destroy(jnet_api *api)
         (void)unlink(api->unix_path);
     }
 #endif
+    jnet_secure_zero(api->token, sizeof(api->token));
     free(api);
 }

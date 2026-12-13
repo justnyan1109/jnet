@@ -23,6 +23,8 @@
 - [security.md](security.md) — криптография, модель угроз, ограничения.
 - [security-audit.md](security-audit.md) — scope, поверхности входа и чек-лист
   к внешнему аудиту.
+- [security-audit-report-2026-12-14.md](security-audit-report-2026-12-14.md) —
+  внутренний аудит: findings, fixes и открытые риски.
 - [dependencies.md](dependencies.md) — зависимости, лицензии, release-упаковка.
 - [performance.md](performance.md) — бюджеты, бенчмарки, profiling.
 - [../SECURITY.md](../SECURITY.md) — как сообщать об уязвимостях.

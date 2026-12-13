@@ -50,6 +50,12 @@ int main(void)
     CHECK(jnet_json_parse_endpoint(":0", host, sizeof(host), &port) == 1);
     CHECK(strcmp(host, "127.0.0.1") == 0 && port == 0);
     CHECK(jnet_json_parse_endpoint("bad", host, sizeof(host), &port) == 0);
+    CHECK(jnet_json_parse_endpoint("127.0.0.1:70000", host, sizeof(host),
+                                   &port) == 0);
+    CHECK(jnet_json_parse_endpoint("127.0.0.1:7600x", host, sizeof(host),
+                                   &port) == 0);
+    CHECK(jnet_json_parse_endpoint("127.0.0.1:", host, sizeof(host),
+                                   &port) == 0);
 
     if (failures != 0) {
         fprintf(stderr, "%d json test(s) failed\n", failures);

@@ -35,7 +35,7 @@ jnet_status jnet_stream_append(jnet_stream *stream, const void *data, size_t len
     if (stream == NULL || (data == NULL && len != 0)) {
         return JNET_ERR_INVALID;
     }
-    if (stream->len + len > stream->cap) {
+    if (stream->len > stream->cap || len > stream->cap - stream->len) {
         return JNET_ERR_LIMIT;
     }
     if (len != 0) {
