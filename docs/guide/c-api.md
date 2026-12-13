@@ -268,14 +268,21 @@ jnet_node_punch_peer(node, &peer, peer_ip, peer_port);
 
 Обе стороны вызывают `jnet_node_punch_peer()` со своим кандидатом соседа.
 Каждая отправляет punch-probe с listener-сокета; узел с меньшим `node_id`
-дополнительно открывает исходящий линк. Это уже рабочий manual hole-punch
-flow. Автоматического ICE и relay-fallback пока нет.
+дополнительно открывает исходящий линк. Это рабочий manual hole-punch flow.
+Parallel direct probing и relay fallback уже есть; полного ICE пока нет.
+
+Состояние NAT на peer можно спросить для UI:
+
+```c
+jnet_node_nat_state state = jnet_node_nat_peer_state(node, &peer);
+/* JNET_NAT_IDLE / CHECKING / CONNECTED / RELAY */
+```
 
 `jnet_transport_udp()` — message-oriented UDP-адаптер: шифрует кадры через
 `jnet_link`, режет их на датаграммы, собирает обратно, подтверждает и
-retransmit'ит потерянные сообщения. Порядок сообщений сохраняется. UDP
-подходит для mesh-линков, но не обходит NAT: нужен доступный адрес/порт и
-проброс либо будущий hole punching.
+retransmit'ит потерянные сообщения. Держит окно сообщений в полёте, ACK
+несёт SACK bitmap. Порядок сообщений сохраняется. UDP подходит для
+control/small-link трафика; большие потоки лучше пускать через TCP/QUIC.
 
 Счётчики транспорта:
 
@@ -301,6 +308,38 @@ jnet_transport_register(my_quic_ops);
 ```
 
 и имеет приоритет над встроенным. TCP и UDP переопределить нельзя.
+
+## Custom transports
+
+Если приложение само владеет сокетами или шифрованием, расшифрованные
+payload'ы можно подать в узел напрямую:
+
+```c
+jnet_node_channel_input(node, &src, channel, data, len);
+jnet_node_app_input(node, &src, data, len);
+jnet_node_route_input(node, link_id, data, len);
+```
+
+Это экспериментальные ingress-функции для embedded-адаптеров, тестов и
+fuzzing. `route_input` подаёт именно route-кадр, а не ciphertext линка.
+
+## Лимиты
+
+Мягкие лимиты выключены по умолчанию (`0`):
+
+```c
+cfg.rate_limit_candidate_pps = 20;
+cfg.rate_limit_key_pps = 20;
+cfg.rate_limit_lookup_pps = 50;
+cfg.rate_limit_announce_pps = 100;
+```
+
+Счётчики:
+
+```c
+jnet_node_rate_stats rs = jnet_node_get_rate_stats(node);
+/* candidates/keys/lookups/announces: seen и dropped */
+```
 
 ## Ошибки
 
