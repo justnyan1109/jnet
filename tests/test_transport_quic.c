@@ -19,7 +19,7 @@
 
 typedef struct endpoint {
     int channel_got;
-    uint8_t data[256];
+    uint8_t data[2048];
     size_t len;
 } endpoint;
 
@@ -157,6 +157,24 @@ int main(void)
     CHECK(ep_a.channel_got == 1);
     CHECK(ep_a.len == 10);
     CHECK(memcmp(ep_a.data, "quic hello", 10) == 0);
+
+    {
+        uint8_t payload[1500];
+        size_t i;
+
+        for (i = 0; i < sizeof(payload); ++i) {
+            payload[i] = (uint8_t)(i * 31u + 7u);
+        }
+        CHECK(jnet_node_send_channel(node_a, jnet_node_local_id(node_b), 9,
+                                     payload, sizeof(payload)) == JNET_OK);
+        end = test_now_ms() + 15000;
+        while (test_now_ms() < end && !ep_b.channel_got) {
+            pair_step(&p);
+        }
+        CHECK(ep_b.channel_got == 1);
+        CHECK(ep_b.len == sizeof(payload));
+        CHECK(memcmp(ep_b.data, payload, sizeof(payload)) == 0);
+    }
 
     jnet_node_destroy(node_a);
     jnet_node_destroy(node_b);
