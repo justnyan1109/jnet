@@ -167,8 +167,8 @@ curl -s http://127.0.0.1:7600/
 
 ## Использование как библиотеки
 
-Приложение создаёт reactor, identity и узел, затем вызывает
-`jnet_node_tick()` из своего цикла.
+Для приложения удобнее `jnet_app`: он сам создаёт reactor, узел, listener и
+bootstrap-пиры, а приложению оставляет callbacks и свой цикл.
 
 ```c
 #include <jnet/jnet.h>
@@ -180,26 +180,26 @@ jnet_identity_config idcfg = jnet_identity_config_default();
 jnet_identity id;
 jnet_identity_generate(&id, &idcfg);
 
-jnet_reactor_config rcfg = jnet_reactor_config_default();
-jnet_reactor *reactor = NULL;
-jnet_reactor_create(&rcfg, &reactor);
+jnet_app_config cfg = jnet_app_config_default(&id);
+cfg.listen = 1;
+cfg.on_channel_message = on_channel_message;
+cfg.ctx = app;
 
-jnet_node_config cfg = jnet_node_config_default(&id);
-cfg.reactor = reactor;
-
-jnet_node *node = NULL;
-jnet_node_create(&cfg, &node);
+jnet_app *app = NULL;
+jnet_app_create(&cfg, &app);
 
 for (;;) {
-    jnet_node_tick(node, now_ms());
-    jnet_reactor_run_once(reactor, 5);
+    jnet_app_poll(app, now_ms(), 8);
 }
 ```
+
+Если нужен ручной контроль, используйте `jnet_node` напрямую:
+`jnet_node_tick()` плюс `jnet_reactor_run_once()`.
 
 Отправка сообщения:
 
 ```c
-jnet_node_send_channel(node, &peer_id, 7, data, len);
+jnet_app_send(app, &peer_id, 7, data, len);
 ```
 
 Приём задаётся callback'ом:
@@ -213,15 +213,15 @@ cfg.ctx = app;
 
 ```c
 uint64_t msg_id;
-jnet_node_send_channel_tracked(node, &peer_id, 7, data, len,
-                               &msg_id, on_delivery, app);
+jnet_app_send_tracked(app, &peer_id, 7, data, len,
+                      &msg_id, on_delivery, app);
 ```
 
 Надёжный поток:
 
 ```c
 jnet_node_stream *stream = NULL;
-jnet_node_stream_open(node, &peer_id, &stream);
+jnet_app_stream_open(app, &peer_id, &stream);
 jnet_node_stream_send(stream, data, len, &sent);
 jnet_node_stream_recv(stream, buf, sizeof(buf), &got);
 ```
@@ -230,10 +230,11 @@ jnet_node_stream_recv(stream, buf, sizeof(buf), &got);
 
 ```c
 jnet_map_entry map[64];
-size_t count = jnet_node_map_snapshot(node, map, 64);
+size_t count = jnet_app_map_snapshot(app, map, 64);
 ```
 
 Полное описание API: [`docs/guide/c-api.md`](docs/guide/c-api.md).
+Интеграция мессенджера: [`docs/guide/messenger.md`](docs/guide/messenger.md).
 
 ## Инструменты
 
