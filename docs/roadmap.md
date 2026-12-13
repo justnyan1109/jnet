@@ -178,6 +178,10 @@ IDLE -> GATHERING -> SIGNALING -> CHECKING -> CONNECTED
                                       \-> RELAY
 ```
 
+Сделано: parallel punch по всем direct candidates, priority/rank, retry и
+expiry, relay fallback. Полной pair state machine с таймаутами на пару пока
+нет.
+
 ### R4. UDP reliability ограничен
 
 UDP-адаптер сейчас фактически send-one-message-at-a-time с cumulative ACK:
@@ -207,8 +211,10 @@ ACK несёт additive SACK bitmap, поэтому out-of-order сообщен�
 
 - interop и soak-тесты QUIC↔TCP/UDP;
 - политика выбора транспорта;
-- упаковка runtime-зависимостей в релизы;
 - проверка поведения на lossy WAN.
+
+Сделано: релизы упаковывают libngtcp2/libssl/libcrypto (Linux) и
+ngtcp2/OpenSSL DLL (Windows); Windows-пакет проверен по зависимостям.
 
 ### R6. Ограничения DoS/Sybil не enforce
 
@@ -262,6 +268,9 @@ Acceptance:
 - нет циклических зависимостей между node-модулями;
 - все тесты проходят 3 раза подряд на Windows и Linux;
 - публичная документация по ABI.
+
+Сделано: `node.c` ~44 КБ, Linux 3x и Windows 3x зелёные, ABI-документация
+есть.
 
 ### Этап 0.4 — транспорт и NAT
 
