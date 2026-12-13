@@ -41,6 +41,13 @@ jobs:
         run: >
           ctest --test-dir build --output-on-failure
           --repeat until-pass:3 --timeout 300
+      - name: Upload test log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.compiler }}-test-log
+          path: build/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
 
   io_uring:
     runs-on: ubuntu-latest
@@ -73,6 +80,13 @@ jobs:
           --repeat until-pass:3 --timeout 300
       - name: io_uring backend
         run: ctest --test-dir build -R 'io_uring' --output-on-failure -V
+      - name: Upload test log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: io-uring-test-log
+          path: build/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
 
   sanitizers:
     runs-on: ubuntu-latest
@@ -108,6 +122,13 @@ jobs:
         run: >
           ctest --test-dir build --output-on-failure
           --repeat until-pass:3 --timeout 300
+      - name: Upload test log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sanitizers-test-log
+          path: build/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
 
   windows:
     runs-on: windows-latest
