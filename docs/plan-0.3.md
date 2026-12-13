@@ -57,6 +57,10 @@ Acceptance: small-message UDP идёт не более 2 датаграмм/со
 
 Acceptance: spoofed ACK не освобождает очередь; fuzz ACK-парсера.
 
+Сделано: ACK несёт 8-байтовый HMAC-SHA256 тег под per-direction ключом
+link-слоя; ACK без валидного тега отбрасывается. Это wire-изменение,
+UDP peer'ы обновляются вместе.
+
 ### 2.2 CLI strict parsing
 
 - убрать `atoi`/частичный `strtoul` в tools;

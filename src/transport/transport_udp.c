@@ -34,6 +34,8 @@
 #define UDP_MAX_RTO_MS 2000u
 #define UDP_TICK_MS 50u
 #define UDP_ACK_DELAY_MS 2u
+#define UDP_ACK_TAG 8u
+#define UDP_ACK_AUTH_FLAG 1u
 #define UDP_REASM_TTL_MS 5000u
 #define UDP_MAX_DATAGRAM 2048u
 
@@ -268,7 +270,7 @@ static uint32_t udp_build_sack(const udp_conn *conn, uint32_t ack)
 
 static jnet_status udp_send_ack(udp_conn *conn, uint32_t ack, uint32_t sack)
 {
-    uint8_t packet[UDP_HEADER];
+    uint8_t packet[UDP_HEADER + UDP_ACK_TAG];
 
     packet[0] = UDP_MAGIC0;
     packet[1] = UDP_MAGIC1;
@@ -276,12 +278,16 @@ static jnet_status udp_send_ack(udp_conn *conn, uint32_t ack, uint32_t sack)
     packet[3] = UDP_MAGIC3;
     packet[4] = UDP_VERSION;
     packet[5] = UDP_TYPE_ACK;
-    udp_wr16(packet + 6, 0);
+    packet[6] = UDP_ACK_AUTH_FLAG;
+    packet[7] = 0;
     udp_wr64(packet + 8, conn->conn_id);
     udp_wr32(packet + 16, ack);
-    /* Additive SACK: old senders ignore bytes 20..27 and only read ack. */
     udp_wr32(packet + 20, sack);
     udp_wr32(packet + 24, 0);
+    if (jnet_link_ack_tag(conn->link, packet, UDP_HEADER,
+                          packet + UDP_HEADER) != JNET_OK) {
+        return JNET_ERR_INVALID;
+    }
     return udp_send_datagram(conn, packet, sizeof(packet));
 }
 
@@ -738,7 +744,11 @@ static void udp_handle_fragment(udp_conn *conn, const uint8_t *packet,
 
 static void udp_handle_ack(udp_conn *conn, const uint8_t *packet, size_t len)
 {
-    if (len < UDP_HEADER) {
+    if (len < UDP_HEADER + UDP_ACK_TAG ||
+        packet[6] != UDP_ACK_AUTH_FLAG ||
+        !jnet_link_ack_verify(conn->link, packet, UDP_HEADER,
+                              packet + UDP_HEADER)) {
+        ++conn->stats.dropped;
         return;
     }
     udp_ack_sent(conn, udp_rd32(packet + 16), udp_rd32(packet + 20));

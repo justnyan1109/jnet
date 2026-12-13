@@ -43,6 +43,8 @@ struct jnet_link {
 
     uint8_t send_key[JNET_LINK_KEY_SIZE];
     uint8_t recv_key[JNET_LINK_KEY_SIZE];
+    uint8_t ack_send[JNET_LINK_KEY_SIZE];
+    uint8_t ack_recv[JNET_LINK_KEY_SIZE];
     uint8_t conf_send[JNET_LINK_KEY_SIZE];
     uint8_t conf_recv[JNET_LINK_KEY_SIZE];
 
@@ -236,6 +238,23 @@ static void link_store_peer_keys(jnet_link *link, const uint8_t *sig_pk,
     }
 }
 
+static void link_update_ack_keys(jnet_link *link)
+{
+    static const char label[] = "jnet ack tag v1";
+    static const char info[] = "ack";
+    size_t len = JNET_LINK_KEY_SIZE;
+
+    (void)jnet_crypto_hkdf(link->cfg.kdf_alg, link->send_key,
+                           JNET_LINK_KEY_SIZE, (const uint8_t *)label,
+                           sizeof(label) - 1u, (const uint8_t *)info,
+                           sizeof(info) - 1u, link->ack_send, &len);
+    len = JNET_LINK_KEY_SIZE;
+    (void)jnet_crypto_hkdf(link->cfg.kdf_alg, link->recv_key,
+                           JNET_LINK_KEY_SIZE, (const uint8_t *)label,
+                           sizeof(label) - 1u, (const uint8_t *)info,
+                           sizeof(info) - 1u, link->ack_recv, &len);
+}
+
 static jnet_status link_derive_keys(jnet_link *link, const uint8_t *ss,
                                     size_t ss_len, const uint8_t th_accept[32])
 {
@@ -271,6 +290,9 @@ static jnet_status link_derive_keys(jnet_link *link, const uint8_t *ss,
     status = link_hash(link, "jnet-link-finished-v1", th_keys, 32, NULL, 0,
                        link->th_finished);
     jnet_secure_zero(okm, sizeof(okm));
+    if (status == JNET_OK) {
+        link_update_ack_keys(link);
+    }
     return status;
 }
 
@@ -807,6 +829,7 @@ static void link_apply_rekey(jnet_link *link, uint16_t epoch,
     link->send_counter = 0;
     link->recv_counter = 0;
     link->rekey_epoch = epoch;
+    link_update_ack_keys(link);
 }
 
 static jnet_status link_handle_ctrl(jnet_link *link, uint8_t *plain,
@@ -1199,4 +1222,80 @@ jnet_status jnet_link_peer_key(const jnet_link *link, uint8_t *sig_pk,
     *sig_len = link->peer_sig_pk_len;
     *pq_len = link->peer_pq_pk_len;
     return JNET_OK;
+}
+
+/* HMAC-SHA256 for short transport control frames (UDP ACK). */
+static void link_hmac_sha256(const uint8_t key[JNET_LINK_KEY_SIZE],
+                             const uint8_t *data, size_t len,
+                             uint8_t out[JNET_LINK_KEY_SIZE])
+{
+    uint8_t ipad[64];
+    uint8_t opad[64];
+    uint8_t inner[JNET_LINK_KEY_SIZE];
+    uint8_t buf[64 + JNET_LINK_KEY_SIZE];
+    size_t out_len = sizeof(inner);
+    size_t i;
+
+    memset(out, 0, JNET_LINK_KEY_SIZE);
+    if (len > sizeof(buf) - 64u) {
+        return;
+    }
+    memset(ipad, 0x36, sizeof(ipad));
+    memset(opad, 0x5c, sizeof(opad));
+    for (i = 0; i < JNET_LINK_KEY_SIZE; ++i) {
+        ipad[i] ^= key[i];
+        opad[i] ^= key[i];
+    }
+    memcpy(buf, ipad, sizeof(ipad));
+    if (len != 0) {
+        memcpy(buf + sizeof(ipad), data, len);
+    }
+    if (jnet_crypto_hash(JNET_ALG_HASH_SHA256, buf, sizeof(ipad) + len, inner,
+                         &out_len) != JNET_OK) {
+        jnet_secure_zero(inner, sizeof(inner));
+        return;
+    }
+    memcpy(buf, opad, sizeof(opad));
+    memcpy(buf + sizeof(opad), inner, sizeof(inner));
+    out_len = JNET_LINK_KEY_SIZE;
+    (void)jnet_crypto_hash(JNET_ALG_HASH_SHA256, buf, sizeof(opad) + sizeof(inner),
+                           out, &out_len);
+    jnet_secure_zero(ipad, sizeof(ipad));
+    jnet_secure_zero(opad, sizeof(opad));
+    jnet_secure_zero(inner, sizeof(inner));
+    jnet_secure_zero(buf, sizeof(buf));
+}
+
+jnet_status jnet_link_ack_tag(const jnet_link *link, const uint8_t *packet,
+                              size_t len, uint8_t out[8])
+{
+    uint8_t mac[JNET_LINK_KEY_SIZE];
+
+    if (link == NULL || packet == NULL || out == NULL ||
+        link->state != JNET_LINK_ESTABLISHED) {
+        return JNET_ERR_INVALID;
+    }
+    link_hmac_sha256(link->ack_send, packet, len, mac);
+    memcpy(out, mac, 8u);
+    jnet_secure_zero(mac, sizeof(mac));
+    return JNET_OK;
+}
+
+int jnet_link_ack_verify(const jnet_link *link, const uint8_t *packet,
+                         size_t len, const uint8_t tag[8])
+{
+    uint8_t mac[JNET_LINK_KEY_SIZE];
+    uint8_t diff = 0;
+    size_t i;
+
+    if (link == NULL || packet == NULL || tag == NULL ||
+        link->state != JNET_LINK_ESTABLISHED) {
+        return 0;
+    }
+    link_hmac_sha256(link->ack_recv, packet, len, mac);
+    for (i = 0; i < 8u; ++i) {
+        diff |= (uint8_t)(mac[i] ^ tag[i]);
+    }
+    jnet_secure_zero(mac, sizeof(mac));
+    return diff == 0;
 }

@@ -13,8 +13,9 @@
 - `jnet_node_send_channel_batch()` / `jnet_app_send_batch()` и channel
   `BATCH`: 8 сообщений по 32 байта в одном frame дают 72.9 B/msg на TCP и
   67.5 B/msg на UDP;
-- UDP ACK агрегируется с задержкой 2 мс: 32B batch=8 — 0.23 датаграммы
-  на сообщение вместо 3.99;
+- UDP ACK агрегируется с задержкой 2 мс и аутентифицируется 8-байтовым
+  HMAC-тегом под link-ключом; ACK без тега отбрасывается (wire-изменение,
+  UDP peer'ы обновляются вместе);
 - `bench_traffic` и `docs/performance-audit-2026-12-14.md` — замеры трафика;
 - `docs/security-audit-report-2026-12-14.md` — findings и открытые риски;
 - `SECURITY.md`, `docs/security-audit.md`, `docs/dependencies.md` и

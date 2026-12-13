@@ -14,7 +14,7 @@ session resync CPU, Windows ACL для identity-файла и известные
 ```text
 critical: 1 (fixed)
 high:     1 (fixed)
-medium:   5 (fixed) + 1 open (UDP ACK)
+medium:   6 (fixed)
 low:      5 (fixed) + 2 open/info
 ```
 
@@ -132,11 +132,14 @@ Windows использует `_wopen` с owner read/write.
 
 ## Открытые риски
 
-### O-1. UDP ACK и conn_id не аутентифицированы — medium
+### M-6. UDP ACK и conn_id не аутентифицированы — fixed
 
-`transport_udp` принимает ACK по `conn_id`, который виден на проводе.
-On-path наблюдатель может инжектировать ACK. Link AEAD защищает payload,
-но не сам ACK. Рекомендация: MAC на ACK-кадр или перенос ACK под link AEAD.
+`transport_udp` принимал ACK по `conn_id`, который виден на проводе.
+On-path наблюдатель мог инжектировать ACK.
+
+Fix: ACK несёт 8-байтовый HMAC-SHA256 тег под per-direction ключом,
+выведенным из link send/recv keys. ACK без валидного тега отбрасывается.
+Это wire-изменение: UDP peer'ы должны быть обновлены вместе.
 
 ### O-2. Session resync — CPU DoS от аутентифицированного peer — fixed
 

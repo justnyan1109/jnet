@@ -93,6 +93,15 @@ JNET_API jnet_status jnet_link_peer_key(const jnet_link *link,
                                         uint8_t *sig_pk, size_t *sig_len,
                                         uint8_t *pq_pk, size_t *pq_len);
 
+/* Transport-control helper: truncated HMAC for UDP ACK frames. The tag uses
+ * per-direction keys derived from the established link. */
+JNET_API jnet_status jnet_link_ack_tag(const jnet_link *link,
+                                       const uint8_t *packet, size_t len,
+                                       uint8_t out[8]);
+JNET_API int jnet_link_ack_verify(const jnet_link *link,
+                                  const uint8_t *packet, size_t len,
+                                  const uint8_t tag[8]);
+
 #ifdef __cplusplus
 }
 #endif
