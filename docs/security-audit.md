@@ -165,7 +165,7 @@ ctest --test-dir build --output-on-failure -j4
 
 Зависимости и лицензии: OpenSSL, liboqs (опционально), libsodium
 (опционально), ngtcp2 (опционально), lwIP, Ironwood, wintun. Версии
-фиксируются CI и release workflow.
+фиксируются CI и release workflow. Полный список — [dependencies.md](dependencies.md).
 
 ## Как сообщать
 
