@@ -311,9 +311,6 @@
       </div>
       <div class="grid2" style="margin-top:8px">
         <button id="converge">converge</button>
-        <button id="recompute">recompute</button>
-      </div>
-      <div class="grid2" style="margin-top:8px">
         <button class="danger" id="reset">reset</button>
       </div>
     </section>
@@ -1303,17 +1300,7 @@
     try { const r = await api("/api/converge", {}); log("system", `converged in ${r.elapsed_ms} ms`); await refresh(); }
     catch (err) { toast(err.message, true); }
   };
-  $("recompute").onclick = async () => {
-    if (state.live) return toast("live API is read-only", true);
-    try {
-      await api("/api/recompute", {});
-      state.eventsSince = 0;
-      state.selection.clear();
-      state.selected = null;
-      log("system", "routing recomputed from the current topology");
-      await refresh();
-    } catch (err) { toast(err.message, true); }
-  };
+
   $("linkMode").onclick = () => {
     if (state.live) return toast("live API is read-only", true);
     state.linkMode = !state.linkMode; syncLinkMode();
