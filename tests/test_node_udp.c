@@ -203,6 +203,10 @@ int main(void)
     }
     CHECK(jnet_node_peer_count(node_a) == 1);
     CHECK(jnet_node_peer_count(node_b) == 1);
+    CHECK(jnet_node_nat_peer_state(node_a, jnet_node_local_id(node_b)) ==
+          JNET_NAT_CONNECTED);
+    CHECK(jnet_node_nat_peer_state(node_b, jnet_node_local_id(node_a)) ==
+          JNET_NAT_CONNECTED);
     {
         jnet_node_peer_stats stats;
 

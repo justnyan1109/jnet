@@ -81,15 +81,23 @@ jnet stack --transport udp --listen 7500 \
 входящий. Если оба узла обменялись кандидатами и вызвали функцию, можно
 получить прямой UDP-линк через NAT.
 
-Это ещё не автоматический ICE: нет candidate pairs, приоритетов, проверки
-нескольких адресов и relay-fallback. Но manual hole punching уже работает.
+Это не полный ICE: нет pair state machine с таймаутами на пару и TURN. Но
+parallel direct probing, priority/rank, retry/expiry и relay fallback уже
+работают.
+
+Для UI и диагностики есть грубое состояние на peer:
+
+```c
+jnet_node_nat_state state = jnet_node_nat_peer_state(node, &peer);
+/* IDLE, CHECKING, CONNECTED или RELAY */
+```
 
 ## Чего пока нет
 
-- ICE/hole punching;
-- TURN или relay-фолбэк;
-- автоматического определения внешнего адреса;
-- одновременного TCP и UDP listener на одном порту.
+- полной ICE pair state machine с таймаутами на пару;
+- TURN;
+- одновременного TCP и UDP listener на одном порту;
+- гарантированного traversal для symmetric NAT.
 
 Пока для узлов за симметричным NAT нужен доступный relay или проброс порта.
 Hole punching запланирован отдельным этапом и не входит в текущий транспортный

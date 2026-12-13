@@ -373,6 +373,18 @@ typedef struct jnet_node_nat_stats {
 
 JNET_API jnet_node_nat_stats jnet_node_get_nat_stats(const jnet_node *node);
 
+typedef enum jnet_node_nat_state {
+    JNET_NAT_IDLE = 0,
+    JNET_NAT_CHECKING = 1,
+    JNET_NAT_CONNECTED = 2,
+    JNET_NAT_RELAY = 3
+} jnet_node_nat_state;
+
+/* Coarse per-peer NAT state for UI and diagnostics. CHECKING means a recent
+ * candidate exists but there is no direct link yet. */
+JNET_API jnet_node_nat_state jnet_node_nat_peer_state(
+    const jnet_node *node, const jnet_node_id *peer);
+
 typedef enum jnet_node_event_type {
     JNET_NODE_EVENT_SEND = 1,
     JNET_NODE_EVENT_DELIVER,

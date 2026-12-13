@@ -40,6 +40,73 @@ static int node_nat_rate_allow(jnet_node *node, jnet_time_ms now)
     return 1;
 }
 
+static void node_nat_seen_mark(jnet_node *node, const jnet_node_id *peer,
+                               jnet_time_ms now)
+{
+    node_nat_seen *spare = NULL;
+    node_nat_seen *oldest = NULL;
+    size_t i;
+
+    for (i = 0; i < NODE_MAX_NAT_SEEN; ++i) {
+        node_nat_seen *seen = &node->nat_seen[i];
+
+        if (!seen->used) {
+            if (spare == NULL) {
+                spare = seen;
+            }
+            continue;
+        }
+        if (jnet_node_id_equal(&seen->peer, peer)) {
+            seen->expires = now + NODE_CANDIDATE_TTL_MS;
+            return;
+        }
+        if (oldest == NULL || seen->expires < oldest->expires) {
+            oldest = seen;
+        }
+    }
+    if (spare == NULL) {
+        spare = oldest;
+    }
+    if (spare == NULL) {
+        return;
+    }
+    spare->used = 1;
+    spare->peer = *peer;
+    spare->expires = now + NODE_CANDIDATE_TTL_MS;
+}
+
+jnet_node_nat_state jnet_node_nat_peer_state(const jnet_node *node,
+                                             const jnet_node_id *peer)
+{
+    jnet_time_ms now;
+    size_t i;
+
+    if (node == NULL || peer == NULL) {
+        return JNET_NAT_IDLE;
+    }
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        const node_link *link = &node->links[i];
+
+        if (link->used && link->up && link->has_peer &&
+            jnet_node_id_equal(&link->peer, peer)) {
+            return JNET_NAT_CONNECTED;
+        }
+    }
+    now = node_now(node);
+    for (i = 0; i < NODE_MAX_NAT_SEEN; ++i) {
+        const node_nat_seen *seen = &node->nat_seen[i];
+
+        if (seen->used && now < seen->expires &&
+            jnet_node_id_equal(&seen->peer, peer)) {
+            return JNET_NAT_CHECKING;
+        }
+    }
+    if (jnet_node_has_route(node, peer)) {
+        return JNET_NAT_RELAY;
+    }
+    return JNET_NAT_IDLE;
+}
+
 void node_nat_input(jnet_node *node, const jnet_node_id *peer,
                                  const uint8_t *data, size_t len)
 {
@@ -81,6 +148,7 @@ void node_nat_input(jnet_node *node, const jnet_node_id *peer,
         return;
     }
     ++node->nat_stats.candidates_received;
+    node_nat_seen_mark(node, peer, node_now(node));
     if (node->cfg.on_candidate != NULL) {
         node->cfg.on_candidate(node->cfg.ctx, peer, cand.ip, cand.port);
     }
@@ -153,6 +221,11 @@ void node_nat_tick(jnet_node *node, jnet_time_ms now)
 {
     size_t i;
 
+    for (i = 0; i < NODE_MAX_NAT_SEEN; ++i) {
+        if (node->nat_seen[i].used && now >= node->nat_seen[i].expires) {
+            node->nat_seen[i].used = 0;
+        }
+    }
     for (i = 0; i < NODE_MAX_CANDIDATES; ++i) {
         node_candidate *slot = &node->candidates[i];
         node_candidate *best = NULL;

@@ -75,6 +75,7 @@ typedef struct node_link {
 #define NODE_MAX_DELIVERY 32u
 #define NODE_DELIVERY_TIMEOUT_MS 5000u
 #define NODE_MAX_CANDIDATES 8u
+#define NODE_MAX_NAT_SEEN 8u
 #define NODE_CANDIDATE_TTL_MS 15000u
 #define NODE_CANDIDATE_RETRY_MS 3000u
 #define NODE_CANDIDATE_MAX_ATTEMPTS 3u
@@ -299,6 +300,12 @@ typedef struct node_receipt {
     uint64_t id;
 } node_receipt;
 
+typedef struct node_nat_seen {
+    int used;
+    jnet_node_id peer;
+    jnet_time_ms expires;
+} node_nat_seen;
+
 typedef struct node_candidate {
     int used;
     jnet_node_id peer;
@@ -364,6 +371,7 @@ struct jnet_node {
     uint32_t next_stream_id;
     node_delayed delayed[JNET_NODE_MAX_DELAYED];
     node_candidate candidates[NODE_MAX_CANDIDATES];
+    node_nat_seen nat_seen[NODE_MAX_NAT_SEEN];
     node_delivery deliveries[NODE_MAX_DELIVERY];
     node_receipt receipts[NODE_MAX_DELIVERY];
     node_map_meta map_meta[JNET_NODE_MAX_LINKS];

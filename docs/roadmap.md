@@ -179,8 +179,8 @@ IDLE -> GATHERING -> SIGNALING -> CHECKING -> CONNECTED
 ```
 
 Сделано: parallel punch по всем direct candidates, priority/rank, retry и
-expiry, relay fallback. Полной pair state machine с таймаутами на пару пока
-нет.
+expiry, relay fallback, `jnet_node_nat_peer_state()` для UI. Полной pair
+state machine с таймаутами на пару пока нет.
 
 ### R4. UDP reliability ограничен
 

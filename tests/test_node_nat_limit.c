@@ -78,6 +78,7 @@ int main(void)
         CHECK(stats.candidates_received == 1u);
         CHECK(stats.candidates_dropped == 15u);
         CHECK(candidates == 1);
+        CHECK(jnet_node_nat_peer_state(node, &peer) == JNET_NAT_CHECKING);
     }
 
     /* One second later the bucket has one token again. */
@@ -91,7 +92,12 @@ int main(void)
         CHECK(stats.candidates_received == 2u);
         CHECK(stats.candidates_dropped == 15u);
         CHECK(candidates == 2);
+        CHECK(jnet_node_nat_peer_state(node, &peer) == JNET_NAT_CHECKING);
     }
+
+    /* The CHECKING hint expires with the candidate TTL. */
+    CHECK(jnet_node_tick(node, 18000) == JNET_OK);
+    CHECK(jnet_node_nat_peer_state(node, &peer) == JNET_NAT_IDLE);
 
     jnet_node_destroy(node);
     jnet_reactor_destroy(reactor);
