@@ -397,5 +397,13 @@ int node_stream_input(jnet_node *node, const jnet_node_id *peer,
                       const uint8_t *data, size_t len);
 void node_stream_tick(jnet_node *node, jnet_time_ms now);
 void node_stream_destroy(jnet_node_stream *stream);
+uint64_t node_read_u64(const uint8_t *p);
+void node_write_u64(uint8_t *p, uint64_t value);
+void node_delivery_tick(jnet_node *node, jnet_time_ms now);
+void node_receipt_tick(jnet_node *node);
+int node_path_input(jnet_node *node, const jnet_node_id *peer,
+                    const uint8_t *data, size_t len);
+int node_track_input(jnet_node *node, const jnet_node_id *peer,
+                     const uint8_t *data, size_t len);
 
 #endif /* JNET_NODE_INTERNAL_H */

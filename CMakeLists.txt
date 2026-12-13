@@ -76,6 +76,7 @@ add_library(jnet
     src/node/node.c
     src/node/node_nat.c
     src/node/node_stream.c
+    src/node/node_delivery.c
     src/sim/sim.c
     src/util/bloom.c
     src/util/completion.c
