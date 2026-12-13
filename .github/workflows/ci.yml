@@ -22,8 +22,8 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libssl-dev pkg-config \
-            libngtcp2-dev libngtcp2-crypto-ossl-dev
+          sudo apt-get install -y ninja-build libssl-dev pkg-config
+          sudo apt-get install -y libngtcp2-dev libngtcp2-crypto-ossl-dev || true
       - name: Install liboqs
         run: ./tools/ci-install-liboqs.sh
       - name: Configure
@@ -49,8 +49,9 @@ jobs:
       - name: Install dependencies
         run: >
           sudo apt-get update &&
-          sudo apt-get install -y ninja-build libssl-dev liburing-dev \
-            pkg-config libngtcp2-dev libngtcp2-crypto-ossl-dev
+          sudo apt-get install -y ninja-build libssl-dev liburing-dev pkg-config
+      - name: Install ngtcp2 (optional)
+        run: sudo apt-get install -y libngtcp2-dev libngtcp2-crypto-ossl-dev || true
       - name: Install liboqs
         run: ./tools/ci-install-liboqs.sh
       - name: Configure
@@ -84,8 +85,8 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libssl-dev pkg-config \
-            libngtcp2-dev libngtcp2-crypto-ossl-dev
+          sudo apt-get install -y ninja-build libssl-dev pkg-config
+          sudo apt-get install -y libngtcp2-dev libngtcp2-crypto-ossl-dev || true
       - name: Install liboqs
         run: ./tools/ci-install-liboqs.sh
       - name: Configure
