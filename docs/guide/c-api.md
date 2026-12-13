@@ -27,14 +27,19 @@ jnet_node_create(&cfg, &node);
 
 /* основной цикл */
 for (;;) {
-    jnet_node_tick(node, now_ms());
-    jnet_reactor_run_once(reactor, 5);
+    jnet_node_poll(node, now_ms(), 8);
 }
 ```
 
+`jnet_node_poll()` делает tick узла и несколько неблокирующих итераций
+reactor. Если цикл уже есть, можно вызывать `jnet_node_tick()` и
+`jnet_reactor_run_once()` вручную.
+
 В реальном приложении `now_ms()` — это ваши монотонные миллисекунды.
-Callbacks вызываются синхронно, поэтому нельзя повторно входить в тот же
-узел из callback.
+Callbacks вызываются синхронно. Ответ из callback можно отправлять сразу:
+`jnet_node_send()` и `jnet_node_send_channel()` поставят payload в очередь и
+отправят его на ближайшем tick. Нельзя повторно входить только в
+`jnet_node_tick()`/`jnet_node_poll()`.
 
 ## Отправка сообщения
 
@@ -276,10 +281,56 @@ jnet_transport_register(my_quic_ops);
 
 Проверяйте `jnet_status_str()` для человекочитаемого текста.
 
+## Приложение-мессенджер
+
+Минимальный набор для мессенджера — это channel-датаграммы поверх E2E
+сессий, карта сети и route readiness:
+
+```c
+/* 1. Дождаться линка и открыть E2E-сессию. */
+jnet_node_session_open(node, &peer);
+
+/* 2. Отправить сообщение по каналу приложения. */
+jnet_node_send_channel_tracked(node, &peer, APP_CHANNEL_MESSAGE,
+                               data, len, &msg_id, on_delivery, app);
+
+/* 3. Ответить из on_channel_message можно сразу. */
+static void on_channel(void *ctx, const jnet_node_id *src,
+                       jnet_channel channel,
+                       const uint8_t *data, size_t len)
+{
+    jnet_node_send_channel(node, src, APP_CHANNEL_REPLY, reply, reply_len);
+}
+
+/* 4. Карта и роли для UI. */
+jnet_map_entry map[64];
+size_t n = jnet_node_map_snapshot(node, map, 64);
+jnet_node_set_map_flags(node, &id, JNET_MAP_FLAG_FEDERATION);
+
+/* 5. Проверка готовности маршрута. */
+if (jnet_node_has_route(node, &peer)) { /* можно отправлять */ }
+```
+
+Рекомендации:
+
+- включённые E2E-сессии (по умолчанию) дают шифрование и доставку через
+  несколько hop'ов; каналы приложения не должны сами шифровать payload;
+- для сообщений с подтверждением используйте
+  `jnet_node_send_channel_tracked()`: callback получит `JNET_OK` или
+  `JNET_ERR_TIMEOUT`;
+- большие вложения передавайте через `jnet_node_stream_*`, а не дробите
+  вручную;
+- `jnet_node_poll()` удобен для клиента, `jnet_node_tick()` — когда reactor
+  уже встроен в чужой цикл.
+
+Полный рабочий пример двух узлов: `tests/test_node_app.c`. Он проверяет
+сессии, ответ из callback, tracked receipt, карту и маршрут.
+
 ## Что важно помнить
 
 - один узел — один event loop;
 - callbacks синхронные;
-- нельзя вызывать `jnet_node_tick()` из callback;
+- нельзя вызывать `jnet_node_tick()`/`jnet_node_poll()` из callback;
+- ответ из callback ставится в очередь и уходит на следующем tick;
 - `jnet_node_destroy()` освобождает узлы, сессии и потоки;
 - приложение владеет reactor, identity и сетевым backend'ом.

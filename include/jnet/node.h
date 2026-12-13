@@ -27,10 +27,12 @@ extern "C" {
  * reactor, the completion backend and the identity; the node borrows them.
  *
  * The node does not read the reactor loop by itself. Call jnet_node_tick()
- * periodically from the same loop that drives jnet_reactor_run_once(). A
- * payload sent to the local node is delivered synchronously from inside the
- * route dispatch, so on_message() must not call jnet_node_send() or
- * jnet_node_tick() re-entrantly; enqueue the reply instead.
+ * periodically from the same loop that drives jnet_reactor_run_once(), or use
+ * jnet_node_poll() to do both in one call. A payload sent to the local node is
+ * delivered synchronously from inside the route dispatch. Replies issued from
+ * callbacks are queued and flushed from the next tick, so on_message() may call
+ * jnet_node_send()/jnet_node_send_channel() safely; it must not call
+ * jnet_node_tick() or jnet_node_poll() re-entrantly.
  */
 
 typedef struct jnet_node jnet_node;
@@ -507,6 +509,11 @@ JNET_API size_t jnet_node_stream_list(const jnet_node *node,
 JNET_API const jnet_node_id *jnet_node_stream_peer(
     const jnet_node_stream *stream);
 JNET_API jnet_status jnet_node_tick(jnet_node *node, jnet_time_ms now_ms);
+/* Tick the node and run up to budget non-blocking reactor iterations. This is
+ * a convenience for applications (messengers, agents) that do not want to
+ * drive the reactor themselves. budget=0 only ticks. */
+JNET_API jnet_status jnet_node_poll(jnet_node *node, jnet_time_ms now_ms,
+                                    unsigned budget);
 
 /*
  * End-to-end PFS sessions on top of the route.

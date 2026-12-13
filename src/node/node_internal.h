@@ -319,6 +319,15 @@ typedef struct node_map_meta {
 } node_map_meta;
 
 #define NODE_EVENT_MAX 256u
+#define NODE_MAX_RAWQ 32u
+#define NODE_RAWQ_BYTES (1024u * 1024u)
+
+typedef struct node_rawq_entry {
+    int used;
+    jnet_node_id dst;
+    uint8_t *data;
+    size_t len;
+} node_rawq_entry;
 
 typedef struct node_event {
     uint64_t seq;
@@ -383,11 +392,29 @@ struct jnet_node {
     jnet_node_id ctl_resp_dst;
     int ctl_resp_pending;
     int ctl_resp_e2e;
+    /* Raw route payloads queued while a route dispatch is in progress. This
+     * lets application callbacks reply without re-entering dispatch. */
+    node_rawq_entry rawq[NODE_MAX_RAWQ];
+    size_t rawq_head;
+    size_t rawq_tail;
+    size_t rawq_count;
+    size_t rawq_bytes;
     node_event events[NODE_EVENT_MAX];
     uint64_t event_seq;
 };
 
 jnet_time_ms node_now(const jnet_node *node);
+uint8_t node_packet_class(const uint8_t *data, size_t len);
+void node_event_emit(jnet_node *node, uint8_t type, const jnet_node_id *src,
+                     const jnet_node_id *dst, uint16_t link, uint16_t status,
+                     size_t len, uint8_t packet_class);
+jnet_status node_dispatch(jnet_node *node, const jnet_route_event *event);
+void node_link_txq_clear(node_link *link);
+void node_link_txq_drain(node_link *link);
+int node_send_ctrl(node_link *link, uint8_t type, uint64_t nonce);
+jnet_status node_send_cb(void *ctx, jnet_link_id link, const uint8_t *data,
+                         size_t len);
+void node_close_blocked(jnet_node *node);
 uint16_t node_get_u16(const uint8_t *p);
 int node_has_peer_link(const jnet_node *node, const jnet_node_id *peer);
 void node_nat_input(jnet_node *node, const jnet_node_id *peer,

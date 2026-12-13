@@ -119,8 +119,9 @@ src/node/node_internal.h
 ```
 
 Сделано: `node_internal.h`, `node_nat.c`, `node_stream.c`,
-`node_delivery.c`, `node_session.c` и `node_policy.c`. `node.c` уменьшился с
-~5.6k до ~2.2k строк. Остались link/control/map/tick и публичные getters.
+`node_delivery.c`, `node_session.c`, `node_policy.c`, `node_map.c` и
+`node_link.c`. `node.c` уменьшился с ~5.6k до ~1.5k строк. Остались
+create/destroy, control-ответы, tick и публичные getters.
 
 ### R2. Нет единой ABI-политики
 

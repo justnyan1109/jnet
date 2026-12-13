@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- `node.c` разбит на модули: `node_nat`, `node_stream`, `node_delivery`,
+  `node_session`, `node_policy`, `node_map`, `node_link` и общий
+  `node_internal.h`; `node.c` уменьшился с ~5.6k до ~1.5k строк;
+- `jnet_node_poll()` — tick узла плюс неблокирующие итерации reactor;
+- ответ из `on_message`/`on_channel_message` больше не требует собственной
+  очереди: payload ставится в очередь и уходит на следующем tick;
+- `tests/test_node_app.c` — пример интеграции приложения-мессенджера:
+  сессии, каналы, ответ из callback, receipt, карта и маршрут;
+- `docs/guide/c-api.md` дополнен разделом про приложение-мессенджер.
+
 ## 0.2.7 — 2026-12-13
 
 - `jnet-sim`: интерактивная HTML-карта симуляции с пакетами и консолью;

@@ -80,6 +80,7 @@ add_library(jnet
     src/node/node_session.c
     src/node/node_policy.c
     src/node/node_map.c
+    src/node/node_link.c
     src/sim/sim.c
     src/util/bloom.c
     src/util/completion.c
@@ -524,6 +525,19 @@ if(JNET_BUILD_TESTS)
         endif()
         add_test(NAME node COMMAND test_node)
         set_tests_properties(node PROPERTIES RUN_SERIAL TRUE)
+
+        add_executable(test_node_app tests/test_node_app.c)
+        target_link_libraries(test_node_app PRIVATE jnet)
+        if(NOT MSVC)
+            target_compile_options(test_node_app PRIVATE
+                -Wall -Wextra -Wpedantic -Wshadow
+            )
+            if(JNET_WARNINGS_AS_ERRORS)
+                target_compile_options(test_node_app PRIVATE -Werror)
+            endif()
+        endif()
+        add_test(NAME node_app COMMAND test_node_app)
+        set_tests_properties(node_app PROPERTIES RUN_SERIAL TRUE)
 
         add_executable(test_node_stream tests/test_node_stream.c)
         target_link_libraries(test_node_stream PRIVATE jnet)
