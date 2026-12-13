@@ -9,32 +9,32 @@
 Текущая линия:
 
 ```text
-0.2.7-dev
+0.2.7 + unreleased
 ```
 
 Последний стабильный релиз:
 
 ```text
-v0.2.6
+v0.2.7
 ```
 
 Масштаб кода:
 
 | Часть | Файлов | Строк |
 |---|---:|---:|
-| `src/` | 64 | ~34 000 |
-| `include/` | 34 | ~3 000 |
-| `tests/` | 70 | ~12 900 |
+| `src/` | 77 | ~37 000 |
+| `include/` | 36 | ~3 300 |
+| `tests/` | 73 | ~13 400 |
 | `fuzz/` | 8 | ~470 |
-| `tools/` | 9 | ~5 300 |
+| `tools/` | 10 | ~6 600 |
 
-Публичный API: около 330 `JNET_API` объявлений.
+Публичный API: около 360 `JNET_API` объявлений.
 
 Тесты:
 
-- 50 быстрых;
-- 62 полных на Linux;
-- 63 на Windows (с IOCP-вариантами);
+- 52 быстрых;
+- 65 полных на Linux;
+- 54 на Windows (с IOCP-вариантами);
 - fuzz-цели для wire, route, link, session, JSON, Ironwood, node channel,
   STUN.
 
@@ -87,7 +87,11 @@ CI:
 - SACK, out-of-order, cwnd/rwnd, RTT/RTO, pacing;
 - `/v1/streams`;
 - `/v1/policy`, `/v1/config`, `/v1/candidates`, `/v1/transport`;
-- policy/settings/candidate/transport клиенты в `jnetctl`.
+- policy/settings/candidate/transport клиенты в `jnetctl`;
+- `jnet_app` — фасад приложения (reactor, узел, listener, poll, каналы,
+  карта, route checks);
+- `jnet_node_poll()` и очередь ответов из callbacks;
+- live-панель с Bearer-токенами для отдельных API.
 
 ## 3. Главные архитектурные риски
 
