@@ -439,7 +439,7 @@
     eventsSince: 0, packets: [], stats: {}, params: {}, speedPct: 100,
     algo: "ironwood", crypto: "hybrid", autoTraffic: false, linkMode: false,
     lastStateAt: 0, connected: false, hover: null, drag: null,
-    live: false, liveBase: "", liveBases: [], liveSince: [],
+    live: false, liveBase: "", liveBases: [], liveTokens: [], liveSince: [],
     selfId: "", selfIndex: -1,
     rootIndex: null, lastRootLog: 0, routes: [],
     liveStats: { sent: 0, delivered: 0, lookups: 0 },
@@ -602,7 +602,7 @@
     if (state.live) {
       return apiAbs(state.liveBase + "/v1/ping", {
         peer: b.id, payload: "ping",
-      }).then(done);
+      }, state.liveTokens[0] || "").then(done);
     }
     return api("/api/ping", { from, to }).then(done);
   }
@@ -768,10 +768,23 @@
     }
   }
 
-  async function apiAbs(url, body) {
-    const opt = body === undefined ? {} : {
+  function parseLiveBases(text) {
+    return text.split(",").map((s) => s.trim()).filter(Boolean).map((raw) => {
+      const hash = raw.indexOf("#");
+      return {
+        base: (hash >= 0 ? raw.slice(0, hash) : raw).replace(/\/$/, ""),
+        token: hash >= 0 ? raw.slice(hash + 1) : "",
+      };
+    }).filter((entry) => entry.base);
+  }
+
+  async function apiAbs(url, body, token) {
+    const headers = {};
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (token) headers["Authorization"] = "Bearer " + token;
+    const opt = body === undefined ? { headers } : {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(body),
     };
     const res = await fetch(url, { cache: "no-store", ...opt });
@@ -786,11 +799,12 @@
 
   async function refreshLive() {
     const base = state.liveBase.replace(/\/$/, "");
+    const token = state.liveTokens[0] || "";
     const [map, peers, ident, cfg] = await Promise.all([
-      apiAbs(base + "/v1/map?limit=512"),
-      apiAbs(base + "/v1/peers").catch(() => ({ peers: [] })),
-      apiAbs(base + "/v1/identity").catch(() => ({ node_id: "" })),
-      apiAbs(base + "/v1/config").catch(() => ({})),
+      apiAbs(base + "/v1/map?limit=512", undefined, token),
+      apiAbs(base + "/v1/peers", undefined, token).catch(() => ({ peers: [] })),
+      apiAbs(base + "/v1/identity", undefined, token).catch(() => ({ node_id: "" })),
+      apiAbs(base + "/v1/config", undefined, token).catch(() => ({})),
     ]);
     state.liveConfig = cfg;
     state.selfId = ident.node_id || "";
@@ -853,7 +867,8 @@
           const base = state.liveBases[i];
           try {
             const since = state.liveSince[i] || 0;
-            const data = await apiAbs(base + "/v1/events?since=" + since);
+            const data = await apiAbs(base + "/v1/events?since=" + since,
+                                      undefined, state.liveTokens[i] || "");
             if (typeof data.last === "number") state.liveSince[i] = data.last;
             if (since !== 0) {
               for (const ev of data.events || []) handleLiveEvent(ev);
@@ -1265,7 +1280,7 @@
       if (state.live) {
         await apiAbs(state.liveBase + "/v1/send", {
           peer: b.id, payload: $("payload").value || "hello",
-        });
+        }, state.liveTokens[0] || "");
       } else {
         await api("/api/send", {
           ...pair, payload: $("payload").value || "hello",
@@ -1367,6 +1382,7 @@
       state.live = false;
       state.liveBase = "";
       state.liveBases = [];
+      state.liveTokens = [];
       state.liveSince = [];
       $("liveBtn").classList.remove("active");
       $("algoText").textContent = state.algo;
@@ -1374,14 +1390,16 @@
       await refresh();
       return;
     }
-    const text = prompt("jnet API base URL(s), comma separated",
-                        "http://127.0.0.1:7600");
+    const text = prompt(
+      "jnet API base URL(s), comma separated; add #token for a Bearer token",
+      "http://127.0.0.1:7600");
     if (!text) return;
-    const bases = text.split(",").map((s) => s.trim().replace(/\/$/, ""))
-      .filter(Boolean);
-    if (!bases.length) return;
+    const entries = parseLiveBases(text);
+    if (!entries.length) return;
+    const bases = entries.map((entry) => entry.base);
     state.live = true;
     state.liveBases = bases;
+    state.liveTokens = entries.map((entry) => entry.token);
     state.liveBase = bases[0];
     state.liveSince = bases.map(() => 0);
     state.liveStats = { sent: 0, delivered: 0, lookups: 0 };
@@ -1825,10 +1843,11 @@
   }
   const liveParam = new URLSearchParams(location.search).get("live");
   if (liveParam) {
-    const bases = liveParam.split(",").map((s) => s.trim().replace(/\/$/, ""))
-      .filter(Boolean);
+    const entries = parseLiveBases(liveParam);
+    const bases = entries.map((entry) => entry.base);
     state.live = bases.length !== 0;
     state.liveBases = bases;
+    state.liveTokens = entries.map((entry) => entry.token);
     state.liveBase = bases[0] || "";
     state.liveSince = bases.map(() => 0);
     state.liveStats = { sent: 0, delivered: 0, lookups: 0 };
