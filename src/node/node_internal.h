@@ -405,5 +405,24 @@ int node_path_input(jnet_node *node, const jnet_node_id *peer,
                     const uint8_t *data, size_t len);
 int node_track_input(jnet_node *node, const jnet_node_id *peer,
                      const uint8_t *data, size_t len);
+jnet_status node_send_raw(jnet_node *node, const jnet_node_id *dst,
+                          const uint8_t *data, size_t len);
+int node_handle_app(jnet_node *node, const jnet_node_id *src,
+                    const jnet_node_id *dst, const uint8_t *data, size_t len,
+                    int via_session);
+int node_channel_dispatch(jnet_node *node, const jnet_node_id *peer,
+                          const uint8_t *data, size_t len);
+int node_channel_payload(jnet_node *node, const jnet_node_id *peer,
+                         jnet_channel channel, const uint8_t *data,
+                         size_t len);
+uint16_t node_u16(const uint8_t *p);
+uint16_t node_next_xid(jnet_node *node);
+void node_put_u16(uint8_t *p, uint16_t value);
+void node_handle_payload(jnet_node *node, const jnet_node_id *src,
+                         const uint8_t *data, size_t len, jnet_time_ms now);
+void node_session_release(jnet_node *node, node_session *session,
+                          int notify);
+void node_sessions_tick(jnet_node *node, jnet_time_ms now);
+void node_e2e_flush(jnet_node *node, jnet_time_ms now);
 
 #endif /* JNET_NODE_INTERNAL_H */
