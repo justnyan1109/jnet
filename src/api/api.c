@@ -111,6 +111,7 @@ static void api_reply_type(api_conn *conn, int code, const char *reason,
                      "Content-Type: %s\r\n"
                      "Content-Length: %zu\r\n"
                      "Access-Control-Allow-Origin: *\r\n"
+                     "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
                      "Access-Control-Allow-Headers: Content-Type, Authorization\r\n"
                      "Connection: close\r\n"
                      "\r\n"
@@ -622,12 +623,35 @@ static int api_policy(const jnet_api *api, char *body, size_t cap)
                       blocked_total, revoked_total);
 }
 
+static const char *api_alg_name(jnet_alg alg)
+{
+    switch (alg) {
+    case JNET_ALG_KEM_X25519:                   return "x25519";
+    case JNET_ALG_KEM_MLKEM768:                 return "ml-kem-768";
+    case JNET_ALG_KEM_MLKEM1024:                return "ml-kem-1024";
+    case JNET_ALG_KEM_HYBRID_X25519_MLKEM768:   return "hybrid-x25519-mlkem768";
+    case JNET_ALG_KEM_X25519_MLKEM768_COMPOSED: return "composed";
+    case JNET_ALG_AEAD_CHACHA20_POLY1305:       return "chacha20-poly1305";
+    case JNET_ALG_AEAD_AES256_GCM:              return "aes256-gcm";
+    case JNET_ALG_HASH_SHA256:                  return "sha256";
+    case JNET_ALG_HASH_SHA512:                  return "sha512";
+    case JNET_ALG_HASH_SHA3_256:                return "sha3-256";
+    case JNET_ALG_KDF_HKDF_SHA256:              return "hkdf-sha256";
+    case JNET_ALG_KDF_HKDF_SHA512:              return "hkdf-sha512";
+    case JNET_ALG_KDF_ARGON2ID:                 return "argon2id";
+    case JNET_ALG_NONE:
+    default:                                    return "hybrid-default";
+    }
+}
+
 static int api_config(const jnet_api *api, char *body, size_t cap)
 {
     jnet_node_settings s = jnet_node_get_settings(api->node);
 
     return snprintf(body, cap,
                     "{\"transport\":\"%s\",\"routing\":%d,"
+                    "\"kem\":\"%s\",\"aead\":\"%s\",\"hash\":\"%s\","
+                    "\"kdf\":\"%s\","
                     "\"announce_interval_ms\":%u,"
                     "\"heartbeat_interval_ms\":%u,"
                     "\"parent_timeout_ms\":%u,\"stream_idle_ms\":%u,"
@@ -637,6 +661,8 @@ static int api_config(const jnet_api *api, char *body, size_t cap)
                     "\"disable_route_ack\":%s,"
                     "\"disable_bloom_data\":%s,\"auto_punch\":%s}\n",
                     api_transport_name(s.transport), (int)s.routing,
+                    api_alg_name(s.kem_alg), api_alg_name(s.aead_alg),
+                    api_alg_name(s.hash_alg), api_alg_name(s.kdf_alg),
                     (unsigned)s.announce_interval_ms,
                     (unsigned)s.heartbeat_interval_ms,
                     (unsigned)s.parent_timeout_ms,
@@ -1037,6 +1063,8 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
         if (sscanf(conn->req, "%7s %511s", method, target) != 2) {
             api_reply(conn, 400, "Bad Request",
                       "{\"ok\":false,\"error\":\"bad request line\"}");
+        } else if (strcmp(method, "OPTIONS") == 0) {
+            api_reply_type(conn, 204, "No Content", "text/plain", "");
         } else if (!api_token_ok(api, conn->req) &&
                    !(strcmp(method, "GET") == 0 &&
                      (strcmp(target, "/") == 0 ||
@@ -1096,6 +1124,8 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
                 }
             } else if (strcmp(method, "POST") == 0) {
                 char host[256];
+                char payload[1024];
+                size_t payload_len = 0;
                 uint64_t port = 0;
                 jnet_node_id peer;
                 jnet_status status;
@@ -1125,6 +1155,35 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
                     } else {
                         api_reply(conn, 404, "Not Found",
                                   "{\"ok\":false,\"error\":\"no session\"}");
+                    }
+                } else if ((strcmp(path, "/v1/ping") == 0 ||
+                            strcmp(path, "/v1/send") == 0) &&
+                           jnet_json_get_string(request_body, "peer", host,
+                                                sizeof(host)) &&
+                           api_parse_id(host, &peer)) {
+                    if (jnet_json_get_string(request_body, "payload", payload,
+                                             sizeof(payload))) {
+                        payload_len = strlen(payload);
+                    } else {
+                        snprintf(payload, sizeof(payload), "ping");
+                        payload_len = 4u;
+                    }
+                    status = strcmp(path, "/v1/ping") == 0
+                                 ? jnet_node_send_channel(
+                                       api->node, &peer,
+                                       JNET_NODE_CHANNEL_PING,
+                                       (const uint8_t *)payload, payload_len)
+                                 : jnet_node_send(api->node, &peer,
+                                                  (const uint8_t *)payload,
+                                                  payload_len);
+                    if (status == JNET_OK) {
+                        snprintf(body, sizeof(body), "{\"ok\":true}\n");
+                        ok = 1;
+                    } else {
+                        snprintf(body, sizeof(body),
+                                 "{\"ok\":false,\"status\":%d}\n", (int)status);
+                        api_reply(conn, 400, "Bad Request",
+                                  "{\"ok\":false,\"error\":\"send failed\"}");
                     }
                 } else if ((strcmp(path, "/v1/block") == 0 ||
                             strcmp(path, "/v1/unblock") == 0) &&

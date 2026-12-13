@@ -1834,6 +1834,14 @@ static int node_channel_payload(jnet_node *node, const jnet_node_id *peer,
         node_candidate_input(node, peer, data, len);
         return 1;
     }
+    if (channel == JNET_NODE_CHANNEL_PING) {
+        (void)jnet_node_send_channel(node, peer, JNET_NODE_CHANNEL_PONG, data,
+                                     len);
+        return 1;
+    }
+    if (channel == JNET_NODE_CHANNEL_PONG) {
+        return 1;
+    }
     if (node->cfg.on_channel_message != NULL && peer != NULL) {
         node->cfg.on_channel_message(node->cfg.ctx, peer, channel, data, len);
     }
@@ -2665,6 +2673,10 @@ jnet_node_settings jnet_node_get_settings(const jnet_node *node)
     settings.disable_route_ack = node->cfg.disable_route_ack;
     settings.disable_bloom_data = node->cfg.disable_bloom_data;
     settings.auto_punch = node->cfg.auto_punch;
+    settings.kem_alg = node->cfg.kem_alg;
+    settings.aead_alg = node->cfg.aead_alg;
+    settings.hash_alg = node->cfg.hash_alg;
+    settings.kdf_alg = node->cfg.kdf_alg;
     return settings;
 }
 

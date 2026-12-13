@@ -59,6 +59,8 @@ typedef void (*jnet_node_channel_msg_cb)(void *ctx,
 #define JNET_NODE_CHANNEL_PATH 0xFFFDu
 #define JNET_NODE_CHANNEL_RECEIPT 0xFFFBu
 #define JNET_NODE_CHANNEL_CANDIDATE 0xFFFCu
+#define JNET_NODE_CHANNEL_PING 0xFFF9u
+#define JNET_NODE_CHANNEL_PONG 0xFFF8u
 #define JNET_NODE_MAX_PATH 8u
 #define JNET_NODE_PATH_MAX 3072u
 #define JNET_NODE_TRACKED_MAX 4096u
@@ -267,6 +269,10 @@ typedef struct jnet_node_settings {
     uint8_t disable_route_ack;
     uint8_t disable_bloom_data;
     uint8_t auto_punch;
+    jnet_alg kem_alg;
+    jnet_alg aead_alg;
+    jnet_alg hash_alg;
+    jnet_alg kdf_alg;
 } jnet_node_settings;
 
 JNET_API jnet_node_settings jnet_node_get_settings(const jnet_node *node);

@@ -156,6 +156,14 @@
   .node-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 8px rgba(82,229,255,.7); }
   .node-row.root .node-dot { background: var(--amber); box-shadow: 0 0 10px rgba(255,199,107,.85); }
   .node-row.root { color: #f4d79d; }
+  body.live #topologyCard,
+  body.live #networkCard,
+  body.live #cryptoCard,
+  body.live #packetColorsCard,
+  body.live #simMeta,
+  body.live #speedMeta { display: none; }
+  #liveCard { display: none; }
+  body.live #liveCard { display: block; }
   .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; }
   .legend span { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 10px; }
   .legend i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; box-shadow: 0 0 8px currentColor; }
@@ -281,14 +289,14 @@
     <div class="status" id="status"><span class="dot"></span><span id="statusText">connecting</span></div>
     <button class="ghost" id="liveBtn" title="read-only map from a real jnet API">live API</button>
     <div class="header-meta">
-      <div>sim <b id="simTime">0</b> ms</div>
-      <div>speed <b id="speedText">1.0×</b></div>
+      <div id="simMeta">sim <b id="simTime">0</b> ms</div>
+      <div id="speedMeta">speed <b id="speedText">1.0×</b></div>
       <div>algo <b id="algoText">ironwood</b></div>
     </div>
   </header>
 
   <aside id="left">
-    <section class="panel card">
+    <section class="panel card" id="topologyCard">
       <h2>Topology</h2>
       <div class="row">
         <select id="algo">
@@ -307,7 +315,7 @@
       </div>
     </section>
 
-    <section class="panel card">
+    <section class="panel card" id="networkCard">
       <h2>Network</h2>
       <div class="slider">
         <label>loss <b id="lossVal">0.0%</b></label>
@@ -332,7 +340,7 @@
       </div>
     </section>
 
-    <section class="panel card">
+    <section class="panel card" id="cryptoCard">
       <h2>Crypto profile</h2>
       <select id="crypto">
         <option value="classic">classic — X25519 / Ed25519</option>
@@ -345,7 +353,12 @@
       </div>
     </section>
 
-    <section class="panel card">
+    <section class="panel card" id="liveCard">
+      <h2>Live node</h2>
+      <div class="kv" id="liveInfo"></div>
+    </section>
+
+    <section class="panel card" id="packetColorsCard">
       <h2>Packet colors</h2>
       <div class="legend" id="legend"></div>
     </section>
@@ -556,6 +569,24 @@
     if (state.nodes.some((n) => n.i === to)) toEl.value = String(to);
   }
 
+  function nodeById(i) {
+    return state.nodes.find((n) => n.i === i) || null;
+  }
+
+  function pingIndices(from, to) {
+    const a = nodeById(from), b = nodeById(to);
+    if (!a || !b || from === to) {
+      return Promise.reject(new Error("choose different source and destination"));
+    }
+    const done = () => log("lookup", `ping       #${from} → #${to}`);
+    if (state.live) {
+      return apiAbs(state.liveBase + "/v1/ping", {
+        peer: b.id, payload: "ping",
+      }).then(done);
+    }
+    return api("/api/ping", { from, to }).then(done);
+  }
+
   function selectedPair() {
     const from = Number($("fromNode").value);
     const to = Number($("toNode").value);
@@ -618,6 +649,7 @@
     state.crypto = data.crypto || state.crypto;
     state.lastStateAt = Date.now();
     state.connected = true;
+    document.body.classList.toggle("live", state.live);
     $("status").classList.remove("offline");
     $("statusText").textContent = state.live ? "live API" : "connected";
     ensurePositions();
@@ -644,6 +676,24 @@
     refreshNodeSelects();
     renderNodeList();
     renderInspector();
+    renderLiveInfo();
+  }
+
+  function renderLiveInfo() {
+    const box = $("liveInfo");
+    if (!state.live) {
+      box.innerHTML = "";
+      return;
+    }
+    const cfg = state.liveConfig || {};
+    const routing = cfg.routing === 0 ? "tree + DHT"
+      : cfg.routing === 1 ? "tree + flood" : "ironwood";
+    const node = state.nodes[0] ? hexShort(state.nodes[0].id) : "?";
+    box.innerHTML = `<span>node</span><b>${node}</b>
+      <span>routing</span><b>${routing}</b>
+      <span>transport</span><b>${cfg.transport || "?"}</b>
+      <span>kem</span><b>${cfg.kem || "?"}</b>
+      <span>aead</span><b>${cfg.aead || "?"}</b>`;
   }
 
   async function refresh() {
@@ -685,11 +735,13 @@
 
   async function refreshLive() {
     const base = state.liveBase.replace(/\/$/, "");
-    const [map, peers, ident] = await Promise.all([
+    const [map, peers, ident, cfg] = await Promise.all([
       apiAbs(base + "/v1/map?limit=512"),
       apiAbs(base + "/v1/peers").catch(() => ({ peers: [] })),
       apiAbs(base + "/v1/identity").catch(() => ({ id: "" })),
+      apiAbs(base + "/v1/config").catch(() => ({})),
     ]);
+    state.liveConfig = cfg;
     const entries = map.map || [];
     const idIndex = new Map();
     entries.forEach((e, i) => idIndex.set(e.id, i));
@@ -818,7 +870,7 @@
   }
 
   function selectNode(i, additive) {
-    if (state.linkMode) {
+    if (state.linkMode && !state.live) {
       state.selection = new Set([i]);
       state.selected = i;
       if (state.linkFrom === null) {
@@ -892,11 +944,14 @@
           .then(() => log("lookup", `ping       #${from} → #${to}`))
           .catch((err) => toast(err.message, true));
       };
-      const del = document.createElement("button");
-      del.className = "danger";
-      del.textContent = "delete selected";
-      del.onclick = deleteSelected;
-      actions.append(ping, del);
+      actions.append(ping);
+      if (!state.live) {
+        const del = document.createElement("button");
+        del.className = "danger";
+        del.textContent = "delete selected";
+        del.onclick = deleteSelected;
+        actions.append(del);
+      }
       box.append(title, info, actions);
       return;
     }
@@ -943,7 +998,8 @@
     const del = document.createElement("button");
     del.className = "danger"; del.textContent = "delete";
     del.onclick = () => deleteNodeAt(node.i);
-    actions.append(src, dst, ping, link, del);
+    actions.append(src, dst, ping);
+    if (!state.live) actions.append(link, del);
     box.append(title, idline, kv, actions);
   }
 
@@ -980,7 +1036,6 @@
   }
 
   function pingNode(from) {
-    if (state.live) { toast("live API is read-only", true); return; }
     const n = state.nodes.length;
     if (n < 2 || from === null) { toast("need at least two nodes", true); return; }
     let to = Number($("toNode").value);
@@ -988,9 +1043,7 @@
       to = (from + 1) % n;
     }
     setPair(from, to);
-    api("/api/ping", { from, to }).then(() => {
-      log("lookup", `ping       #${from} → #${to}`);
-    }).catch((err) => toast(err.message, true));
+    pingIndices(from, to).catch((err) => toast(err.message, true));
   }
 
   async function addNode(x, y) {
@@ -1026,21 +1079,28 @@
   }
 
   async function sendSelected() {
-    if (state.live) { toast("live API is read-only", true); return; }
     const pair = selectedPair();
     if (pair === null) return;
+    const b = nodeById(pair.to);
     try {
-      await api("/api/send", { ...pair, payload: $("payload").value || "hello" });
+      if (state.live) {
+        await apiAbs(state.liveBase + "/v1/send", {
+          peer: b.id, payload: $("payload").value || "hello",
+        });
+      } else {
+        await api("/api/send", {
+          ...pair, payload: $("payload").value || "hello",
+        });
+      }
+      log("system", `message    #${pair.from} → #${pair.to}`);
     } catch (err) { toast(err.message, true); }
   }
 
   async function pingPair() {
-    if (state.live) { toast("live API is read-only", true); return; }
     const pair = selectedPair();
     if (pair === null) return;
     try {
-      await api("/api/ping", pair);
-      log("lookup", `ping       #${pair.from} → #${pair.to}`);
+      await pingIndices(pair.from, pair.to);
     } catch (err) { toast(err.message, true); }
   }
 
@@ -1092,35 +1152,32 @@
     $("toNode").value = from;
   };
   $("pingRandom").onclick = () => {
-    if (state.live) return toast("live API is read-only", true);
     if (state.nodes.length < 2) return toast("need at least two nodes", true);
     const a = Math.floor(Math.random() * state.nodes.length);
     let b = Math.floor(Math.random() * state.nodes.length);
     if (b === a) b = (b + 1) % state.nodes.length;
     setPair(a, b);
-    api("/api/ping", { from: a, to: b }).then(() => log("lookup", `ping       #${a} → #${b}`)).catch((err) => toast(err.message, true));
+    pingIndices(a, b).catch((err) => toast(err.message, true));
   };
   $("pingAll").onclick = () => {
-    if (state.live) return toast("live API is read-only", true);
     const n = state.nodes.length;
     if (n < 2) return toast("need at least two nodes", true);
     for (let i = 0; i < n; ++i) {
-      setTimeout(() => api("/api/ping", { from: i, to: (i + 1) % n }).catch(() => {}), i * 90);
+      setTimeout(() => pingIndices(i, (i + 1) % n).catch(() => {}), i * 90);
     }
     log("system", `ping all   ${n} nodes`);
   };
   $("autoTraffic").onclick = () => {
-    if (state.live) return toast("live API is read-only", true);
     state.autoTraffic = !state.autoTraffic;
     $("autoTraffic").classList.toggle("active", state.autoTraffic);
     toast(state.autoTraffic ? "auto traffic on" : "auto traffic off");
   };
   setInterval(() => {
-    if (state.live || !state.autoTraffic || state.nodes.length < 2) return;
+    if (!state.autoTraffic || state.nodes.length < 2) return;
     const a = Math.floor(Math.random() * state.nodes.length);
     let b = Math.floor(Math.random() * state.nodes.length);
     if (b === a) b = (b + 1) % state.nodes.length;
-    api("/api/ping", { from: a, to: b }).catch(() => {});
+    pingIndices(a, b).catch(() => {});
   }, 1400);
   $("sendSelected").onclick = sendSelected;
   $("clearLog").onclick = () => { $("console").innerHTML = ""; };

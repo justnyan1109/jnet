@@ -128,8 +128,21 @@ hop для `dst`. Пустой список означает, что кэш пу
 
 ### `/v1/config`
 
-Эффективные не-секретные настройки: транспорт, routing, интервалы, лимиты и
-флаги отключения. Секреты, ключи и identity сюда не попадают.
+Эффективные не-секретные настройки: транспорт, routing, интервалы, лимиты,
+флаги отключения и имена выбранных crypto-алгоритмов:
+
+```json
+{
+  "transport": "udp",
+  "routing": 2,
+  "kem": "hybrid-x25519-mlkem768",
+  "aead": "chacha20-poly1305",
+  "hash": "sha256",
+  "kdf": "hkdf-sha256"
+}
+```
+
+Секреты, ключи и identity сюда не попадают.
 
 ### `/v1/candidates`
 
@@ -218,6 +231,23 @@ curl -s -X POST http://127.0.0.1:7600/v1/block \
 
 `POST /v1/unblock` снимает локальную блокировку. Обе операции сохраняются в
 `blocklist_file`, если он задан.
+
+```sh
+curl -s -X POST http://127.0.0.1:7600/v1/ping \
+  -H 'Authorization: Bearer secret' \
+  -H 'Content-Type: application/json' \
+  -d '{"peer":"<64-hex-node-id>","payload":"hello"}'
+```
+
+```sh
+curl -s -X POST http://127.0.0.1:7600/v1/send \
+  -H 'Authorization: Bearer secret' \
+  -H 'Content-Type: application/json' \
+  -d '{"peer":"<64-hex-node-id>","payload":"hello mesh"}'
+```
+
+`/v1/ping` отправляет служебный канал `PING`; удалённый узел отвечает `PONG`.
+`/v1/send` ставит обычное сообщение в E2E-очередь узла.
 
 ## Панель
 
