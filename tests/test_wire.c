@@ -150,6 +150,11 @@ static int test_frame(void)
     frame[0] = 'X';
     CHECK(jnet_wire_frame_decode(frame, frame_len, &type, &flags,
                                  &decoded, &decoded_len, &consumed) == JNET_ERR_PROTOCOL);
+    frame[0] = JNET_WIRE_MAGIC0;
+    frame[1] = JNET_WIRE_MAGIC1;
+    frame[2] = (uint8_t)(JNET_WIRE_VERSION + 1u);
+    CHECK(jnet_wire_frame_decode(frame, frame_len, &type, &flags,
+                                 &decoded, &decoded_len, &consumed) == JNET_ERR_PROTOCOL);
     return 0;
 }
 
