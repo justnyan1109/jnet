@@ -45,9 +45,9 @@ jnet_transport_quic();       /* ops или NULL */
 по-прежнему имеет приоритет над встроенным QUIC.
 
 На Linux нужны `libngtcp2-dev` и `libngtcp2-crypto-ossl-dev`; на Windows —
-пакет `mingw-w64-x86_64-ngtcp2`; на macOS — `brew install libngtcp2`.
-Homebrew-пакет `libngtcp2` собран против `openssl@4`, поэтому jnet на macOS
-тоже нужно собирать с `openssl@4`.
+пакет `mingw-w64-x86_64-ngtcp2`. На macOS QUIC пока не валидирован: CMake
+оставляет его выключенным (`JNET_QUIC=AUTO`), а `JNET_QUIC=ON` завершается
+ошибкой.
 
 ## QUIC
 
