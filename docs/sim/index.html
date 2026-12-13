@@ -439,7 +439,8 @@
     eventsSince: 0, packets: [], stats: {}, params: {}, speedPct: 100,
     algo: "ironwood", crypto: "hybrid", autoTraffic: false, linkMode: false,
     lastStateAt: 0, connected: false, hover: null, drag: null,
-    live: false, liveBase: "", selfId: "", selfIndex: -1, liveEventSince: 0,
+    live: false, liveBase: "", liveBases: [], liveSince: [],
+    selfId: "", selfIndex: -1,
     rootIndex: null, lastRootLog: 0,
     liveStats: { sent: 0, delivered: 0, lookups: 0 },
   };
@@ -844,10 +845,17 @@
   async function pollEvents() {
     try {
       if (state.live) {
-        const data = await apiAbs(state.liveBase + "/v1/events?since=" +
-                                  state.liveEventSince);
-        if (typeof data.last === "number") state.liveEventSince = data.last;
-        for (const ev of data.events || []) handleLiveEvent(ev);
+        for (let i = 0; i < state.liveBases.length; ++i) {
+          const base = state.liveBases[i];
+          try {
+            const since = state.liveSince[i] || 0;
+            const data = await apiAbs(base + "/v1/events?since=" + since);
+            if (typeof data.last === "number") state.liveSince[i] = data.last;
+            if (since !== 0) {
+              for (const ev of data.events || []) handleLiveEvent(ev);
+            }
+          } catch { /* a remote node may be offline */ }
+        }
         return;
       }
       const data = await api("/api/events?since=" + state.eventsSince);
@@ -1351,23 +1359,30 @@
     if (state.live) {
       state.live = false;
       state.liveBase = "";
+      state.liveBases = [];
+      state.liveSince = [];
       $("liveBtn").classList.remove("active");
       $("algoText").textContent = state.algo;
       log("system", "sim mode");
       await refresh();
       return;
     }
-    const base = prompt("jnet API base URL", "http://127.0.0.1:7600");
-    if (!base) return;
+    const text = prompt("jnet API base URL(s), comma separated",
+                        "http://127.0.0.1:7600");
+    if (!text) return;
+    const bases = text.split(",").map((s) => s.trim().replace(/\/$/, ""))
+      .filter(Boolean);
+    if (!bases.length) return;
     state.live = true;
-    state.liveBase = base.trim().replace(/\/$/, "");
-    state.liveEventSince = 0;
+    state.liveBases = bases;
+    state.liveBase = bases[0];
+    state.liveSince = bases.map(() => 0);
     state.liveStats = { sent: 0, delivered: 0, lookups: 0 };
     state.selection.clear();
     state.selected = null;
     state.packets = [];
     $("liveBtn").classList.add("active");
-    log("system", `live API   ${state.liveBase}`);
+    log("system", `live API   ${bases.join(", ")}`);
     await refresh();
   };
   $("algo").onchange = () => {
@@ -1778,12 +1793,15 @@
   }
   const liveParam = new URLSearchParams(location.search).get("live");
   if (liveParam) {
-    state.live = true;
-    state.liveBase = liveParam.trim().replace(/\/$/, "");
-    state.liveEventSince = 0;
+    const bases = liveParam.split(",").map((s) => s.trim().replace(/\/$/, ""))
+      .filter(Boolean);
+    state.live = bases.length !== 0;
+    state.liveBases = bases;
+    state.liveBase = bases[0] || "";
+    state.liveSince = bases.map(() => 0);
     state.liveStats = { sent: 0, delivered: 0, lookups: 0 };
     $("liveBtn").classList.add("active");
-    log("system", `live API   ${state.liveBase}`);
+    log("system", `live API   ${bases.join(", ")}`);
   }
   log("system", "jnet-sim connected");
   log("system", "add nodes, connect them, then ping");
