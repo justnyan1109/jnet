@@ -773,10 +773,25 @@
   $("sendSelected").onclick = sendSelected;
   $("clearLog").onclick = () => { $("console").innerHTML = ""; };
   $("algo").onchange = () => {
-    params({ algo: $("algo").value }).then(() => {
-      state.algo = $("algo").value;
-      $("algoText").textContent = state.algo;
-      toast("applies to new nodes; reset for all");
+    const algo = $("algo").value;
+    if (state.nodes.length && confirm("Reset the topology to apply this routing backend to all nodes?")) {
+      api("/api/reset", {
+        nodes: state.nodes.length, algo, crypto: $("crypto").value,
+        latency_ms: Number($("latency").value) || 5,
+      }).then(() => {
+        state.algo = algo;
+        state.selected = null;
+        state.eventsSince = 0;
+        $("algoText").textContent = algo;
+        log("system", `backend    ${algo} (topology reset)`);
+        return refresh();
+      }).catch((err) => toast(err.message, true));
+      return;
+    }
+    params({ algo }).then(() => {
+      state.algo = algo;
+      $("algoText").textContent = algo;
+      toast("applies to new nodes");
     }).catch((err) => toast(err.message, true));
   };
   $("crypto").onchange = () => {
