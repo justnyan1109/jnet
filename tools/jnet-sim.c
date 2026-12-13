@@ -96,7 +96,9 @@ static const char *event_name(jnet_sim_event_type type)
 {
     switch (type) {
     case JNET_SIM_EVENT_NODE_ADDED:        return "node_added";
+    case JNET_SIM_EVENT_NODE_REMOVED:      return "node_removed";
     case JNET_SIM_EVENT_LINK_ADDED:        return "link_added";
+    case JNET_SIM_EVENT_LINK_REMOVED:      return "link_removed";
     case JNET_SIM_EVENT_LINK_DOWN:         return "link_down";
     case JNET_SIM_EVENT_PACKET_SENT:       return "packet_sent";
     case JNET_SIM_EVENT_PACKET_DELIVERED:  return "packet_delivered";
@@ -456,17 +458,24 @@ static void serve_static(sim_state *st, http_conn *conn, const char *path)
     char clean[1024];
     char file[1600];
     const char *rel = path;
+    const char *query;
+    size_t rel_len;
     char *body = NULL;
     size_t len = 0;
 
-    if (strcmp(path, "/") == 0) {
+    query = strchr(path, '?');
+    rel_len = query != NULL ? (size_t)(query - path) : strlen(path);
+    if (rel_len == 1u && path[0] == '/') {
         rel = "/index.html";
+        rel_len = strlen(rel);
     }
-    if (strstr(rel, "..") != NULL || strlen(rel) >= sizeof(clean)) {
+    if (strstr(path, "..") != NULL || rel_len >= sizeof(clean)) {
         http_json_error(conn, 400, "bad path");
         return;
     }
-    snprintf(clean, sizeof(clean), "%s", rel[0] == '/' ? rel + 1 : rel);
+    memcpy(clean, rel[0] == '/' ? rel + 1 : rel,
+           rel[0] == '/' ? rel_len - 1u : rel_len);
+    clean[rel[0] == '/' ? rel_len - 1u : rel_len] = '\0';
     snprintf(file, sizeof(file), "%s/%s", st->web_root, clean);
     if (!read_file(file, &body, &len)) {
         http_json_error(conn, 404, "not found");
@@ -557,6 +566,7 @@ static void handle_events(sim_state *st, http_conn *conn, const char *path)
     uint64_t since = 0;
     uint64_t seq;
     uint64_t first;
+    uint64_t begin;
     char *buf = (char *)malloc(HTTP_RESP_MAX);
     size_t used = 0;
     int count = 0;
@@ -573,9 +583,13 @@ static void handle_events(sim_state *st, http_conn *conn, const char *path)
     if (since < first - 1u) {
         since = first - 1u;
     }
+    begin = since + 1u;
+    if (g_event_last >= 1000u && begin < g_event_last - 999u) {
+        begin = g_event_last - 999u;
+    }
     appendf(buf, HTTP_RESP_MAX, &used, "{\"last\":%llu,\"events\":[",
             (unsigned long long)g_event_last);
-    for (seq = since + 1u; seq <= g_event_last; ++seq) {
+    for (seq = begin; seq <= g_event_last; ++seq) {
         const jnet_sim_event *ev = &g_events[seq % SIM_MAX_EVENTS];
 
         if (ev->seq != seq) {
@@ -587,11 +601,11 @@ static void handle_events(sim_state *st, http_conn *conn, const char *path)
         appendf(buf, HTTP_RESP_MAX, &used,
                 "{\"seq\":%llu,\"at\":%llu,\"type\":\"%s\",\"from\":%d,"
                 "\"to\":%d,\"link\":%u,\"len\":%zu,\"request_id\":%llu,"
-                "\"status\":%d}",
+                "\"status\":%d,\"pkt\":%u}",
                 (unsigned long long)ev->seq, (unsigned long long)ev->at,
                 event_name(ev->type), ev->from, ev->to, (unsigned)ev->link,
                 ev->len, (unsigned long long)ev->request_id,
-                (int)ev->status);
+                (int)ev->status, (unsigned)ev->packet_class);
         if (count >= 1000) {
             break;
         }
@@ -666,6 +680,34 @@ static void handle_link(sim_state *st, http_conn *conn, const char *body)
         snprintf(out, sizeof(out), "{\"ok\":true,\"link\":%d}", id);
         http_reply(conn, 200, "OK", "application/json; charset=utf-8", out);
     }
+}
+
+static void handle_node_delete(sim_state *st, http_conn *conn,
+                               const char *body)
+{
+    int index = -1;
+
+    if (!jnet_json_get_int(body, "index", &index) ||
+        jnet_sim_remove_node(st->sim, index) != JNET_OK) {
+        http_json_error(conn, 400, "cannot remove node");
+        return;
+    }
+    http_reply(conn, 200, "OK", "application/json; charset=utf-8",
+               "{\"ok\":true}");
+}
+
+static void handle_link_delete(sim_state *st, http_conn *conn,
+                               const char *body)
+{
+    int id = 0;
+
+    if (!jnet_json_get_int(body, "id", &id) ||
+        jnet_sim_remove_link(st->sim, id) != JNET_OK) {
+        http_json_error(conn, 400, "cannot remove link");
+        return;
+    }
+    http_reply(conn, 200, "OK", "application/json; charset=utf-8",
+               "{\"ok\":true}");
 }
 
 static void handle_link_down(sim_state *st, http_conn *conn, const char *body)
@@ -838,6 +880,12 @@ static void http_dispatch(sim_state *st, http_conn *conn, const char *method,
         handle_node(st, conn, body);
     } else if (strcmp(path, "/api/link") == 0 && strcmp(method, "POST") == 0) {
         handle_link(st, conn, body);
+    } else if (strcmp(path, "/api/node_delete") == 0 &&
+               strcmp(method, "POST") == 0) {
+        handle_node_delete(st, conn, body);
+    } else if (strcmp(path, "/api/link_delete") == 0 &&
+               strcmp(method, "POST") == 0) {
+        handle_link_delete(st, conn, body);
     } else if (strcmp(path, "/api/link_down") == 0 &&
                strcmp(method, "POST") == 0) {
         handle_link_down(st, conn, body);

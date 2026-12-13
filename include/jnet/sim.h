@@ -35,7 +35,9 @@ typedef struct jnet_sim_callbacks {
 
 typedef enum jnet_sim_event_type {
     JNET_SIM_EVENT_NODE_ADDED = 1,
+    JNET_SIM_EVENT_NODE_REMOVED,
     JNET_SIM_EVENT_LINK_ADDED,
+    JNET_SIM_EVENT_LINK_REMOVED,
     JNET_SIM_EVENT_LINK_DOWN,
     JNET_SIM_EVENT_PACKET_SENT,
     JNET_SIM_EVENT_PACKET_DELIVERED,
@@ -55,6 +57,8 @@ typedef struct jnet_sim_event {
     uint64_t request_id;
     jnet_status status;
     size_t len;
+    /* 0 = unknown; 1..6 = tree frame type; 0x80|type = Ironwood frame. */
+    uint8_t packet_class;
 } jnet_sim_event;
 
 typedef void (*jnet_sim_event_cb)(void *ctx, const jnet_sim_event *event);
@@ -126,6 +130,8 @@ JNET_API int jnet_sim_add_node_config_alloc(jnet_sim *sim, jnet_node_id id,
 JNET_API int jnet_sim_add_link(jnet_sim *sim, int a, int b);
 JNET_API int jnet_sim_add_link_ex(jnet_sim *sim, int a, int b,
                                   jnet_time_ms latency_ms, uint32_t loss_ppm);
+JNET_API jnet_status jnet_sim_remove_link(jnet_sim *sim, int link_id);
+JNET_API jnet_status jnet_sim_remove_node(jnet_sim *sim, int index);
 JNET_API void jnet_sim_link_down(jnet_sim *sim, int link_id);
 
 JNET_API jnet_status jnet_sim_send(jnet_sim *sim, int from,

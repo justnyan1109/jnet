@@ -120,6 +120,13 @@ int main(void)
     CHECK(ctx.len == 3);
     CHECK(memcmp(ctx.data, "sim", 3) == 0);
     CHECK(ctx.events > 0);
+    CHECK(jnet_sim_add_link(sim, n0, n1) < 0); /* no parallel links */
+    CHECK(jnet_sim_remove_link(sim, 1) == JNET_OK);
+    CHECK(jnet_sim_link_count(sim) == 2);
+    CHECK(jnet_sim_remove_node(sim, n2) == JNET_OK);
+    CHECK(jnet_sim_node_count(sim) == 3);
+    CHECK(jnet_sim_find_node(sim, &ids[3]) == 2);
+    CHECK(jnet_sim_find_node(sim, &ids[2]) < 0);
 
     jnet_sim_destroy(sim);
     printf("sim tests passed\n");

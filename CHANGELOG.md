@@ -3,7 +3,11 @@
 ## 0.2.7-dev — 2026-12-13
 
 - `jnet-sim`: интерактивная HTML-карта симуляции с пакетами и консолью;
-- sim event callback, node/link introspection и crypto-профили;
+- multi-select, удаление узлов/линков и контекстное меню в `jnet-sim`;
+- выбор source/destination для ping и сообщений;
+- цвета пакетов по типу кадра и подсветка root дерева;
+- live API режим для `/v1/map` и `/v1/peers`;
+- sim event callback, node/link introspection, remove API и crypto-профили;
 - `JNET_ABI_VERSION`, `jnet_abi_version()` и `jnet_abi_policy()`;
 - `jnet_node_config.struct_size` и проверка размера в `jnet_node_create()`;
 - встроенный QUIC-транспорт на ngtcp2;

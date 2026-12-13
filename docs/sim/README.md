@@ -17,6 +17,12 @@ cmake --build build --target jnet-sim
 http://127.0.0.1:7600
 ```
 
+Live-режим (read-only карта реального узла):
+
+```text
+http://127.0.0.1:7600/?live=http://127.0.0.1:7601
+```
+
 Параметры:
 
 ```text
@@ -33,13 +39,18 @@ http://127.0.0.1:7600
 
 - добавлять узлы и соединять их в link mode;
 - перетаскивать узлы и смотреть inspector;
-- показывать пакеты, доставку, потери, duplicate и lookup;
+- выделять несколько узлов через Ctrl/Cmd/Shift-click;
+- удалять узлы и линки через Delete или правое меню;
+- выбирать source/destination для ping и сообщений;
+- показывать пакеты разными цветами по типу кадра;
+- подсвечивать root дерева;
 - менять loss, jitter, duplicate, latency и скорость на лету;
 - переключать ironwood compact / ironwood full / tree;
 - выбирать crypto-профиль: classic / hybrid / paranoid;
 - ping selected / random / all и auto traffic;
 - converge и reset топологии;
-- консоль с событиями и статистикой.
+- консоль только с маршрутными событиями, без спама пакетов;
+- live API: read-only карта из `/v1/map` и `/v1/peers` реального узла.
 
 Crypto-профиль в симуляции меняет **задержку и overhead** пакета, а не выполняет
 реальную криптографию: маршрутизация в `jnet_sim` работает с уже
@@ -54,6 +65,8 @@ GET  /api/events?since=N
 POST /api/node          {"algo":"ironwood"}
 POST /api/link          {"a":0,"b":1,"latency_ms":5,"loss_ppm":0}
 POST /api/link_down     {"id":1}
+POST /api/link_delete   {"id":1}
+POST /api/node_delete   {"index":3}
 POST /api/send          {"from":0,"to":1,"payload":"hello"}
 POST /api/ping          {"from":0,"to":1}
 POST /api/params        {"loss_ppm":0,"jitter_ms":0,"speed_pct":100}
@@ -64,5 +77,6 @@ POST /api/converge
 ## Ограничения
 
 - это модель маршрутизации, а не реальный UDP/TCP;
-- карта реальной сети пока не подключена к основному API;
+- live API показывает карту и direct-линки, но не пакеты: у узла пока нет
+  публичного кольцевого буфера packet-событий;
 - события хранятся в кольцевом буфере на 4096 записей.

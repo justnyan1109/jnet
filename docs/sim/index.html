@@ -154,6 +154,16 @@
   .node-row:hover { background: rgba(82,229,255,.06); }
   .node-row.selected { border-color: rgba(82,229,255,.4); background: rgba(82,229,255,.09); color: var(--text); }
   .node-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 8px rgba(82,229,255,.7); }
+  .node-row.root .node-dot { background: var(--amber); box-shadow: 0 0 10px rgba(255,199,107,.85); }
+  .node-row.root { color: #f4d79d; }
+  .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; }
+  .legend span { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 10px; }
+  .legend i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; box-shadow: 0 0 8px currentColor; }
+  .root-badge {
+    display: inline-block; margin-left: 6px; padding: 1px 5px; border-radius: 999px;
+    border: 1px solid rgba(255,199,107,.45); color: var(--amber);
+    font-size: 9px; letter-spacing: .08em; text-transform: uppercase;
+  }
   main { position: relative; overflow: hidden; }
   #map { width: 100%; height: 100%; display: block; border-radius: 16px; }
   .overlay {
@@ -207,6 +217,25 @@
   }
   .toast.show { opacity: 1; transform: translateY(0); }
   .toast.error { border-color: rgba(255,107,138,.5); color: #ffc3d0; }
+  .ctx-menu {
+    position: fixed; z-index: 80; min-width: 178px; padding: 5px;
+    border: 1px solid var(--line2); border-radius: 11px;
+    background: rgba(9, 15, 30, .97); box-shadow: 0 18px 50px rgba(0,0,0,.55);
+    display: none; backdrop-filter: blur(14px);
+  }
+  .ctx-menu.show { display: block; }
+  .ctx-menu button {
+    display: block; width: 100%; text-align: left; border: 0; border-radius: 7px;
+    padding: 7px 9px; background: transparent; font-size: 12px;
+  }
+  .ctx-menu button:hover { background: rgba(82,229,255,.12); }
+  .ctx-menu button.danger { color: #ffb8c8; }
+  .ctx-menu .sep { height: 1px; margin: 4px 6px; background: var(--line); }
+  .multi {
+    border: 1px solid rgba(82,229,255,.28); border-radius: 10px;
+    padding: 8px 10px; margin-top: 8px; color: var(--muted); font-size: 11px;
+    background: rgba(82,229,255,.05);
+  }
   @media (max-width: 1180px) {
     #app { grid-template-columns: 250px minmax(0, 1fr) 320px; }
   }
@@ -250,6 +279,7 @@
       <div><h1>jnet <span style="color:var(--cyan)">sim</span></h1><small>interactive mesh lab</small></div>
     </div>
     <div class="status" id="status"><span class="dot"></span><span id="statusText">connecting</span></div>
+    <button class="ghost" id="liveBtn" title="read-only map from a real jnet API">live API</button>
     <div class="header-meta">
       <div>sim <b id="simTime">0</b> ms</div>
       <div>speed <b id="speedText">1.0×</b></div>
@@ -316,18 +346,28 @@
     </section>
 
     <section class="panel card">
+      <h2>Packet colors</h2>
+      <div class="legend" id="legend"></div>
+    </section>
+
+    <section class="panel card">
       <h2>Traffic</h2>
-      <div class="grid2">
-        <button id="pingSelected">ping selected</button>
-        <button id="pingRandom">ping random</button>
+      <div class="row">
+        <select id="fromNode" class="grow" title="source"></select>
+        <button class="ghost" id="swapPair" title="swap">⇄</button>
+        <select id="toNode" class="grow" title="destination"></select>
       </div>
-      <div class="row" style="margin-top:8px">
-        <button class="grow" id="pingAll">ping all</button>
-        <button id="autoTraffic">auto</button>
+      <div class="grid2" style="margin-top:8px">
+        <button class="primary" id="pingSelected">ping pair</button>
+        <button id="sendSelected">send</button>
       </div>
       <div class="row" style="margin-top:8px">
         <input id="payload" type="text" class="grow" value="hello mesh">
-        <button id="sendSelected">send</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="grow" id="pingAll">ping all</button>
+        <button id="pingRandom">random</button>
+        <button id="autoTraffic">auto</button>
       </div>
     </section>
 
@@ -368,6 +408,7 @@
   </aside>
 </div>
 <div class="toast" id="toast"></div>
+<div class="ctx-menu" id="ctxMenu"></div>
 
 <script>
 (() => {
@@ -377,11 +418,39 @@
   const canvas = $("map");
   const ctx = canvas.getContext("2d");
   const state = {
-    nodes: [], links: [], pos: new Map(), selected: null, linkFrom: null,
+    nodes: [], links: [], pos: new Map(), selected: null,
+    selection: new Set(), linkFrom: null,
     eventsSince: 0, packets: [], stats: {}, params: {}, speedPct: 100,
     algo: "ironwood", crypto: "hybrid", autoTraffic: false, linkMode: false,
     lastStateAt: 0, connected: false, hover: null, drag: null,
+    live: false, liveBase: "",
   };
+
+  const PACKET_TYPES = {
+    0:   { name: "other", color: "#9fb0d0" },
+    1:   { name: "tree announce", color: "#a98bff" },
+    2:   { name: "tree lookup", color: "#ffc76b" },
+    3:   { name: "tree reply", color: "#55f2a8" },
+    4:   { name: "tree data", color: "#52e5ff" },
+    5:   { name: "tree src data", color: "#48c9b0" },
+    6:   { name: "tree bloom", color: "#6fa8ff" },
+    0x81:{ name: "keepalive", color: "#7f8fb3" },
+    0x82:{ name: "sig request", color: "#ff8fb1" },
+    0x83:{ name: "sig response", color: "#ff6bd6" },
+    0x84:{ name: "announce", color: "#9d7bff" },
+    0x85:{ name: "bloom", color: "#6fa8ff" },
+    0x86:{ name: "path lookup", color: "#ffc76b" },
+    0x87:{ name: "path notify", color: "#ff9f5a" },
+    0x88:{ name: "path broken", color: "#ff6b8a" },
+    0x89:{ name: "traffic", color: "#52e5ff" },
+    0x8a:{ name: "data ack", color: "#55f2a8" },
+    0x8b:{ name: "router info", color: "#8e9dff" },
+    0x8c:{ name: "announce sig", color: "#d58bff" },
+  };
+
+  function packetStyle(pkt) {
+    return PACKET_TYPES[pkt] || PACKET_TYPES[0];
+  }
 
   const hexShort = (id) => (id || "").slice(0, 8);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -452,6 +521,93 @@
     }
   }
 
+  const isSelected = (i) => state.selection.has(i);
+
+  function primarySelected() {
+    if (state.selected !== null && state.selection.has(state.selected)) {
+      return state.selected;
+    }
+    for (const i of state.selection) return i;
+    return null;
+  }
+
+  function refreshNodeSelects() {
+    const from = $("fromNode"), to = $("toNode");
+    const prevFrom = from.value, prevTo = to.value;
+    const has = (v) => state.nodes.some((n) => String(n.i) === v);
+    from.innerHTML = "";
+    to.innerHTML = "";
+    for (const n of state.nodes) {
+      const label = "#" + n.i + "  " + hexShort(n.id);
+      from.add(new Option(label, String(n.i)));
+      to.add(new Option(label, String(n.i)));
+    }
+    if (!state.nodes.length) return;
+    from.value = has(prevFrom) ? prevFrom : String(state.nodes[0].i);
+    to.value = has(prevTo) ? prevTo : String(state.nodes[Math.min(1, state.nodes.length - 1)].i);
+    if (from.value === to.value && state.nodes.length > 1) {
+      to.value = String((Number(from.value) + 1) % state.nodes.length);
+    }
+  }
+
+  function setPair(from, to) {
+    const fromEl = $("fromNode"), toEl = $("toNode");
+    if (state.nodes.some((n) => n.i === from)) fromEl.value = String(from);
+    if (state.nodes.some((n) => n.i === to)) toEl.value = String(to);
+  }
+
+  function selectedPair() {
+    const from = Number($("fromNode").value);
+    const to = Number($("toNode").value);
+    if (!Number.isInteger(from) || !Number.isInteger(to) ||
+        from === to || !state.nodes.some((n) => n.i === from) ||
+        !state.nodes.some((n) => n.i === to)) {
+      toast("choose different source and destination", true);
+      return null;
+    }
+    return { from, to };
+  }
+
+  function renderNodeList() {
+    const list = $("nodesList");
+    list.innerHTML = "";
+    for (const n of state.nodes) {
+      const row = document.createElement("div");
+      row.className = "node-row" + (isSelected(n.i) ? " selected" : "") +
+        (n.parent < 0 ? " root" : "");
+      const dot = document.createElement("span");
+      dot.className = "node-dot";
+      const label = document.createElement("span");
+      label.textContent = "#" + n.i + " " + hexShort(n.id);
+      row.append(dot, label);
+      if (n.parent < 0) {
+        const badge = document.createElement("span");
+        badge.className = "root-badge";
+        badge.textContent = "root";
+        row.appendChild(badge);
+      }
+      row.onclick = (ev) => selectNode(n.i, ev.ctrlKey || ev.metaKey || ev.shiftKey);
+      list.appendChild(row);
+    }
+  }
+
+  function syncRange(id, labelId, value, format) {
+    const el = $(id);
+    if (!el || document.activeElement === el || value === undefined) return;
+    el.value = value;
+    $(labelId).textContent = format(Number(value));
+  }
+
+  function syncControls() {
+    syncRange("loss", "lossVal", state.params.loss_ppm, fmtPct);
+    syncRange("jitter", "jitterVal", state.params.jitter_ms, (v) => v + " ms");
+    syncRange("dup", "dupVal", state.params.duplicate_ppm, fmtPct);
+    syncRange("speed", "speedVal", state.speedPct, (v) => (v / 100).toFixed(1) + "×");
+    if (document.activeElement !== $("latency") && state.params.latency_ms !== undefined) {
+      $("latency").value = state.params.latency_ms;
+    }
+  }
+
   function updateState(data) {
     state.nodes = data.nodes || [];
     state.links = data.links || [];
@@ -463,8 +619,16 @@
     state.lastStateAt = Date.now();
     state.connected = true;
     $("status").classList.remove("offline");
-    $("statusText").textContent = "connected";
+    $("statusText").textContent = state.live ? "live API" : "connected";
     ensurePositions();
+
+    const ids = new Set(state.nodes.map((n) => n.i));
+    for (const i of [...state.selection]) {
+      if (!ids.has(i)) state.selection.delete(i);
+    }
+    if (state.selected !== null && !ids.has(state.selected)) {
+      state.selected = primarySelected();
+    }
 
     $("simTime").textContent = data.now ?? 0;
     $("speedText").textContent = (state.speedPct / 100).toFixed(1) + "×";
@@ -476,29 +640,23 @@
     $("stDropped").textContent = state.stats.dropped ?? 0;
     $("stLookups").textContent = state.stats.lookup_started ?? 0;
     $("nodeCount").textContent = state.nodes.length ? "(" + state.nodes.length + ")" : "";
-
-    const list = $("nodesList");
-    list.innerHTML = "";
-    for (const n of state.nodes) {
-      const row = document.createElement("div");
-      row.className = "node-row" + (state.selected === n.i ? " selected" : "");
-      const dot = document.createElement("span");
-      dot.className = "node-dot";
-      const label = document.createElement("span");
-      label.textContent = "#" + n.i + " " + hexShort(n.id);
-      row.append(dot, label);
-      row.onclick = () => selectNode(n.i);
-      list.appendChild(row);
-    }
-    if (state.selected !== null && !state.nodes.some((n) => n.i === state.selected)) {
-      state.selected = null;
-      renderInspector();
-    } else {
-      renderInspector();
-    }
+    syncControls();
+    refreshNodeSelects();
+    renderNodeList();
+    renderInspector();
   }
 
   async function refresh() {
+    if (state.live) {
+      try {
+        await refreshLive();
+      } catch (err) {
+        state.connected = false;
+        $("status").classList.add("offline");
+        $("statusText").textContent = "live offline";
+      }
+      return;
+    }
     try {
       const data = await api("/api/state");
       updateState(data);
@@ -509,7 +667,70 @@
     }
   }
 
+  async function apiAbs(url, body) {
+    const opt = body === undefined ? {} : {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    };
+    const res = await fetch(url, { cache: "no-store", ...opt });
+    const text = await res.text();
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.error || res.status + " " + res.statusText);
+    }
+    return data;
+  }
+
+  async function refreshLive() {
+    const base = state.liveBase.replace(/\/$/, "");
+    const [map, peers, ident] = await Promise.all([
+      apiAbs(base + "/v1/map?limit=512"),
+      apiAbs(base + "/v1/peers").catch(() => ({ peers: [] })),
+      apiAbs(base + "/v1/identity").catch(() => ({ id: "" })),
+    ]);
+    const entries = map.map || [];
+    const idIndex = new Map();
+    entries.forEach((e, i) => idIndex.set(e.id, i));
+    const nodes = entries.map((e, i) => ({
+      i, id: e.id,
+      parent: idIndex.has(e.parent) ? idIndex.get(e.parent) : -1,
+    }));
+    const links = [];
+    const seen = new Set();
+    const addLink = (a, b, latency) => {
+      if (a === undefined || b === undefined || a === b) return;
+      const key = Math.min(a, b) + ":" + Math.max(a, b);
+      if (seen.has(key)) return;
+      seen.add(key);
+      links.push({
+        id: links.length + 1, a, b, up: true,
+        latency_ms: latency || 0, loss_ppm: 0,
+      });
+    };
+    for (let i = 0; i < nodes.length; ++i) {
+      if (nodes[i].parent >= 0) {
+        addLink(nodes[i].parent, i, entries[i].latency_ms);
+      }
+    }
+    const self = idIndex.get(ident.id);
+    if (self !== undefined) {
+      for (const peer of peers.peers || []) {
+        addLink(self, idIndex.get(peer.id), peer.rtt_ms);
+      }
+    }
+    updateState({
+      now: 0, speed_pct: 100, algo: "live", crypto: "live", params: {},
+      nodes, links,
+      stats: { enqueued: 0, delivered: 0, dropped: 0, lookup_started: 0 },
+    });
+    $("statusText").textContent = "live API";
+    $("algoText").textContent = "live";
+  }
+
   async function pollEvents() {
+    if (state.live) return;
     try {
       const data = await api("/api/events?since=" + state.eventsSince);
       if (typeof data.last === "number") state.eventsSince = data.last;
@@ -531,32 +752,24 @@
         if (budget.n < 48) {
           const link = linkById(ev.link);
           const latency = link ? link.latency_ms : 5;
+          const style = packetStyle(ev.pkt);
           state.packets.push({
             from: ev.from, to: ev.to, start: now,
             dur: clamp(420 + latency * 26, 420, 1100),
-            kind: "data", len: ev.len,
+            kind: style.name, len: ev.len, color: style.color,
           });
           if (state.packets.length > 400) state.packets.shift();
           budget.n++;
-        }
-        if (budget.seen % 40 === 1) {
-          log("packet", `packet ${ev.len}B  #${ev.from} → #${ev.to}  link ${ev.link}`);
         }
         break;
       }
       case "packet_delivered":
         flash(ev.to);
-        state.deliverSeen = (state.deliverSeen || 0) + 1;
-        if (state.deliverSeen % 10 === 1) {
-          log("deliver", `delivered  #${ev.from} → #${ev.to}  ${ev.len}B`);
-        }
         break;
       case "packet_dropped":
         flash(ev.to, "red");
-        log("drop", `dropped    #${ev.from} → #${ev.to}  link ${ev.link}`);
         break;
       case "packet_duplicated":
-        log("packet", `duplicate  #${ev.from} → #${ev.to}`);
         break;
       case "lookup": {
         const ok = ev.status === 0;
@@ -575,8 +788,16 @@
         log("drop", `link down  #${ev.from} ↔ #${ev.to}`);
         refresh();
         break;
+      case "link_removed":
+        log("system", `link gone  #${ev.from} ↔ #${ev.to}`);
+        refresh();
+        break;
       case "node_added":
         log("system", `node       #${ev.to} joined`);
+        refresh();
+        break;
+      case "node_removed":
+        log("system", `node       #${ev.from} removed`);
         refresh();
         break;
       default:
@@ -596,9 +817,10 @@
     state.pulses.push({ from, to, start: performance.now(), color });
   }
 
-  function selectNode(i) {
-    state.selected = i;
+  function selectNode(i, additive) {
     if (state.linkMode) {
+      state.selection = new Set([i]);
+      state.selected = i;
       if (state.linkFrom === null) {
         state.linkFrom = i;
         toast("link: pick the second node");
@@ -609,33 +831,82 @@
           .then(() => { toast(`link #${a} ↔ #${b}`); refresh(); })
           .catch((err) => toast(err.message, true));
       }
+      renderNodeList();
       renderInspector();
       return;
     }
+    if (additive) {
+      if (state.selection.has(i)) {
+        state.selection.delete(i);
+      } else {
+        state.selection.add(i);
+        state.selected = i;
+      }
+      if (!state.selection.has(state.selected)) {
+        state.selected = primarySelected();
+      }
+    } else {
+      state.selection = new Set([i]);
+      state.selected = i;
+    }
+    const chosen = [...state.selection];
+    if (chosen.length >= 2) {
+      setPair(chosen[0], chosen[1]);
+    } else if (chosen.length === 1) {
+      const n = state.nodes.length;
+      const to = Number($("toNode").value) === chosen[0] && n > 1
+        ? (chosen[0] + 1) % n
+        : Number($("toNode").value);
+      setPair(chosen[0], to);
+    }
+    renderNodeList();
     renderInspector();
-    updateState({
-      nodes: state.nodes, links: state.links, stats: state.stats,
-      params: state.params, speed_pct: state.speedPct, algo: state.algo,
-      crypto: state.crypto, now: $("simTime").textContent,
-    });
   }
 
   function renderInspector() {
     const box = $("inspectorBody");
-    if (state.selected === null) {
+    const chosen = [...state.selection];
+    if (chosen.length === 0) {
       box.className = "empty";
-      box.textContent = "Select a node on the map.";
+      box.textContent = "Select a node on the map. Ctrl/Cmd/Shift-click selects several.";
       return;
     }
-    const node = state.nodes.find((n) => n.i === state.selected);
+    box.className = "";
+    box.innerHTML = "";
+    if (chosen.length > 1) {
+      const title = document.createElement("div");
+      title.style.cssText = "font-family:var(--mono);font-size:13px;color:var(--cyan)";
+      title.textContent = chosen.length + " nodes selected";
+      const info = document.createElement("div");
+      info.className = "multi";
+      info.textContent = chosen.map((i) => "#" + i).join("  ");
+      const actions = document.createElement("div");
+      actions.className = "row";
+      actions.style.marginTop = "10px";
+      const ping = document.createElement("button");
+      ping.className = "primary";
+      ping.textContent = "ping first → second";
+      ping.onclick = () => {
+        const from = chosen[0], to = chosen[1];
+        api("/api/ping", { from, to })
+          .then(() => log("lookup", `ping       #${from} → #${to}`))
+          .catch((err) => toast(err.message, true));
+      };
+      const del = document.createElement("button");
+      del.className = "danger";
+      del.textContent = "delete selected";
+      del.onclick = deleteSelected;
+      actions.append(ping, del);
+      box.append(title, info, actions);
+      return;
+    }
+    const node = state.nodes.find((n) => n.i === chosen[0]);
     if (!node) {
       box.className = "empty";
       box.textContent = "Select a node on the map.";
       return;
     }
     const degree = state.links.filter((l) => l.a === node.i || l.b === node.i).length;
-    box.className = "";
-    box.innerHTML = "";
     const title = document.createElement("div");
     title.style.cssText = "font-family:var(--mono);font-size:13px;color:var(--cyan)";
     title.textContent = "#" + node.i + "  " + hexShort(node.id);
@@ -646,18 +917,60 @@
     kv.className = "kv";
     kv.innerHTML = `<span>parent</span><b>${node.parent >= 0 ? "#" + node.parent : "root / none"}</b>
       <span>links</span><b>${degree}</b>
-      <span>role</span><b>${degree > 3 ? "backbone" : degree > 1 ? "relay" : "leaf"}</b>`;
+      <span>role</span><b>${node.parent < 0 ? "root" : degree > 3 ? "backbone" : degree > 1 ? "relay" : "leaf"}</b>`;
+    if (node.parent < 0) {
+      const badge = document.createElement("span");
+      badge.className = "root-badge";
+      badge.textContent = "tree root";
+      title.appendChild(badge);
+    }
     const actions = document.createElement("div");
     actions.className = "row";
     actions.style.marginTop = "10px";
+    actions.style.flexWrap = "wrap";
+    const src = document.createElement("button");
+    src.textContent = "from";
+    src.onclick = () => setPair(node.i, Number($("toNode").value));
+    const dst = document.createElement("button");
+    dst.textContent = "to";
+    dst.onclick = () => setPair(Number($("fromNode").value), node.i);
     const ping = document.createElement("button");
     ping.className = "primary"; ping.textContent = "ping";
-    ping.onclick = () => pingNode(state.selected);
+    ping.onclick = () => pingNode(node.i);
     const link = document.createElement("button");
     link.textContent = "link…";
-    link.onclick = () => { state.linkMode = true; state.linkFrom = state.selected; syncLinkMode(); toast("link: pick the second node"); };
-    actions.append(ping, link);
+    link.onclick = () => { state.linkMode = true; state.linkFrom = node.i; syncLinkMode(); toast("link: pick the second node"); };
+    const del = document.createElement("button");
+    del.className = "danger"; del.textContent = "delete";
+    del.onclick = () => deleteNodeAt(node.i);
+    actions.append(src, dst, ping, link, del);
     box.append(title, idline, kv, actions);
+  }
+
+  async function deleteNodeAt(index) {
+    if (state.live) return toast("live API is read-only", true);
+    try {
+      await api("/api/node_delete", { index });
+      state.selection.delete(index);
+      state.selected = primarySelected();
+      log("system", `node       #${index} deleted`);
+      await refresh();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function deleteSelected() {
+    if (state.live) return toast("live API is read-only", true);
+    if (!state.selection.size) return;
+    const indices = [...state.selection].sort((a, b) => b - a);
+    try {
+      for (const index of indices) {
+        await api("/api/node_delete", { index });
+      }
+      state.selection.clear();
+      state.selected = null;
+      log("system", `deleted    ${indices.length} node(s)`);
+      await refresh();
+    } catch (err) { toast(err.message, true); }
   }
 
   function syncLinkMode() {
@@ -667,25 +980,34 @@
   }
 
   function pingNode(from) {
+    if (state.live) { toast("live API is read-only", true); return; }
     const n = state.nodes.length;
     if (n < 2 || from === null) { toast("need at least two nodes", true); return; }
-    let to = (from + 1 + Math.floor(Math.random() * (n - 1))) % n;
-    if (to === from) to = (to + 1) % n;
+    let to = Number($("toNode").value);
+    if (!Number.isInteger(to) || to === from) {
+      to = (from + 1) % n;
+    }
+    setPair(from, to);
     api("/api/ping", { from, to }).then(() => {
       log("lookup", `ping       #${from} → #${to}`);
     }).catch((err) => toast(err.message, true));
   }
 
-  async function addNode() {
+  async function addNode(x, y) {
+    if (state.live) { toast("live API is read-only", true); return; }
     try {
       const data = await api("/api/node", { algo: $("algo").value });
       log("system", `node       #${data.index} created`);
       await refresh();
+      if (typeof x === "number" && typeof y === "number") {
+        state.pos.set(data.index, { x, y, vx: 0, vy: 0 });
+      }
       selectNode(data.index);
     } catch (err) { toast(err.message, true); }
   }
 
   async function resetSim() {
+    if (state.live) { toast("live API is read-only", true); return; }
     if (!confirm("Reset the simulation and rebuild the topology?")) return;
     try {
       await api("/api/reset", {
@@ -695,6 +1017,7 @@
         latency_ms: Number($("latency").value) || 5,
       });
       state.packets = [];
+      state.selection.clear();
       state.selected = null;
       state.eventsSince = 0;
       log("system", "simulation reset");
@@ -703,28 +1026,44 @@
   }
 
   async function sendSelected() {
-    if (state.selected === null) { toast("select a source node", true); return; }
-    const n = state.nodes.length;
-    if (n < 2) { toast("need at least two nodes", true); return; }
-    const to = (state.selected + 1) % n;
+    if (state.live) { toast("live API is read-only", true); return; }
+    const pair = selectedPair();
+    if (pair === null) return;
     try {
-      await api("/api/send", { from: state.selected, to, payload: $("payload").value || "hello" });
-      log("packet", `send       #${state.selected} → #${to}`);
+      await api("/api/send", { ...pair, payload: $("payload").value || "hello" });
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function pingPair() {
+    if (state.live) { toast("live API is read-only", true); return; }
+    const pair = selectedPair();
+    if (pair === null) return;
+    try {
+      await api("/api/ping", pair);
+      log("lookup", `ping       #${pair.from} → #${pair.to}`);
     } catch (err) { toast(err.message, true); }
   }
 
   function bindSlider(id, labelId, format, send) {
     const el = $(id), label = $(labelId);
+    let timer = null;
     const update = () => { label.textContent = format(Number(el.value)); };
+    const push = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        send(Number(el.value)).catch((err) => toast(err.message, true));
+      }, 120);
+    };
     update();
-    el.addEventListener("input", update);
-    el.addEventListener("change", () => {
-      update();
-      send(Number(el.value)).catch((err) => toast(err.message, true));
-    });
+    el.addEventListener("input", () => { update(); push(); });
+    el.addEventListener("change", () => { update(); push(); });
   }
 
   function params(patch) {
+    if (state.live) {
+      toast("live API is read-only", true);
+      return Promise.resolve({});
+    }
     return api("/api/params", patch);
   }
 
@@ -735,22 +1074,34 @@
     state.speedPct = v; return params({ speed_pct: v });
   });
 
-  $("addNode").onclick = addNode;
+  $("addNode").onclick = () => addNode();
   $("reset").onclick = resetSim;
   $("converge").onclick = async () => {
+    if (state.live) return toast("live API is read-only", true);
     try { const r = await api("/api/converge", {}); log("system", `converged in ${r.elapsed_ms} ms`); await refresh(); }
     catch (err) { toast(err.message, true); }
   };
-  $("linkMode").onclick = () => { state.linkMode = !state.linkMode; syncLinkMode(); };
-  $("pingSelected").onclick = () => pingNode(state.selected);
+  $("linkMode").onclick = () => {
+    if (state.live) return toast("live API is read-only", true);
+    state.linkMode = !state.linkMode; syncLinkMode();
+  };
+  $("pingSelected").onclick = pingPair;
+  $("swapPair").onclick = () => {
+    const from = $("fromNode").value, to = $("toNode").value;
+    $("fromNode").value = to;
+    $("toNode").value = from;
+  };
   $("pingRandom").onclick = () => {
+    if (state.live) return toast("live API is read-only", true);
     if (state.nodes.length < 2) return toast("need at least two nodes", true);
     const a = Math.floor(Math.random() * state.nodes.length);
     let b = Math.floor(Math.random() * state.nodes.length);
     if (b === a) b = (b + 1) % state.nodes.length;
+    setPair(a, b);
     api("/api/ping", { from: a, to: b }).then(() => log("lookup", `ping       #${a} → #${b}`)).catch((err) => toast(err.message, true));
   };
   $("pingAll").onclick = () => {
+    if (state.live) return toast("live API is read-only", true);
     const n = state.nodes.length;
     if (n < 2) return toast("need at least two nodes", true);
     for (let i = 0; i < n; ++i) {
@@ -759,12 +1110,13 @@
     log("system", `ping all   ${n} nodes`);
   };
   $("autoTraffic").onclick = () => {
+    if (state.live) return toast("live API is read-only", true);
     state.autoTraffic = !state.autoTraffic;
     $("autoTraffic").classList.toggle("active", state.autoTraffic);
     toast(state.autoTraffic ? "auto traffic on" : "auto traffic off");
   };
   setInterval(() => {
-    if (!state.autoTraffic || state.nodes.length < 2) return;
+    if (state.live || !state.autoTraffic || state.nodes.length < 2) return;
     const a = Math.floor(Math.random() * state.nodes.length);
     let b = Math.floor(Math.random() * state.nodes.length);
     if (b === a) b = (b + 1) % state.nodes.length;
@@ -772,7 +1124,29 @@
   }, 1400);
   $("sendSelected").onclick = sendSelected;
   $("clearLog").onclick = () => { $("console").innerHTML = ""; };
+  $("liveBtn").onclick = async () => {
+    if (state.live) {
+      state.live = false;
+      state.liveBase = "";
+      $("liveBtn").classList.remove("active");
+      $("algoText").textContent = state.algo;
+      log("system", "sim mode");
+      await refresh();
+      return;
+    }
+    const base = prompt("jnet API base URL", "http://127.0.0.1:7600");
+    if (!base) return;
+    state.live = true;
+    state.liveBase = base.trim().replace(/\/$/, "");
+    state.selection.clear();
+    state.selected = null;
+    state.packets = [];
+    $("liveBtn").classList.add("active");
+    log("system", `live API   ${state.liveBase}`);
+    await refresh();
+  };
   $("algo").onchange = () => {
+    if (state.live) return toast("live API is read-only", true);
     const algo = $("algo").value;
     if (state.nodes.length && confirm("Reset the topology to apply this routing backend to all nodes?")) {
       api("/api/reset", {
@@ -780,6 +1154,7 @@
         latency_ms: Number($("latency").value) || 5,
       }).then(() => {
         state.algo = algo;
+        state.selection.clear();
         state.selected = null;
         state.eventsSince = 0;
         $("algoText").textContent = algo;
@@ -795,6 +1170,7 @@
     }).catch((err) => toast(err.message, true));
   };
   $("crypto").onchange = () => {
+    if (state.live) return toast("live API is read-only", true);
     const name = $("crypto").value;
     const map = { classic: [0, 0], hybrid: [2, 48], paranoid: [6, 160] };
     const [delay, overhead] = map[name] || map.hybrid;
@@ -832,13 +1208,116 @@
     return best;
   }
 
+  function linkAt(x, y) {
+    let best = null, bestD = 7 * 7;
+    for (const l of state.links) {
+      const a = state.pos.get(l.a), b = state.pos.get(l.b);
+      if (!a || !b) continue;
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const len2 = dx * dx + dy * dy;
+      let t = len2 ? ((x - a.x) * dx + (y - a.y) * dy) / len2 : 0;
+      t = clamp(t, 0, 1);
+      const px = a.x + dx * t, py = a.y + dy * t;
+      const d = (px - x) ** 2 + (py - y) ** 2;
+      if (d < bestD) { bestD = d; best = l; }
+    }
+    return best;
+  }
+
+  function hideMenu() {
+    $("ctxMenu").classList.remove("show");
+  }
+
+  function showMenu(x, y, items) {
+    const menu = $("ctxMenu");
+    menu.innerHTML = "";
+    for (const item of items) {
+      if (item.sep) {
+        const sep = document.createElement("div");
+        sep.className = "sep";
+        menu.appendChild(sep);
+        continue;
+      }
+      const b = document.createElement("button");
+      b.textContent = item.label;
+      if (item.danger) b.className = "danger";
+      b.onclick = () => { hideMenu(); item.run(); };
+      menu.appendChild(b);
+    }
+    menu.classList.add("show");
+    const rect = menu.getBoundingClientRect();
+    menu.style.left = Math.min(x, window.innerWidth - rect.width - 8) + "px";
+    menu.style.top = Math.min(y, window.innerHeight - rect.height - 8) + "px";
+  }
+
+  canvas.addEventListener("contextmenu", (ev) => {
+    ev.preventDefault();
+    const { x, y } = canvasPoint(ev);
+    const node = nodeAt(x, y);
+    const link = node === null ? linkAt(x, y) : null;
+    if (node !== null) {
+      if (!isSelected(node)) {
+        state.selection = new Set([node]);
+        state.selected = node;
+        renderNodeList();
+        renderInspector();
+      }
+      showMenu(ev.clientX, ev.clientY, state.live ? [
+        { label: "select only", run: () => selectNode(node) },
+        { label: "clear selection", run: () => { state.selection.clear(); state.selected = null; renderNodeList(); renderInspector(); } },
+      ] : [
+        { label: "set as source", run: () => setPair(node, Number($("toNode").value)) },
+        { label: "set as destination", run: () => setPair(Number($("fromNode").value), node) },
+        { label: "ping from here", run: () => pingNode(node) },
+        { label: "link from here", run: () => { state.linkMode = true; state.linkFrom = node; syncLinkMode(); } },
+        { sep: true },
+        { label: "delete node", danger: true, run: () => deleteNodeAt(node) },
+        { label: "clear selection", run: () => { state.selection.clear(); state.selected = null; renderNodeList(); renderInspector(); } },
+      ]);
+      return;
+    }
+    if (link !== null) {
+      showMenu(ev.clientX, ev.clientY, state.live ? [
+        { label: "read-only link", run: () => toast("live API is read-only", true) },
+      ] : [
+        { label: link.up ? "disable link" : "link already down", run: () => {
+          if (!link.up) return;
+          api("/api/link_down", { id: link.id }).then(() => { log("drop", `link down  #${link.a} ↔ #${link.b}`); refresh(); }).catch((err) => toast(err.message, true));
+        } },
+        { label: "delete link", danger: true, run: () => {
+          api("/api/link_delete", { id: link.id }).then(() => { log("system", `link gone  #${link.a} ↔ #${link.b}`); refresh(); }).catch((err) => toast(err.message, true));
+        } },
+      ]);
+      return;
+    }
+    showMenu(ev.clientX, ev.clientY, state.live ? [
+      { label: "clear selection", run: () => { state.selection.clear(); state.selected = null; renderNodeList(); renderInspector(); } },
+    ] : [
+      { label: "add node here", run: () => addNode(x, y) },
+      { label: "ping random", run: () => $("pingRandom").click() },
+      { sep: true },
+      { label: "clear selection", run: () => { state.selection.clear(); state.selected = null; renderNodeList(); renderInspector(); } },
+    ]);
+  });
+  document.addEventListener("click", (ev) => {
+    if (!ev.target.closest("#ctxMenu")) hideMenu();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") hideMenu();
+    if ((ev.key === "Delete" || ev.key === "Backspace") &&
+        document.activeElement === document.body && state.selection.size) {
+      ev.preventDefault();
+      deleteSelected();
+    }
+  });
+
   canvas.addEventListener("mousedown", (ev) => {
     const { x, y } = canvasPoint(ev);
     const i = nodeAt(x, y);
     if (i !== null) {
       const p = state.pos.get(i);
       state.drag = { i, dx: p.x - x, dy: p.y - y, moved: false };
-      selectNode(i);
+      selectNode(i, ev.ctrlKey || ev.metaKey || ev.shiftKey);
     }
   });
   canvas.addEventListener("mousemove", (ev) => {
@@ -917,7 +1396,7 @@
   function drawLink(l) {
     const a = state.pos.get(l.a), b = state.pos.get(l.b);
     if (!a || !b) return;
-    const selected = state.selected !== null && (l.a === state.selected || l.b === state.selected);
+    const selected = isSelected(l.a) || isSelected(l.b);
     ctx.save();
     ctx.lineWidth = selected ? 2 : 1;
     ctx.strokeStyle = l.up
@@ -940,23 +1419,42 @@
     const p = state.pos.get(node.i);
     if (!p) return;
     const now = performance.now();
-    const selected = state.selected === node.i;
+    const selected = isSelected(node.i);
     const hover = state.hover === node.i;
+    const root = node.parent < 0;
     const r = selected ? 18 : hover ? 16 : 14;
     ctx.save();
     const glow = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, r * 2.6);
-    glow.addColorStop(0, selected ? "rgba(82,229,255,.45)" : "rgba(157,123,255,.22)");
+    glow.addColorStop(0, root
+      ? "rgba(255,199,107,.42)"
+      : (selected ? "rgba(82,229,255,.45)" : "rgba(157,123,255,.22)"));
     glow.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = glow;
     ctx.beginPath(); ctx.arc(p.x, p.y, r * 2.6, 0, Math.PI * 2); ctx.fill();
     const grad = ctx.createLinearGradient(p.x - r, p.y - r, p.x + r, p.y + r);
-    grad.addColorStop(0, selected ? "#8ff6ff" : "#6fa8ff");
-    grad.addColorStop(1, selected ? "#6e8cff" : "#9d7bff");
+    if (root) {
+      grad.addColorStop(0, selected ? "#ffe7a8" : "#ffd77d");
+      grad.addColorStop(1, selected ? "#e0a84e" : "#b97a2c");
+    } else {
+      grad.addColorStop(0, selected ? "#8ff6ff" : "#6fa8ff");
+      grad.addColorStop(1, selected ? "#6e8cff" : "#9d7bff");
+    }
     ctx.fillStyle = grad;
     ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
     ctx.lineWidth = selected ? 2 : 1;
     ctx.strokeStyle = "rgba(7,10,18,.85)";
     ctx.stroke();
+    if (root) {
+      ctx.setLineDash([2, 4]);
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = "rgba(255,199,107,.8)";
+      ctx.beginPath(); ctx.arc(p.x, p.y, r + 6, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "rgba(255,199,107,.9)";
+      ctx.font = "8px ui-monospace, Menlo, Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("ROOT", p.x, p.y - r - 10);
+    }
     if (p.flash && now - p.flash.at < 650) {
       const t = (now - p.flash.at) / 650;
       ctx.beginPath(); ctx.arc(p.x, p.y, r + 6 + t * 22, 0, Math.PI * 2);
@@ -982,14 +1480,19 @@
       if (!a || !b) { state.packets.splice(i, 1); continue; }
       const x = lerp(a.x, b.x, t), y = lerp(a.y, b.y, t);
       const fade = Math.sin(Math.PI * t);
+      const color = pk.color || "#52e5ff";
       ctx.save();
-      const g = ctx.createRadialGradient(x, y, 0, x, y, 10);
-      g.addColorStop(0, `rgba(180,255,255,${0.95 * fade})`);
-      g.addColorStop(1, "rgba(82,229,255,0)");
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = `rgba(210,255,255,${fade})`;
-      ctx.beginPath(); ctx.arc(x, y, 2.6, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = fade;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(lerp(a.x, b.x, Math.max(0, t - 0.08)), lerp(a.y, b.y, Math.max(0, t - 0.08)));
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
     for (const pulse of (state.pulses || [])) {
@@ -1028,6 +1531,22 @@
   }
 
   // ---- boot -------------------------------------------------------------
+  for (const key of [0x84, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x81, 0x85]) {
+    const item = PACKET_TYPES[key];
+    const row = document.createElement("span");
+    const dot = document.createElement("i");
+    dot.style.background = item.color;
+    dot.style.color = item.color;
+    row.append(dot, document.createTextNode(item.name));
+    $("legend").appendChild(row);
+  }
+  const liveParam = new URLSearchParams(location.search).get("live");
+  if (liveParam) {
+    state.live = true;
+    state.liveBase = liveParam.trim().replace(/\/$/, "");
+    $("liveBtn").classList.add("active");
+    log("system", `live API   ${state.liveBase}`);
+  }
   log("system", "jnet-sim connected");
   log("system", "add nodes, connect them, then ping");
   refresh();
