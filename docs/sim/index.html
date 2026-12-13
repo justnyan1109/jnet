@@ -1,0 +1,1025 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>jnet sim — interactive mesh lab</title>
+<style>
+  :root {
+    --bg: #070a12;
+    --bg2: #0b1020;
+    --panel: rgba(15, 22, 42, .78);
+    --panel2: rgba(12, 18, 34, .9);
+    --line: rgba(120, 170, 255, .16);
+    --line2: rgba(120, 170, 255, .32);
+    --text: #dbe7ff;
+    --muted: #7f8fb3;
+    --cyan: #52e5ff;
+    --violet: #9d7bff;
+    --green: #55f2a8;
+    --amber: #ffc76b;
+    --red: #ff6b8a;
+    --shadow: 0 18px 50px rgba(0, 0, 0, .45);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    color: var(--text);
+    font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background:
+      radial-gradient(900px 600px at 18% -10%, rgba(82, 229, 255, .12), transparent 60%),
+      radial-gradient(800px 600px at 100% 0%, rgba(157, 123, 255, .14), transparent 55%),
+      linear-gradient(160deg, #060912 0%, #0a1022 55%, #070a12 100%);
+    overflow: hidden;
+  }
+  #app {
+    display: grid;
+    grid-template-columns: 292px minmax(0, 1fr) 372px;
+    grid-template-rows: 62px minmax(0, 1fr);
+    gap: 12px;
+    padding: 12px;
+    height: 100%;
+  }
+  header {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 16px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: linear-gradient(180deg, rgba(20, 30, 56, .85), rgba(10, 16, 32, .8));
+    box-shadow: var(--shadow);
+    backdrop-filter: blur(12px);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; min-width: 210px; }
+  .logo {
+    width: 34px; height: 34px; border-radius: 11px;
+    background: conic-gradient(from 210deg, var(--cyan), var(--violet), var(--green), var(--cyan));
+    box-shadow: 0 0 22px rgba(82, 229, 255, .35);
+    position: relative;
+  }
+  .logo::after {
+    content: ""; position: absolute; inset: 8px; border-radius: 7px;
+    background: #0a1022; box-shadow: inset 0 0 10px rgba(82,229,255,.35);
+  }
+  .brand h1 { margin: 0; font-size: 16px; letter-spacing: .3px; }
+  .brand small { color: var(--muted); font-size: 10px; letter-spacing: .18em; text-transform: uppercase; }
+  .status {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 10px; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--muted);
+    font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
+  .status.offline .dot { background: var(--red); box-shadow: 0 0 10px var(--red); }
+  .header-meta { margin-left: auto; display: flex; align-items: center; gap: 18px; color: var(--muted); font-family: var(--mono); font-size: 11px; }
+  .header-meta b { color: var(--text); font-weight: 600; }
+  aside, main { min-height: 0; }
+  .panel {
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+    backdrop-filter: blur(12px);
+  }
+  #left, #right { display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+  #left { overflow-y: auto; padding-right: 2px; }
+  #left::-webkit-scrollbar, #console::-webkit-scrollbar { width: 8px; }
+  #left::-webkit-scrollbar-thumb, #console::-webkit-scrollbar-thumb { background: rgba(120,170,255,.18); border-radius: 8px; }
+  .card { padding: 13px 14px; }
+  .card h2 {
+    margin: 0 0 10px; font-size: 10px; letter-spacing: .18em; text-transform: uppercase;
+    color: var(--muted); display: flex; align-items: center; gap: 8px;
+  }
+  .card h2::after { content: ""; height: 1px; flex: 1; background: var(--line); }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row + .row { margin-top: 8px; }
+  button, select, input[type="text"] {
+    font: inherit; color: var(--text);
+    background: rgba(18, 28, 52, .9);
+    border: 1px solid var(--line2);
+    border-radius: 10px;
+    padding: 8px 10px;
+    outline: none;
+    transition: border-color .15s, background .15s, transform .08s;
+  }
+  button { cursor: pointer; }
+  button:hover, select:hover, input[type="text"]:hover { border-color: rgba(120,190,255,.55); }
+  button:active { transform: translateY(1px); }
+  button.primary {
+    border-color: rgba(82,229,255,.5);
+    background: linear-gradient(180deg, rgba(82,229,255,.22), rgba(82,229,255,.08));
+    color: #c9f8ff;
+  }
+  button.danger { border-color: rgba(255,107,138,.4); color: #ffc3d0; }
+  button.ghost { background: transparent; }
+  button.active { border-color: var(--cyan); box-shadow: 0 0 0 1px rgba(82,229,255,.25), 0 0 18px rgba(82,229,255,.18); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  select { width: 100%; }
+  .grow { flex: 1; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .slider { margin-top: 10px; }
+  .slider label { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+  .slider label b { color: var(--text); font-family: var(--mono); font-weight: 500; }
+  input[type="range"] {
+    -webkit-appearance: none; width: 100%; height: 4px; border-radius: 4px;
+    background: linear-gradient(90deg, var(--cyan), var(--violet));
+    outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+    background: #eaffff; border: 2px solid #0a1022; box-shadow: 0 0 12px rgba(82,229,255,.8);
+    cursor: pointer;
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 12px; height: 12px; border-radius: 50%; background: #eaffff;
+    border: 2px solid #0a1022; box-shadow: 0 0 12px rgba(82,229,255,.8); cursor: pointer;
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    border: 1px solid var(--line); border-radius: 999px; padding: 4px 8px;
+    color: var(--muted); font-family: var(--mono); font-size: 10px;
+    background: rgba(12, 20, 40, .6);
+  }
+  .chip b { color: var(--text); }
+  #nodesList { display: flex; flex-direction: column; gap: 5px; max-height: 210px; overflow-y: auto; }
+  .node-row {
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+    border: 1px solid transparent; border-radius: 9px; cursor: pointer;
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+  }
+  .node-row:hover { background: rgba(82,229,255,.06); }
+  .node-row.selected { border-color: rgba(82,229,255,.4); background: rgba(82,229,255,.09); color: var(--text); }
+  .node-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 8px rgba(82,229,255,.7); }
+  main { position: relative; overflow: hidden; }
+  #map { width: 100%; height: 100%; display: block; border-radius: 16px; }
+  .overlay {
+    position: absolute; left: 14px; top: 14px; display: flex; gap: 8px; align-items: center;
+    pointer-events: none;
+  }
+  .overlay > * { pointer-events: auto; }
+  .hint {
+    position: absolute; left: 14px; bottom: 14px; right: 14px;
+    display: flex; justify-content: space-between; gap: 10px; pointer-events: none;
+    color: var(--muted); font-size: 11px;
+  }
+  .hint .k { font-family: var(--mono); color: var(--text); }
+  .stats {
+    position: absolute; right: 14px; top: 14px; display: grid;
+    grid-template-columns: repeat(3, auto); gap: 7px;
+  }
+  .stat {
+    border: 1px solid var(--line); border-radius: 11px; padding: 7px 9px;
+    background: rgba(8, 14, 28, .7); backdrop-filter: blur(8px);
+    min-width: 76px;
+  }
+  .stat span { display: block; color: var(--muted); font-size: 9px; letter-spacing: .12em; text-transform: uppercase; }
+  .stat b { font-family: var(--mono); font-size: 14px; font-weight: 500; }
+  #right { overflow: hidden; }
+  #inspector { min-height: 186px; }
+  #inspector .empty { color: var(--muted); font-size: 12px; }
+  .idline { font-family: var(--mono); font-size: 10px; color: var(--muted); word-break: break-all; }
+  .kv { display: grid; grid-template-columns: 88px 1fr; gap: 4px 8px; font-size: 11px; margin-top: 8px; }
+  .kv span { color: var(--muted); }
+  .kv b { font-family: var(--mono); font-weight: 500; }
+  #consoleCard { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #console {
+    flex: 1; min-height: 0; overflow-y: auto; padding: 4px 2px 8px;
+    font-family: var(--mono); font-size: 10.5px; line-height: 1.55;
+  }
+  .log { display: grid; grid-template-columns: 48px 1fr; gap: 8px; padding: 2px 4px; border-radius: 5px; }
+  .log:hover { background: rgba(120,170,255,.05); }
+  .log time { color: #536382; }
+  .log .msg { color: #a9b8d8; word-break: break-word; }
+  .log.packet .msg { color: #7fd7e8; }
+  .log.deliver .msg { color: var(--green); }
+  .log.drop .msg { color: var(--red); }
+  .log.lookup .msg { color: var(--amber); }
+  .log.system .msg { color: var(--violet); }
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; z-index: 50;
+    padding: 10px 14px; border-radius: 11px; border: 1px solid var(--line2);
+    background: rgba(10, 18, 36, .95); box-shadow: var(--shadow);
+    font-size: 12px; opacity: 0; transform: translateY(8px); transition: .2s;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.error { border-color: rgba(255,107,138,.5); color: #ffc3d0; }
+  @media (max-width: 1180px) {
+    #app { grid-template-columns: 250px minmax(0, 1fr) 320px; }
+  }
+  @media (max-width: 980px) {
+    body { overflow: auto; }
+    #app {
+      height: auto;
+      min-height: 100%;
+      grid-template-columns: 1fr;
+      grid-template-rows: 62px 58vh auto auto;
+    }
+    main { grid-row: 2; }
+    #left {
+      grid-row: 3;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      overflow: visible;
+    }
+    #right { grid-row: 4; }
+    #left .card { min-width: 0; }
+    #left .card:last-child { grid-column: 1 / -1; }
+    #nodesList { max-height: 120px; }
+    main { min-height: 58vh; }
+    #right { display: grid; grid-template-columns: 1fr; gap: 12px; }
+    #inspector { min-height: 0; }
+    #consoleCard { min-height: 260px; }
+  }
+  @media (max-width: 620px) {
+    #left { grid-template-columns: 1fr; }
+    #left .card:last-child { grid-column: auto; }
+    .stats { grid-template-columns: repeat(2, auto); }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">
+      <div class="logo"></div>
+      <div><h1>jnet <span style="color:var(--cyan)">sim</span></h1><small>interactive mesh lab</small></div>
+    </div>
+    <div class="status" id="status"><span class="dot"></span><span id="statusText">connecting</span></div>
+    <div class="header-meta">
+      <div>sim <b id="simTime">0</b> ms</div>
+      <div>speed <b id="speedText">1.0×</b></div>
+      <div>algo <b id="algoText">ironwood</b></div>
+    </div>
+  </header>
+
+  <aside id="left">
+    <section class="panel card">
+      <h2>Topology</h2>
+      <div class="row">
+        <select id="algo">
+          <option value="ironwood">ironwood compact</option>
+          <option value="full">ironwood full</option>
+          <option value="tree">tree + DHT</option>
+        </select>
+      </div>
+      <div class="grid2" style="margin-top:8px">
+        <button class="primary" id="addNode">+ node</button>
+        <button id="linkMode">link mode</button>
+      </div>
+      <div class="grid2" style="margin-top:8px">
+        <button id="converge">converge</button>
+        <button class="danger" id="reset">reset</button>
+      </div>
+    </section>
+
+    <section class="panel card">
+      <h2>Network</h2>
+      <div class="slider">
+        <label>loss <b id="lossVal">0.0%</b></label>
+        <input id="loss" type="range" min="0" max="200000" step="1000" value="0">
+      </div>
+      <div class="slider">
+        <label>jitter <b id="jitterVal">0 ms</b></label>
+        <input id="jitter" type="range" min="0" max="120" step="1" value="0">
+      </div>
+      <div class="slider">
+        <label>duplicate <b id="dupVal">0.0%</b></label>
+        <input id="dup" type="range" min="0" max="100000" step="1000" value="0">
+      </div>
+      <div class="slider">
+        <label>speed <b id="speedVal">1.0×</b></label>
+        <input id="speed" type="range" min="10" max="400" step="10" value="100">
+      </div>
+      <div class="row" style="margin-top:10px">
+        <span style="color:var(--muted);font-size:11px">latency</span>
+        <input id="latency" type="text" class="grow" value="5" style="width:70px">
+        <span style="color:var(--muted);font-size:11px">ms</span>
+      </div>
+    </section>
+
+    <section class="panel card">
+      <h2>Crypto profile</h2>
+      <select id="crypto">
+        <option value="classic">classic — X25519 / Ed25519</option>
+        <option value="hybrid" selected>hybrid — ML-KEM + ML-DSA</option>
+        <option value="paranoid">paranoid — extra overhead</option>
+      </select>
+      <div class="chips" style="margin-top:9px">
+        <span class="chip">delay <b id="cryptoDelay">2 ms</b></span>
+        <span class="chip">overhead <b id="cryptoOverhead">48 B</b></span>
+      </div>
+    </section>
+
+    <section class="panel card">
+      <h2>Traffic</h2>
+      <div class="grid2">
+        <button id="pingSelected">ping selected</button>
+        <button id="pingRandom">ping random</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="grow" id="pingAll">ping all</button>
+        <button id="autoTraffic">auto</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <input id="payload" type="text" class="grow" value="hello mesh">
+        <button id="sendSelected">send</button>
+      </div>
+    </section>
+
+    <section class="panel card">
+      <h2>Nodes <span id="nodeCount" style="color:var(--muted)"></span></h2>
+      <div id="nodesList"></div>
+    </section>
+  </aside>
+
+  <main class="panel">
+    <canvas id="map"></canvas>
+    <div class="overlay">
+      <button class="ghost active" id="linkBadge" style="display:none">link: pick two nodes</button>
+    </div>
+    <div class="stats">
+      <div class="stat"><span>nodes</span><b id="stNodes">0</b></div>
+      <div class="stat"><span>links</span><b id="stLinks">0</b></div>
+      <div class="stat"><span>packets</span><b id="stPackets">0</b></div>
+      <div class="stat"><span>delivered</span><b id="stDelivered">0</b></div>
+      <div class="stat"><span>dropped</span><b id="stDropped">0</b></div>
+      <div class="stat"><span>lookups</span><b id="stLookups">0</b></div>
+    </div>
+    <div class="hint">
+      <span>drag nodes · click to select · <span class="k">link mode</span> connects two nodes</span>
+      <span id="hoverInfo"></span>
+    </div>
+  </main>
+
+  <aside id="right">
+    <section class="panel card" id="inspector">
+      <h2>Inspector</h2>
+      <div class="empty" id="inspectorBody">Select a node on the map.</div>
+    </section>
+    <section class="panel card" id="consoleCard">
+      <h2>Console <button class="ghost" id="clearLog" style="margin-left:auto;padding:2px 8px;font-size:10px">clear</button></h2>
+      <div id="console"></div>
+    </section>
+  </aside>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const canvas = $("map");
+  const ctx = canvas.getContext("2d");
+  const state = {
+    nodes: [], links: [], pos: new Map(), selected: null, linkFrom: null,
+    eventsSince: 0, packets: [], stats: {}, params: {}, speedPct: 100,
+    algo: "ironwood", crypto: "hybrid", autoTraffic: false, linkMode: false,
+    lastStateAt: 0, connected: false, hover: null, drag: null,
+  };
+
+  const hexShort = (id) => (id || "").slice(0, 8);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const fmtPct = (ppm) => (ppm / 10000).toFixed(1) + "%";
+
+  function toast(message, isError = false) {
+    const el = $("toast");
+    el.textContent = message;
+    el.className = "toast show" + (isError ? " error" : "");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => { el.className = "toast"; }, 2600);
+  }
+
+  async function api(path, body) {
+    const opt = body === undefined ? {} : {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    };
+    const res = await fetch(path, { cache: "no-store", ...opt });
+    const text = await res.text();
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.error || res.status + " " + res.statusText);
+    }
+    return data;
+  }
+
+  function log(kind, message) {
+    const box = $("console");
+    const line = document.createElement("div");
+    line.className = "log " + kind;
+    const time = document.createElement("time");
+    const now = new Date();
+    time.textContent = String(now.getMinutes()).padStart(2, "0") + ":" +
+      String(now.getSeconds()).padStart(2, "0");
+    const msg = document.createElement("div");
+    msg.className = "msg";
+    msg.textContent = message;
+    line.append(time, msg);
+    box.appendChild(line);
+    while (box.children.length > 240) box.removeChild(box.firstChild);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function nodePos(i) {
+    if (!state.pos.has(i)) {
+      const n = state.nodes.length || 1;
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.4;
+      const r = 90 + Math.random() * 90;
+      const cx = canvas.clientWidth / 2, cy = canvas.clientHeight / 2;
+      state.pos.set(i, { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, vx: 0, vy: 0 });
+    }
+    return state.pos.get(i);
+  }
+
+  function ensurePositions() {
+    const w = canvas.clientWidth || 800, h = canvas.clientHeight || 600;
+    for (const n of state.nodes) {
+      const p = nodePos(n.i);
+      p.x = clamp(p.x, 30, w - 30);
+      p.y = clamp(p.y, 30, h - 30);
+    }
+    for (const key of [...state.pos.keys()]) {
+      if (!state.nodes.some((n) => n.i === key)) state.pos.delete(key);
+    }
+  }
+
+  function updateState(data) {
+    state.nodes = data.nodes || [];
+    state.links = data.links || [];
+    state.stats = data.stats || {};
+    state.params = data.params || {};
+    state.speedPct = data.speed_pct || 100;
+    state.algo = data.algo || state.algo;
+    state.crypto = data.crypto || state.crypto;
+    state.lastStateAt = Date.now();
+    state.connected = true;
+    $("status").classList.remove("offline");
+    $("statusText").textContent = "connected";
+    ensurePositions();
+
+    $("simTime").textContent = data.now ?? 0;
+    $("speedText").textContent = (state.speedPct / 100).toFixed(1) + "×";
+    $("algoText").textContent = state.algo;
+    $("stNodes").textContent = state.nodes.length;
+    $("stLinks").textContent = state.links.length;
+    $("stPackets").textContent = state.stats.enqueued ?? 0;
+    $("stDelivered").textContent = state.stats.delivered ?? 0;
+    $("stDropped").textContent = state.stats.dropped ?? 0;
+    $("stLookups").textContent = state.stats.lookup_started ?? 0;
+    $("nodeCount").textContent = state.nodes.length ? "(" + state.nodes.length + ")" : "";
+
+    const list = $("nodesList");
+    list.innerHTML = "";
+    for (const n of state.nodes) {
+      const row = document.createElement("div");
+      row.className = "node-row" + (state.selected === n.i ? " selected" : "");
+      const dot = document.createElement("span");
+      dot.className = "node-dot";
+      const label = document.createElement("span");
+      label.textContent = "#" + n.i + " " + hexShort(n.id);
+      row.append(dot, label);
+      row.onclick = () => selectNode(n.i);
+      list.appendChild(row);
+    }
+    if (state.selected !== null && !state.nodes.some((n) => n.i === state.selected)) {
+      state.selected = null;
+      renderInspector();
+    } else {
+      renderInspector();
+    }
+  }
+
+  async function refresh() {
+    try {
+      const data = await api("/api/state");
+      updateState(data);
+    } catch (err) {
+      state.connected = false;
+      $("status").classList.add("offline");
+      $("statusText").textContent = "offline";
+    }
+  }
+
+  async function pollEvents() {
+    try {
+      const data = await api("/api/events?since=" + state.eventsSince);
+      if (typeof data.last === "number") state.eventsSince = data.last;
+      for (const ev of data.events || []) handleEvent(ev);
+    } catch { /* status handled by refresh */ }
+  }
+
+  function linkById(id) {
+    return state.links.find((l) => l.id === id);
+  }
+
+  function handleEvent(ev) {
+    switch (ev.type) {
+      case "packet_sent": {
+        const now = performance.now();
+        const budget = state.packetBudget || (state.packetBudget = { t: 0, n: 0, seen: 0 });
+        if (now - budget.t > 1000) { budget.t = now; budget.n = 0; }
+        budget.seen++;
+        if (budget.n < 48) {
+          const link = linkById(ev.link);
+          const latency = link ? link.latency_ms : 5;
+          state.packets.push({
+            from: ev.from, to: ev.to, start: now,
+            dur: clamp(420 + latency * 26, 420, 1100),
+            kind: "data", len: ev.len,
+          });
+          if (state.packets.length > 400) state.packets.shift();
+          budget.n++;
+        }
+        if (budget.seen % 40 === 1) {
+          log("packet", `packet ${ev.len}B  #${ev.from} → #${ev.to}  link ${ev.link}`);
+        }
+        break;
+      }
+      case "packet_delivered":
+        flash(ev.to);
+        state.deliverSeen = (state.deliverSeen || 0) + 1;
+        if (state.deliverSeen % 10 === 1) {
+          log("deliver", `delivered  #${ev.from} → #${ev.to}  ${ev.len}B`);
+        }
+        break;
+      case "packet_dropped":
+        flash(ev.to, "red");
+        log("drop", `dropped    #${ev.from} → #${ev.to}  link ${ev.link}`);
+        break;
+      case "packet_duplicated":
+        log("packet", `duplicate  #${ev.from} → #${ev.to}`);
+        break;
+      case "lookup": {
+        const ok = ev.status === 0;
+        log("lookup", `lookup     #${ev.from} → #${ev.to}  ${ok ? "ok" : "status " + ev.status}`);
+        pulse(ev.from, ev.to, ok ? "#ffc76b" : "#ff6b8a");
+        break;
+      }
+      case "parent_changed":
+        log("system", `parent     #${ev.from} → ${ev.to >= 0 ? "#" + ev.to : "root"}`);
+        break;
+      case "link_added":
+        log("system", `link up    #${ev.from} ↔ #${ev.to}`);
+        refresh();
+        break;
+      case "link_down":
+        log("drop", `link down  #${ev.from} ↔ #${ev.to}`);
+        refresh();
+        break;
+      case "node_added":
+        log("system", `node       #${ev.to} joined`);
+        refresh();
+        break;
+      default:
+        break;
+    }
+  }
+
+  function flash(i, color) {
+    const p = state.pos.get(i);
+    if (p) p.flash = { at: performance.now(), color: color || "var(--green)" };
+  }
+
+  function pulse(from, to, color) {
+    const a = state.pos.get(from), b = state.pos.get(to);
+    if (!a || !b) return;
+    state.pulses = state.pulses || [];
+    state.pulses.push({ from, to, start: performance.now(), color });
+  }
+
+  function selectNode(i) {
+    state.selected = i;
+    if (state.linkMode) {
+      if (state.linkFrom === null) {
+        state.linkFrom = i;
+        toast("link: pick the second node");
+      } else if (state.linkFrom !== i) {
+        const a = state.linkFrom, b = i;
+        state.linkFrom = null;
+        api("/api/link", { a, b, latency_ms: Number($("latency").value) || 5 })
+          .then(() => { toast(`link #${a} ↔ #${b}`); refresh(); })
+          .catch((err) => toast(err.message, true));
+      }
+      renderInspector();
+      return;
+    }
+    renderInspector();
+    updateState({
+      nodes: state.nodes, links: state.links, stats: state.stats,
+      params: state.params, speed_pct: state.speedPct, algo: state.algo,
+      crypto: state.crypto, now: $("simTime").textContent,
+    });
+  }
+
+  function renderInspector() {
+    const box = $("inspectorBody");
+    if (state.selected === null) {
+      box.className = "empty";
+      box.textContent = "Select a node on the map.";
+      return;
+    }
+    const node = state.nodes.find((n) => n.i === state.selected);
+    if (!node) {
+      box.className = "empty";
+      box.textContent = "Select a node on the map.";
+      return;
+    }
+    const degree = state.links.filter((l) => l.a === node.i || l.b === node.i).length;
+    box.className = "";
+    box.innerHTML = "";
+    const title = document.createElement("div");
+    title.style.cssText = "font-family:var(--mono);font-size:13px;color:var(--cyan)";
+    title.textContent = "#" + node.i + "  " + hexShort(node.id);
+    const idline = document.createElement("div");
+    idline.className = "idline";
+    idline.textContent = node.id;
+    const kv = document.createElement("div");
+    kv.className = "kv";
+    kv.innerHTML = `<span>parent</span><b>${node.parent >= 0 ? "#" + node.parent : "root / none"}</b>
+      <span>links</span><b>${degree}</b>
+      <span>role</span><b>${degree > 3 ? "backbone" : degree > 1 ? "relay" : "leaf"}</b>`;
+    const actions = document.createElement("div");
+    actions.className = "row";
+    actions.style.marginTop = "10px";
+    const ping = document.createElement("button");
+    ping.className = "primary"; ping.textContent = "ping";
+    ping.onclick = () => pingNode(state.selected);
+    const link = document.createElement("button");
+    link.textContent = "link…";
+    link.onclick = () => { state.linkMode = true; state.linkFrom = state.selected; syncLinkMode(); toast("link: pick the second node"); };
+    actions.append(ping, link);
+    box.append(title, idline, kv, actions);
+  }
+
+  function syncLinkMode() {
+    $("linkMode").classList.toggle("active", state.linkMode);
+    $("linkBadge").style.display = state.linkMode ? "" : "none";
+    if (!state.linkMode) state.linkFrom = null;
+  }
+
+  function pingNode(from) {
+    const n = state.nodes.length;
+    if (n < 2 || from === null) { toast("need at least two nodes", true); return; }
+    let to = (from + 1 + Math.floor(Math.random() * (n - 1))) % n;
+    if (to === from) to = (to + 1) % n;
+    api("/api/ping", { from, to }).then(() => {
+      log("lookup", `ping       #${from} → #${to}`);
+    }).catch((err) => toast(err.message, true));
+  }
+
+  async function addNode() {
+    try {
+      const data = await api("/api/node", { algo: $("algo").value });
+      log("system", `node       #${data.index} created`);
+      await refresh();
+      selectNode(data.index);
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function resetSim() {
+    if (!confirm("Reset the simulation and rebuild the topology?")) return;
+    try {
+      await api("/api/reset", {
+        nodes: Math.max(1, state.nodes.length || 6),
+        algo: $("algo").value,
+        crypto: $("crypto").value,
+        latency_ms: Number($("latency").value) || 5,
+      });
+      state.packets = [];
+      state.selected = null;
+      state.eventsSince = 0;
+      log("system", "simulation reset");
+      await refresh();
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function sendSelected() {
+    if (state.selected === null) { toast("select a source node", true); return; }
+    const n = state.nodes.length;
+    if (n < 2) { toast("need at least two nodes", true); return; }
+    const to = (state.selected + 1) % n;
+    try {
+      await api("/api/send", { from: state.selected, to, payload: $("payload").value || "hello" });
+      log("packet", `send       #${state.selected} → #${to}`);
+    } catch (err) { toast(err.message, true); }
+  }
+
+  function bindSlider(id, labelId, format, send) {
+    const el = $(id), label = $(labelId);
+    const update = () => { label.textContent = format(Number(el.value)); };
+    update();
+    el.addEventListener("input", update);
+    el.addEventListener("change", () => {
+      update();
+      send(Number(el.value)).catch((err) => toast(err.message, true));
+    });
+  }
+
+  function params(patch) {
+    return api("/api/params", patch);
+  }
+
+  bindSlider("loss", "lossVal", fmtPct, (v) => params({ loss_ppm: v }));
+  bindSlider("jitter", "jitterVal", (v) => v + " ms", (v) => params({ jitter_ms: v }));
+  bindSlider("dup", "dupVal", fmtPct, (v) => params({ duplicate_ppm: v }));
+  bindSlider("speed", "speedVal", (v) => (v / 100).toFixed(1) + "×", (v) => {
+    state.speedPct = v; return params({ speed_pct: v });
+  });
+
+  $("addNode").onclick = addNode;
+  $("reset").onclick = resetSim;
+  $("converge").onclick = async () => {
+    try { const r = await api("/api/converge", {}); log("system", `converged in ${r.elapsed_ms} ms`); await refresh(); }
+    catch (err) { toast(err.message, true); }
+  };
+  $("linkMode").onclick = () => { state.linkMode = !state.linkMode; syncLinkMode(); };
+  $("pingSelected").onclick = () => pingNode(state.selected);
+  $("pingRandom").onclick = () => {
+    if (state.nodes.length < 2) return toast("need at least two nodes", true);
+    const a = Math.floor(Math.random() * state.nodes.length);
+    let b = Math.floor(Math.random() * state.nodes.length);
+    if (b === a) b = (b + 1) % state.nodes.length;
+    api("/api/ping", { from: a, to: b }).then(() => log("lookup", `ping       #${a} → #${b}`)).catch((err) => toast(err.message, true));
+  };
+  $("pingAll").onclick = () => {
+    const n = state.nodes.length;
+    if (n < 2) return toast("need at least two nodes", true);
+    for (let i = 0; i < n; ++i) {
+      setTimeout(() => api("/api/ping", { from: i, to: (i + 1) % n }).catch(() => {}), i * 90);
+    }
+    log("system", `ping all   ${n} nodes`);
+  };
+  $("autoTraffic").onclick = () => {
+    state.autoTraffic = !state.autoTraffic;
+    $("autoTraffic").classList.toggle("active", state.autoTraffic);
+    toast(state.autoTraffic ? "auto traffic on" : "auto traffic off");
+  };
+  setInterval(() => {
+    if (!state.autoTraffic || state.nodes.length < 2) return;
+    const a = Math.floor(Math.random() * state.nodes.length);
+    let b = Math.floor(Math.random() * state.nodes.length);
+    if (b === a) b = (b + 1) % state.nodes.length;
+    api("/api/ping", { from: a, to: b }).catch(() => {});
+  }, 1400);
+  $("sendSelected").onclick = sendSelected;
+  $("clearLog").onclick = () => { $("console").innerHTML = ""; };
+  $("algo").onchange = () => {
+    params({ algo: $("algo").value }).then(() => {
+      state.algo = $("algo").value;
+      $("algoText").textContent = state.algo;
+      toast("applies to new nodes; reset for all");
+    }).catch((err) => toast(err.message, true));
+  };
+  $("crypto").onchange = () => {
+    const name = $("crypto").value;
+    const map = { classic: [0, 0], hybrid: [2, 48], paranoid: [6, 160] };
+    const [delay, overhead] = map[name] || map.hybrid;
+    $("cryptoDelay").textContent = delay + " ms";
+    $("cryptoOverhead").textContent = overhead + " B";
+    params({ crypto: name }).catch((err) => toast(err.message, true));
+  };
+  $("latency").onchange = () => {
+    params({ latency_ms: Number($("latency").value) || 5 }).catch((err) => toast(err.message, true));
+  };
+
+  // ---- canvas -----------------------------------------------------------
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    canvas.width = Math.max(1, Math.floor(w * dpr));
+    canvas.height = Math.max(1, Math.floor(h * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener("resize", resize);
+
+  function canvasPoint(ev) {
+    const r = canvas.getBoundingClientRect();
+    return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+  }
+
+  function nodeAt(x, y) {
+    let best = null, bestD = 26 * 26;
+    for (const n of state.nodes) {
+      const p = state.pos.get(n.i);
+      if (!p) continue;
+      const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+      if (d < bestD) { bestD = d; best = n.i; }
+    }
+    return best;
+  }
+
+  canvas.addEventListener("mousedown", (ev) => {
+    const { x, y } = canvasPoint(ev);
+    const i = nodeAt(x, y);
+    if (i !== null) {
+      const p = state.pos.get(i);
+      state.drag = { i, dx: p.x - x, dy: p.y - y, moved: false };
+      selectNode(i);
+    }
+  });
+  canvas.addEventListener("mousemove", (ev) => {
+    const { x, y } = canvasPoint(ev);
+    if (state.drag) {
+      const p = state.pos.get(state.drag.i);
+      if (p) {
+        p.x = clamp(x + state.drag.dx, 24, canvas.clientWidth - 24);
+        p.y = clamp(y + state.drag.dy, 24, canvas.clientHeight - 24);
+        p.vx = p.vy = 0;
+        state.drag.moved = true;
+      }
+    }
+    const i = nodeAt(x, y);
+    state.hover = i;
+    $("hoverInfo").textContent = i === null ? "" : "#" + i + "  " + hexShort((state.nodes.find((n) => n.i === i) || {}).id);
+  });
+  window.addEventListener("mouseup", () => { state.drag = null; });
+
+  function physics() {
+    const nodes = state.nodes;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const cx = w / 2, cy = h / 2;
+    const n = nodes.length;
+    if (n === 0) return;
+    const k = Math.min(1, 60 / n);
+    for (let a = 0; a < n; ++a) {
+      const pa = state.pos.get(nodes[a].i);
+      if (!pa) continue;
+      for (let b = a + 1; b < n; ++b) {
+        const pb = state.pos.get(nodes[b].i);
+        if (!pb) continue;
+        let dx = pa.x - pb.x, dy = pa.y - pb.y;
+        let d2 = dx * dx + dy * dy;
+        if (d2 < 1) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; d2 = 1; }
+        const d = Math.sqrt(d2);
+        const force = Math.min(1800, 9000 / d2) * k;
+        const fx = (dx / d) * force, fy = (dy / d) * force;
+        pa.vx += fx; pa.vy += fy; pb.vx -= fx; pb.vy -= fy;
+      }
+      pa.vx += (cx - pa.x) * 0.0009;
+      pa.vy += (cy - pa.y) * 0.0009;
+    }
+    for (const l of state.links) {
+      const pa = state.pos.get(l.a), pb = state.pos.get(l.b);
+      if (!pa || !pb) continue;
+      const dx = pb.x - pa.x, dy = pb.y - pa.y;
+      const d = Math.max(1, Math.hypot(dx, dy));
+      const target = 120;
+      const force = (d - target) * 0.0016;
+      const fx = (dx / d) * force, fy = (dy / d) * force;
+      pa.vx += fx; pa.vy += fy; pb.vx -= fx; pb.vy -= fy;
+    }
+    for (const node of nodes) {
+      const p = state.pos.get(node.i);
+      if (!p || (state.drag && state.drag.i === node.i)) continue;
+      p.vx *= 0.86; p.vy *= 0.86;
+      p.x = clamp(p.x + p.vx, 26, w - 26);
+      p.y = clamp(p.y + p.vy, 26, h - 26);
+    }
+  }
+
+  function drawGrid() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    ctx.save();
+    ctx.fillStyle = "rgba(82,229,255,.05)";
+    const gap = 34;
+    for (let x = gap; x < w; x += gap) {
+      for (let y = gap; y < h; y += gap) {
+        ctx.fillRect(x, y, 1.2, 1.2);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawLink(l) {
+    const a = state.pos.get(l.a), b = state.pos.get(l.b);
+    if (!a || !b) return;
+    const selected = state.selected !== null && (l.a === state.selected || l.b === state.selected);
+    ctx.save();
+    ctx.lineWidth = selected ? 2 : 1;
+    ctx.strokeStyle = l.up
+      ? (selected ? "rgba(82,229,255,.65)" : "rgba(120,170,255,.22)")
+      : "rgba(255,107,138,.35)";
+    if (!l.up) ctx.setLineDash([4, 5]);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    if (selected && l.up) {
+      ctx.strokeStyle = "rgba(157,123,255,.18)";
+      ctx.lineWidth = 6;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawNode(node) {
+    const p = state.pos.get(node.i);
+    if (!p) return;
+    const now = performance.now();
+    const selected = state.selected === node.i;
+    const hover = state.hover === node.i;
+    const r = selected ? 18 : hover ? 16 : 14;
+    ctx.save();
+    const glow = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, r * 2.6);
+    glow.addColorStop(0, selected ? "rgba(82,229,255,.45)" : "rgba(157,123,255,.22)");
+    glow.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(p.x, p.y, r * 2.6, 0, Math.PI * 2); ctx.fill();
+    const grad = ctx.createLinearGradient(p.x - r, p.y - r, p.x + r, p.y + r);
+    grad.addColorStop(0, selected ? "#8ff6ff" : "#6fa8ff");
+    grad.addColorStop(1, selected ? "#6e8cff" : "#9d7bff");
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = selected ? 2 : 1;
+    ctx.strokeStyle = "rgba(7,10,18,.85)";
+    ctx.stroke();
+    if (p.flash && now - p.flash.at < 650) {
+      const t = (now - p.flash.at) / 650;
+      ctx.beginPath(); ctx.arc(p.x, p.y, r + 6 + t * 22, 0, Math.PI * 2);
+      ctx.strokeStyle = p.flash.color === "red" ? `rgba(255,107,138,${1 - t})` : `rgba(85,242,168,${1 - t})`;
+      ctx.lineWidth = 2; ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(5,8,16,.8)";
+    ctx.font = "10px ui-monospace, Menlo, Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("#" + node.i, p.x, p.y + r + 13);
+    ctx.fillStyle = "rgba(219,231,255,.55)";
+    ctx.font = "9px ui-monospace, Menlo, Consolas, monospace";
+    ctx.fillText(hexShort(node.id), p.x, p.y + r + 24);
+    ctx.restore();
+  }
+
+  function drawPackets(now) {
+    for (let i = state.packets.length - 1; i >= 0; --i) {
+      const pk = state.packets[i];
+      const t = (now - pk.start) / pk.dur;
+      if (t >= 1) { state.packets.splice(i, 1); continue; }
+      const a = state.pos.get(pk.from), b = state.pos.get(pk.to);
+      if (!a || !b) { state.packets.splice(i, 1); continue; }
+      const x = lerp(a.x, b.x, t), y = lerp(a.y, b.y, t);
+      const fade = Math.sin(Math.PI * t);
+      ctx.save();
+      const g = ctx.createRadialGradient(x, y, 0, x, y, 10);
+      g.addColorStop(0, `rgba(180,255,255,${0.95 * fade})`);
+      g.addColorStop(1, "rgba(82,229,255,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(210,255,255,${fade})`;
+      ctx.beginPath(); ctx.arc(x, y, 2.6, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    for (const pulse of (state.pulses || [])) {
+      const t = (now - pulse.start) / 900;
+      if (t >= 1) continue;
+      const a = state.pos.get(pulse.from), b = state.pos.get(pulse.to);
+      if (!a || !b) continue;
+      ctx.save();
+      ctx.strokeStyle = pulse.color || "rgba(255,199,107,.7)";
+      ctx.globalAlpha = 1 - t;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      ctx.restore();
+    }
+    state.pulses = (state.pulses || []).filter((p) => now - p.start < 900);
+  }
+
+  function frame() {
+    resizeIfNeeded();
+    physics();
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    ctx.clearRect(0, 0, w, h);
+    drawGrid();
+    for (const l of state.links) drawLink(l);
+    for (const n of state.nodes) drawNode(n);
+    drawPackets(performance.now());
+    requestAnimationFrame(frame);
+  }
+
+  let lastW = 0, lastH = 0;
+  function resizeIfNeeded() {
+    if (canvas.clientWidth !== lastW || canvas.clientHeight !== lastH) {
+      lastW = canvas.clientWidth; lastH = canvas.clientHeight;
+      resize();
+    }
+  }
+
+  // ---- boot -------------------------------------------------------------
+  log("system", "jnet-sim connected");
+  log("system", "add nodes, connect them, then ping");
+  refresh();
+  setInterval(refresh, 700);
+  setInterval(pollEvents, 240);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

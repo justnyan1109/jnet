@@ -110,6 +110,8 @@ static void api_reply_type(api_conn *conn, int code, const char *reason,
                      "HTTP/1.1 %d %s\r\n"
                      "Content-Type: %s\r\n"
                      "Content-Length: %zu\r\n"
+                     "Access-Control-Allow-Origin: *\r\n"
+                     "Access-Control-Allow-Headers: Content-Type, Authorization\r\n"
                      "Connection: close\r\n"
                      "\r\n"
                      "%s",
@@ -122,6 +124,7 @@ static void api_reply_type(api_conn *conn, int code, const char *reason,
                      "HTTP/1.1 500 Internal Server Error\r\n"
                      "Content-Type: application/json\r\n"
                      "Content-Length: %zu\r\n"
+                     "Access-Control-Allow-Origin: *\r\n"
                      "Connection: close\r\n\r\n"
                      "%s",
                      strlen(fallback), fallback);

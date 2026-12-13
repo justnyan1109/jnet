@@ -749,6 +749,17 @@ if(JNET_BUILD_TOOLS)
         endif()
     endif()
 
+    add_executable(jnet-sim EXCLUDE_FROM_ALL tools/jnet-sim.c)
+    target_link_libraries(jnet-sim PRIVATE jnet)
+    if(NOT MSVC)
+        target_compile_options(jnet-sim PRIVATE
+            -Wall -Wextra -Wpedantic -Wshadow
+        )
+        if(JNET_WARNINGS_AS_ERRORS)
+            target_compile_options(jnet-sim PRIVATE -Werror)
+        endif()
+    endif()
+
     add_executable(jnet-mesh EXCLUDE_FROM_ALL tools/jnet-mesh.c)
     target_link_libraries(jnet-mesh PRIVATE jnet)
     if(NOT MSVC)
@@ -910,7 +921,7 @@ install(TARGETS jnet
 )
 if(JNET_BUILD_TOOLS)
     install(TARGETS jnet-cli jnet-tun jnetctl jnet-mesh jnet-node jnet-socks
-        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+        jnet-sim RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     if(JNET_BUILD_NETSTACK)
         install(TARGETS jnet-stack
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

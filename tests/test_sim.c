@@ -14,9 +14,18 @@
 typedef struct sim_ctx {
     int delivered;
     int lookup_ok;
+    int events;
     uint8_t data[64];
     size_t len;
 } sim_ctx;
+
+static void on_event(void *ctx, const jnet_sim_event *ev)
+{
+    sim_ctx *c = (sim_ctx *)ctx;
+
+    (void)ev;
+    ++c->events;
+}
 
 static void on_deliver(void *ctx, int node, const jnet_node_id *src,
                        const jnet_node_id *dst, const uint8_t *data, size_t len)
@@ -64,6 +73,7 @@ int main(void)
     cb.lookup = on_lookup;
     sim = jnet_sim_create(10, 5, &cb);
     CHECK(sim != NULL);
+    jnet_sim_set_event_cb(sim, on_event, &ctx);
 
     for (i = 0; i < 4; ++i) {
         memset(&ids[i], 0, sizeof(ids[i]));
@@ -81,6 +91,18 @@ int main(void)
     CHECK(jnet_sim_add_link(sim, n0, n1) > 0);
     CHECK(jnet_sim_add_link(sim, n1, n2) > 0);
     CHECK(jnet_sim_add_link(sim, n2, n3) > 0);
+    CHECK(jnet_sim_node_count(sim) == 4);
+    CHECK(jnet_sim_link_count(sim) == 3);
+    CHECK(jnet_sim_find_node(sim, &ids[2]) == n2);
+    {
+        jnet_sim_node_info info;
+        jnet_sim_link_info link;
+
+        CHECK(jnet_sim_get_node(sim, n2, &info) == 1);
+        CHECK(jnet_node_id_equal(&info.id, &ids[2]));
+        CHECK(jnet_sim_get_link(sim, 0, &link) == 1);
+        CHECK(link.a == n0 && link.b == n1 && link.up == 1);
+    }
 
     {
         jnet_time_ms converged = 0;
@@ -97,6 +119,7 @@ int main(void)
     CHECK(ctx.delivered == 1);
     CHECK(ctx.len == 3);
     CHECK(memcmp(ctx.data, "sim", 3) == 0);
+    CHECK(ctx.events > 0);
 
     jnet_sim_destroy(sim);
     printf("sim tests passed\n");

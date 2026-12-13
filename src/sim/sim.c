@@ -11,6 +11,7 @@
 typedef struct sim_node {
     jnet_route *route;
     jnet_node_id id;
+    jnet_node_id parent;
     int index;
     int has_parent;
     struct jnet_sim *sim;
@@ -49,6 +50,11 @@ struct jnet_sim {
     uint32_t loss_ppm;
     jnet_time_ms jitter_ms;
     uint32_t duplicate_ppm;
+    jnet_time_ms crypto_delay_ms;
+    size_t crypto_overhead;
+    jnet_sim_event_cb event_cb;
+    void *event_ctx;
+    uint64_t event_seq;
     jnet_sim_stats stats;
 };
 
@@ -61,6 +67,43 @@ static sim_link *find_link(jnet_sim *sim, jnet_link_id id)
         }
     }
     return NULL;
+}
+
+static int sim_index_of(const jnet_sim *sim, const jnet_node_id *id)
+{
+    int i;
+
+    if (sim == NULL || id == NULL) {
+        return -1;
+    }
+    for (i = 0; i < sim->node_count; ++i) {
+        if (jnet_node_id_equal(&sim->nodes[i].id, id)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void sim_emit(jnet_sim *sim, jnet_sim_event_type type, int from, int to,
+                     jnet_link_id link, size_t len, uint64_t request_id,
+                     jnet_status status)
+{
+    jnet_sim_event ev;
+
+    if (sim == NULL || sim->event_cb == NULL) {
+        return;
+    }
+    memset(&ev, 0, sizeof(ev));
+    ev.seq = ++sim->event_seq;
+    ev.at = sim->now;
+    ev.type = type;
+    ev.from = from;
+    ev.to = to;
+    ev.link = link;
+    ev.len = len;
+    ev.request_id = request_id;
+    ev.status = status;
+    sim->event_cb(sim->event_ctx, &ev);
 }
 
 static jnet_status sim_send_cb(void *ctx, jnet_link_id link,
@@ -84,6 +127,8 @@ static jnet_status sim_send_cb(void *ctx, jnet_link_id link,
         if (loss != 0 &&
             (uint32_t)((sim->seq * 2654435761u) % 1000000u) < loss) {
             ++sim->stats.packets_dropped;
+            sim_emit(sim, JNET_SIM_EVENT_PACKET_DROPPED, n->index,
+                     l->a == n->index ? l->b : l->a, link, len, 0, JNET_OK);
             return JNET_OK;
         }
     }
@@ -91,6 +136,7 @@ static jnet_status sim_send_cb(void *ctx, jnet_link_id link,
     ++sim->stats.packets_enqueued;
     p->at = sim->now + (l->latency_ms != 0 ? l->latency_ms
                                            : (sim->latency_ms == 0 ? 1 : sim->latency_ms));
+    p->at += sim->crypto_delay_ms;
     if (sim->jitter_ms != 0) {
         p->at += sim->seq % (sim->jitter_ms + 1);
     }
@@ -102,11 +148,16 @@ static jnet_status sim_send_cb(void *ctx, jnet_link_id link,
         dup->at += 1 + (sim->jitter_ms != 0 ? sim->seq % (sim->jitter_ms + 1) : 0);
         ++sim->stats.packets_duplicated;
         ++sim->stats.packets_enqueued;
+        sim_emit(sim, JNET_SIM_EVENT_PACKET_DUPLICATED, n->index,
+                 l->a == n->index ? l->b : l->a, link,
+                 len + sim->crypto_overhead, 0, JNET_OK);
     }
     p->to = (l->a == n->index) ? l->b : l->a;
     p->link = link;
     p->len = len;
     memcpy(p->data, data, len);
+    sim_emit(sim, JNET_SIM_EVENT_PACKET_SENT, n->index, p->to, link,
+             len + sim->crypto_overhead, 0, JNET_OK);
     return JNET_OK;
 }
 
@@ -119,6 +170,8 @@ static void sim_deliver_cb(void *ctx, const jnet_node_id *src,
         n->sim->cb.deliver(n->sim->cb.ctx, n->index, src, dst, data, len);
     }
     ++n->sim->stats.packets_delivered;
+    sim_emit(n->sim, JNET_SIM_EVENT_PACKET_DELIVERED,
+             sim_index_of(n->sim, src), n->index, 0, len, 0, JNET_OK);
 }
 
 static void sim_lookup_cb(void *ctx, const jnet_node_id *dst,
@@ -130,18 +183,28 @@ static void sim_lookup_cb(void *ctx, const jnet_node_id *dst,
         n->sim->cb.lookup(n->sim->cb.ctx, n->index, dst, request_id,
                           status, path, path_len);
     }
+    sim_emit(n->sim, JNET_SIM_EVENT_LOOKUP, n->index,
+             sim_index_of(n->sim, dst), 0, path_len, request_id, status);
 }
 
 static void sim_parent_cb(void *ctx, jnet_link_id link,
                           const jnet_node_id *parent)
 {
     sim_node *n = (sim_node *)ctx;
+
     (void)link;
     n->has_parent = parent != NULL;
+    if (parent != NULL) {
+        n->parent = *parent;
+    } else {
+        memset(&n->parent, 0, sizeof(n->parent));
+    }
     n->sim->stats.parent_changes++;
     if (n->sim->cb.parent != NULL) {
         n->sim->cb.parent(n->sim->cb.ctx, n->index, parent);
     }
+    sim_emit(n->sim, JNET_SIM_EVENT_PARENT_CHANGED, n->index,
+             sim_index_of(n->sim, parent), 0, 0, 0, JNET_OK);
 }
 
 static void sim_stat_cb(void *ctx, jnet_route_stat stat, uint64_t value)
@@ -264,6 +327,7 @@ int jnet_sim_add_node_config_alloc(jnet_sim *sim, jnet_node_id id,
         return -1;
     }
     ++sim->node_count;
+    sim_emit(sim, JNET_SIM_EVENT_NODE_ADDED, index, index, 0, 0, 0, JNET_OK);
     return index;
 }
 
@@ -305,6 +369,7 @@ int jnet_sim_add_link_ex(jnet_sim *sim, int a, int b,
     (void)jnet_route_dispatch(sim->nodes[a].route, &ev);
     ev.peer = sim->nodes[a].id;
     (void)jnet_route_dispatch(sim->nodes[b].route, &ev);
+    sim_emit(sim, JNET_SIM_EVENT_LINK_ADDED, a, b, l->id, 0, 0, JNET_OK);
     return id;
 }
 
@@ -327,6 +392,7 @@ void jnet_sim_link_down(jnet_sim *sim, int link_id)
     ev.link = l->id;
     (void)jnet_route_dispatch(sim->nodes[l->a].route, &ev);
     (void)jnet_route_dispatch(sim->nodes[l->b].route, &ev);
+    sim_emit(sim, JNET_SIM_EVENT_LINK_DOWN, l->a, l->b, l->id, 0, 0, JNET_OK);
 }
 
 jnet_status jnet_sim_send(jnet_sim *sim, int from, const jnet_node_id *dst,
@@ -433,6 +499,81 @@ void jnet_sim_set_duplicate(jnet_sim *sim, uint32_t duplicate_ppm)
     if (sim != NULL && duplicate_ppm <= 1000000u) {
         sim->duplicate_ppm = duplicate_ppm;
     }
+}
+
+void jnet_sim_set_latency(jnet_sim *sim, jnet_time_ms latency_ms)
+{
+    if (sim != NULL) {
+        sim->latency_ms = latency_ms;
+    }
+}
+
+void jnet_sim_set_crypto(jnet_sim *sim, jnet_time_ms delay_ms,
+                         size_t overhead)
+{
+    if (sim != NULL) {
+        sim->crypto_delay_ms = delay_ms;
+        sim->crypto_overhead = overhead;
+    }
+}
+
+void jnet_sim_set_event_cb(jnet_sim *sim, jnet_sim_event_cb cb, void *ctx)
+{
+    if (sim != NULL) {
+        sim->event_cb = cb;
+        sim->event_ctx = ctx;
+    }
+}
+
+int jnet_sim_node_count(const jnet_sim *sim)
+{
+    return sim != NULL ? sim->node_count : 0;
+}
+
+int jnet_sim_link_count(const jnet_sim *sim)
+{
+    return sim != NULL ? sim->link_count : 0;
+}
+
+int jnet_sim_get_node(const jnet_sim *sim, int index,
+                      jnet_sim_node_info *out)
+{
+    if (sim == NULL || out == NULL || index < 0 || index >= sim->node_count) {
+        return 0;
+    }
+    memset(out, 0, sizeof(*out));
+    out->id = sim->nodes[index].id;
+    out->parent = -1;
+    if (sim->nodes[index].has_parent) {
+        out->parent = sim_index_of(sim, &sim->nodes[index].parent);
+    }
+    return 1;
+}
+
+int jnet_sim_get_link(const jnet_sim *sim, int index,
+                      jnet_sim_link_info *out)
+{
+    const sim_link *l;
+
+    if (sim == NULL || out == NULL || index < 0 || index >= sim->link_count) {
+        return 0;
+    }
+    l = &sim->links[index];
+    if (!l->used) {
+        return 0;
+    }
+    out->id = l->id;
+    out->a = l->a;
+    out->b = l->b;
+    out->up = l->up;
+    out->latency_ms = l->latency_ms;
+    out->loss_ppm = l->loss_ppm;
+    return 1;
+}
+
+int jnet_sim_find_node(const jnet_sim *sim, const jnet_node_id *id)
+{
+    return sim_index_of(sim, id);
 }
 
 jnet_sim_stats jnet_sim_get_stats(const jnet_sim *sim)

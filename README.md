@@ -88,6 +88,7 @@ jnet не является готовым мессенджером, VPN или �
 - JSON-конфиг и локальный HTTP/Unix API;
 - `/v1/routes`, `/v1/streams`, транспортные и потоковые метрики;
 - панель `jnet Access`;
+- интерактивная карта `jnet-sim` с пакетами и live-параметрами;
 - exit-узел с allow/deny-списками и общим секретом;
 - `jnet`, `jnet-stack`, `jnet-socks`, `jnet-mesh`;
 - `jnet stun` для discovery внешнего адреса;
@@ -244,6 +245,7 @@ size_t count = jnet_node_map_snapshot(node, map, 64);
 | `jnet-mesh` | демонстрационная mesh-сеть |
 | `jnet-node` | минимальный пример узла |
 | `jnet-socks` | SOCKS-путь для совместимости |
+| `jnet-sim` | интерактивная HTML-лаборатория маршрутизации |
 
 ## Документация
 

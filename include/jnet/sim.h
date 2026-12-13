@@ -33,6 +33,46 @@ typedef struct jnet_sim_callbacks {
     jnet_sim_parent_cb parent;
 } jnet_sim_callbacks;
 
+typedef enum jnet_sim_event_type {
+    JNET_SIM_EVENT_NODE_ADDED = 1,
+    JNET_SIM_EVENT_LINK_ADDED,
+    JNET_SIM_EVENT_LINK_DOWN,
+    JNET_SIM_EVENT_PACKET_SENT,
+    JNET_SIM_EVENT_PACKET_DELIVERED,
+    JNET_SIM_EVENT_PACKET_DROPPED,
+    JNET_SIM_EVENT_PACKET_DUPLICATED,
+    JNET_SIM_EVENT_LOOKUP,
+    JNET_SIM_EVENT_PARENT_CHANGED
+} jnet_sim_event_type;
+
+typedef struct jnet_sim_event {
+    uint64_t seq;
+    jnet_time_ms at;
+    jnet_sim_event_type type;
+    int from;
+    int to;
+    jnet_link_id link;
+    uint64_t request_id;
+    jnet_status status;
+    size_t len;
+} jnet_sim_event;
+
+typedef void (*jnet_sim_event_cb)(void *ctx, const jnet_sim_event *event);
+
+typedef struct jnet_sim_node_info {
+    jnet_node_id id;
+    int parent; /* -1 when the node has no parent */
+} jnet_sim_node_info;
+
+typedef struct jnet_sim_link_info {
+    jnet_link_id id;
+    int a;
+    int b;
+    int up;
+    jnet_time_ms latency_ms;
+    uint32_t loss_ppm;
+} jnet_sim_link_info;
+
 typedef struct jnet_sim_stats {
     uint64_t packets_enqueued;
     uint64_t packets_delivered;
@@ -99,6 +139,20 @@ JNET_API jnet_time_ms jnet_sim_now(const jnet_sim *sim);
 JNET_API void jnet_sim_set_loss(jnet_sim *sim, uint32_t loss_ppm);
 JNET_API void jnet_sim_set_jitter(jnet_sim *sim, jnet_time_ms jitter_ms);
 JNET_API void jnet_sim_set_duplicate(jnet_sim *sim, uint32_t duplicate_ppm);
+JNET_API void jnet_sim_set_latency(jnet_sim *sim, jnet_time_ms latency_ms);
+/* Extra per-packet delay and on-wire overhead used by UI profiles. */
+JNET_API void jnet_sim_set_crypto(jnet_sim *sim, jnet_time_ms delay_ms,
+                                  size_t overhead);
+JNET_API void jnet_sim_set_event_cb(jnet_sim *sim, jnet_sim_event_cb cb,
+                                    void *ctx);
+JNET_API int jnet_sim_node_count(const jnet_sim *sim);
+JNET_API int jnet_sim_link_count(const jnet_sim *sim);
+JNET_API int jnet_sim_get_node(const jnet_sim *sim, int index,
+                               jnet_sim_node_info *out);
+JNET_API int jnet_sim_get_link(const jnet_sim *sim, int index,
+                               jnet_sim_link_info *out);
+JNET_API int jnet_sim_find_node(const jnet_sim *sim,
+                                const jnet_node_id *id);
 JNET_API jnet_sim_stats jnet_sim_get_stats(const jnet_sim *sim);
 JNET_API jnet_status jnet_sim_converge(jnet_sim *sim, jnet_time_ms quiet_ms,
                                        jnet_time_ms timeout_ms,
