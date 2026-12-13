@@ -6,7 +6,9 @@
 - multi-select, удаление узлов/линков и контекстное меню в `jnet-sim`;
 - выбор source/destination для ping и сообщений;
 - цвета пакетов по типу кадра и подсветка root дерева;
-- live API режим для `/v1/map` и `/v1/peers`;
+- live API режим для `/v1/map`, `/v1/peers`, `/v1/ping` и `/v1/send`;
+- в live-режиме источник фиксирован на локальном узле и подсвечен;
+- crypto/routing/transport в live-режиме показываются как текст;
 - sim event callback, node/link introspection, remove API и crypto-профили;
 - `JNET_ABI_VERSION`, `jnet_abi_version()` и `jnet_abi_policy()`;
 - `jnet_node_config.struct_size` и проверка размера в `jnet_node_create()`;
