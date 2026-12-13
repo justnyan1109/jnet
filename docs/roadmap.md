@@ -118,6 +118,8 @@ src/node/node_gossip.c
 src/node/node_internal.h
 ```
 
+Сделано: `node_internal.h` и `node_nat.c`. Остальные модули ещё в `node.c`.
+
 ### R2. Нет единой ABI-политики
 
 ABI-версии есть у route, transport и crypto, но:
