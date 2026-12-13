@@ -29,12 +29,14 @@
 
 #define APP_CHANNEL_PING 42u
 #define APP_CHANNEL_PONG 43u
+#define APP_CHANNEL_PATH 44u
 
 typedef struct app_endpoint {
     jnet_app *app;
     jnet_node_id peer;
     int got_ping;
     int got_pong;
+    int got_path;
     int reply_status;
     int receipts;
     jnet_status receipt_status;
@@ -80,6 +82,10 @@ static void on_channel(void *ctx, const jnet_node_id *src, jnet_channel channel,
         if (len == 4u && memcmp(data, "pong", 4u) == 0) {
             ep->got_pong = 2;
         }
+        return;
+    }
+    if (channel == APP_CHANNEL_PATH) {
+        ep->got_path = 1;
     }
 }
 
@@ -218,6 +224,20 @@ int main(void)
     CHECK(ep_b.got_ping == 1);
     CHECK(ep_b.reply_status == (int)JNET_OK);
     CHECK(ep_a.got_pong == 2);
+
+    /* Explicit one-hop path, the same primitive an onion route starts from. */
+    {
+        jnet_node_id path[1];
+
+        path[0] = id_b.id;
+        CHECK(jnet_app_send_path(app_a, path, 1u, APP_CHANNEL_PATH,
+                                 (const uint8_t *)"path", 4u) == JNET_OK);
+        end = test_now_ms() + 5000;
+        while (test_now_ms() < end && ep_b.got_path == 0) {
+            app_step(&pair);
+        }
+        CHECK(ep_b.got_path == 1);
+    }
 
     /* Tracked datagram: the destination delivers a receipt. */
     CHECK(jnet_app_send_tracked(app_a, &id_b.id, APP_CHANNEL_PING,

@@ -7,7 +7,7 @@
   `node_event` и общий `node_internal.h`; `node.c` уменьшился с ~5.6k до
   ~1.5k строк;
 - `jnet_app` — фасад приложения: reactor, узел, listener, bootstrap-пиры,
-  callbacks, poll, отправка по каналам, карта и route readiness;
+  callbacks, poll, каналы, явные пути, потоки, карта и route readiness;
 - `jnet_node_poll()` — tick узла плюс неблокирующие итерации reactor;
 - ответ из `on_message`/`on_channel_message` больше не требует собственной
   очереди: payload ставится в очередь и уходит на следующем tick;

@@ -181,6 +181,37 @@ jnet_status jnet_app_send_tracked(jnet_app *app, const jnet_node_id *dst,
                                           message_id, cb, cb_ctx);
 }
 
+jnet_status jnet_app_send_path(jnet_app *app, const jnet_node_id *path,
+                               size_t path_len, jnet_channel channel,
+                               const uint8_t *data, size_t len)
+{
+    if (app == NULL || app->node == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    return jnet_node_send_path(app->node, path, path_len, channel, data, len);
+}
+
+jnet_status jnet_app_send_path_tracked(
+    jnet_app *app, const jnet_node_id *path, size_t path_len,
+    jnet_channel channel, const uint8_t *data, size_t len,
+    uint64_t *message_id, jnet_node_delivery_cb cb, void *cb_ctx)
+{
+    if (app == NULL || app->node == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    return jnet_node_send_path_tracked(app->node, path, path_len, channel, data,
+                                       len, message_id, cb, cb_ctx);
+}
+
+jnet_status jnet_app_stream_open(jnet_app *app, const jnet_node_id *dst,
+                                 jnet_node_stream **out)
+{
+    if (app == NULL || app->node == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    return jnet_node_stream_open(app->node, dst, out);
+}
+
 size_t jnet_app_map_snapshot(const jnet_app *app, jnet_map_entry *out,
                              size_t max)
 {

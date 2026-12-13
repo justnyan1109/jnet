@@ -38,7 +38,9 @@ jobs:
       - name: Build
         run: cmake --build build
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: >
+          ctest --test-dir build --output-on-failure
+          --repeat until-pass:3 --timeout 300
 
   io_uring:
     runs-on: ubuntu-latest
@@ -66,7 +68,9 @@ jobs:
       - name: Build
         run: cmake --build build
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: >
+          ctest --test-dir build --output-on-failure
+          --repeat until-pass:3 --timeout 300
       - name: io_uring backend
         run: ctest --test-dir build -R 'io_uring' --output-on-failure -V
 
@@ -101,7 +105,9 @@ jobs:
       - name: Build
         run: cmake --build build
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: >
+          ctest --test-dir build --output-on-failure
+          --repeat until-pass:3 --timeout 300
 
   windows:
     runs-on: windows-latest

@@ -99,6 +99,23 @@ JNET_API jnet_status jnet_app_send_tracked(
     const uint8_t *data, size_t len, uint64_t *message_id,
     jnet_node_delivery_cb cb, void *cb_ctx);
 
+/* Explicit path (onion/source route). path[0] is the first hop. The payload
+ * is forwarded as-is, without an E2E session: the application owns any
+ * onion/encryption layer it needs. */
+JNET_API jnet_status jnet_app_send_path(jnet_app *app,
+                                        const jnet_node_id *path,
+                                        size_t path_len, jnet_channel channel,
+                                        const uint8_t *data, size_t len);
+JNET_API jnet_status jnet_app_send_path_tracked(
+    jnet_app *app, const jnet_node_id *path, size_t path_len,
+    jnet_channel channel, const uint8_t *data, size_t len,
+    uint64_t *message_id, jnet_node_delivery_cb cb, void *cb_ctx);
+
+/* Reliable byte stream, useful for attachments and HTTP-like flows. */
+JNET_API jnet_status jnet_app_stream_open(jnet_app *app,
+                                          const jnet_node_id *dst,
+                                          jnet_node_stream **out);
+
 JNET_API size_t jnet_app_map_snapshot(const jnet_app *app,
                                       jnet_map_entry *out, size_t max);
 JNET_API int jnet_app_has_route(const jnet_app *app,

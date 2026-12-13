@@ -89,7 +89,7 @@ CI:
 - `/v1/policy`, `/v1/config`, `/v1/candidates`, `/v1/transport`;
 - policy/settings/candidate/transport клиенты в `jnetctl`;
 - `jnet_app` — фасад приложения (reactor, узел, listener, poll, каналы,
-  карта, route checks);
+  явные пути, потоки, карта, route checks);
 - `jnet_node_poll()` и очередь ответов из callbacks;
 - live-панель с Bearer-токенами для отдельных API.
 

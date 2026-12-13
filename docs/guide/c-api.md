@@ -63,8 +63,18 @@ jnet_app_poll(app, now_ms(), 8);
 jnet_app_destroy(app);
 ```
 
-`jnet_app_node()` возвращает внутренний `jnet_node *` для потоков, явных
-путей, статистики и остальных продвинутых сценариев.
+Кроме обычных каналов есть явный путь и поток:
+
+```c
+jnet_node_id path[2] = { relay_id, destination_id };
+jnet_app_send_path(app, path, 2, APP_CHANNEL, data, len);
+
+jnet_node_stream *stream = NULL;
+jnet_app_stream_open(app, &peer, &stream);
+```
+
+`jnet_app_node()` возвращает внутренний `jnet_node *` для статистики,
+сессий и остальных продвинутых сценариев.
 
 ## Отправка сообщения
 
