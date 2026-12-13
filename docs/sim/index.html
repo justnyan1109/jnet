@@ -786,12 +786,19 @@
         latency_ms: latency || 0, loss_ppm: 0,
       });
     };
+    const rootIndex = nodes.findIndex((n) => n.parent < 0 &&
+      entries[n.i] && entries[n.i].root === n.id);
     for (let i = 0; i < nodes.length; ++i) {
       if (nodes[i].parent >= 0) {
         addLink(nodes[i].parent, i, entries[i].latency_ms);
+      } else if (i !== state.selfIndex && i !== rootIndex) {
+        /* A peer may not have published a parent yet; keep the chain visible
+         * by attaching it to the tree root. */
+        addLink(rootIndex >= 0 ? rootIndex : state.selfIndex, i,
+                entries[i].latency_ms);
       }
     }
-    const self = idIndex.get(ident.id);
+    const self = idIndex.get(state.selfId);
     if (self !== undefined) {
       for (const peer of peers.peers || []) {
         addLink(self, idIndex.get(peer.id), peer.rtt_ms);
