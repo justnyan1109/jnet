@@ -22,9 +22,9 @@ v0.2.9
 
 | Часть | Файлов | Строк |
 |---|---:|---:|
-| `src/` | 75 | ~30 000 |
+| `src/` | 80 | ~30 000 |
 | `include/` | 36 | ~3 400 |
-| `tests/` | 75 | ~14 600 |
+| `tests/` | 76 | ~14 800 |
 | `fuzz/` | 8 | ~470 |
 | `tools/` | 11 | ~6 800 |
 
@@ -32,10 +32,10 @@ v0.2.9
 
 Тесты:
 
-- 62 быстрых;
-- 75 полных на Linux;
-- 64 на Windows (с IOCP-вариантами);
-- ASan/UBSan: 62/62;
+- 63 быстрых;
+- 76 полных на Linux;
+- 65 на Windows (с IOCP-вариантами);
+- ASan/UBSan: 63/63;
 - fuzz-цели для wire, route, link, session, JSON, Ironwood, node channel,
   STUN.
 
@@ -112,6 +112,9 @@ CI:
 `node.c` уменьшился с ~5.6k строк/~177 КБ до 859 строк/~24 КБ. Остались
 app ingress, dispatch, raw queue и публичные обёртки; дальнейшее дробление
 не срочно.
+
+`api.c` также разложен на `api_http.c`, `api_state.c`, `api_metrics.c`,
+`api_control.c` и `api_internal.h`; в CMake добавлен `jnet_add_test`.
 
 ### R2. Нет единой ABI-политики
 

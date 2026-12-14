@@ -65,18 +65,26 @@ Ingress вынесен в `node_ingress.c` (`node_tcp_message`,
 `node.c` (860 строк) оставляет app ingress, dispatch, raw queue и публичные
 обёртки peers/map/key/block. Дальнейшее дробление возможно, но не срочно.
 
-### A3. `api.c` — 1.6k строк
+### A3. `api.c` — сделано
 
-HTTP parser, CORS/token, JSON builders и десятки endpoints в одном файле.
-Решение: `api_http.c` (parse/reply/CORS/token), `api_state.c`
-(status/peers/map/routes), `api_control.c` (block/ping/send/config).
-Не срочно, но снижает conflict-rate.
+Разложен на:
 
-### A4. CMake-регистрация тестов
+- `api_http.c` (241) — разбор, CORS/token, reply, id;
+- `api_state.c` (675) — status/peers/map/routes/streams/policy/events/
+  candidates/transport и GET-dispatch;
+- `api_metrics.c` (308) — Prometheus-метрики и dashboard;
+- `api_control.c` (92) — POST peers/ping/send/block/unblock/session close;
+- `api.c` (337) — reactor, соединения, accept, create/destroy;
+- `api_internal.h` (68) — общий контракт.
 
-Каждый тест — 10–15 строк. Решение: функция
-`jnet_add_test(name source [serial] [labels] [env])`, затем списки тестов.
-Это уменьшит `CMakeLists.txt` и упростит добавление.
+`api_security` расширен проверками health/peers/map/config/metrics,
+404 и POST-валидации.
+
+### A4. CMake-регистрация тестов — сделано
+
+Добавлена функция `jnet_add_test(name source)`, 31 стандартный блок
+заменён вызовами; `CMakeLists.txt` уменьшился примерно на 300 строк.
+Нестандартные цели (extra libs, несколько источников) оставлены явно.
 
 ### A5. CLI parsing в tools — сделано
 
@@ -104,8 +112,8 @@ HTTP parser, CORS/token, JSON builders и десятки endpoints в одном
 1. `node_ingress.c` из `node_link.c` — сделано.
 2. `node_config.c` + `node_getters.c` из `node.c` — сделано.
 3. `node_lifecycle.c` + `node_route.c` + `node_tick.c` — сделано.
-4. CMake test helper — осталось.
-5. `api.c` split — осталось.
+4. CMake test helper — сделано.
+5. `api.c` split — сделано.
 6. `tools/cli_parse.h` — сделано.
 
 Acceptance для каждого шага: поведение не меняется, fast/full тесты

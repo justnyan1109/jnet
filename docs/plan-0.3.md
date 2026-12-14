@@ -18,8 +18,10 @@
 - общий token bucket `node_rate.c`;
 - channel dispatch/batch вынесены в `node_channel.c`;
 - `node.c` разложен на config/getters/ingress/lifecycle/route/tick;
+- `api.c` разложен на http/state/metrics/control;
+- CMake test helper `jnet_add_test`;
 - `test_api_security`, `test_app_config`, `test_session_resync`,
-  `test_node_nat_pairs`.
+  `test_node_nat_pairs`, `test_node_nat_parse`, `test_cli_parse`.
 
 Аудиты:
 
@@ -30,8 +32,6 @@
 
 - fuzz ACK-парсера;
 - параллелить безопасные node-тесты;
-- CMake test helper;
-- split `api.c`;
 - внешний аудит и 0.3.0 release (фаза 4).
 
 ## Фаза 1 — трафик приложения

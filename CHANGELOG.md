@@ -26,8 +26,11 @@
   строка, знак, хвостовой мусор и выход за диапазон отклоняются;
 - `node.c` разложен на `node_config`, `node_getters`, `node_ingress`,
   `node_lifecycle`, `node_route`, `node_tick` (860 строк вместо 1443);
+- `api.c` разложен на `api_http`, `api_state`, `api_metrics`,
+  `api_control` и `api_internal.h`;
+- CMake test helper `jnet_add_test` вместо 10–15 строк boilerplate на тест;
 - новые тесты `api_security`, `app_config`, `session_resync`,
-  `node_nat_pairs`, `cli_parse`;
+  `node_nat_pairs`, `node_nat_parse`, `cli_parse`;
 - общий token bucket `node_rate.c`, `node_channel.c`; аудиты
   `test-audit-2026-12-14.md` и `architecture-audit-2026-12-14.md`;
 - `SECURITY.md`, `docs/security-audit.md`, `docs/dependencies.md` и

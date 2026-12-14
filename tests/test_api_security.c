@@ -169,6 +169,69 @@ int main(void)
     CHECK(response_has(response, "200"));
     CHECK(response_has(response, "Access-Control-Allow-Origin: *"));
 
+    /* Split endpoint modules still dispatch correctly. */
+    CHECK(http_request(
+        reactor, port,
+        "GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Authorization: Bearer secret\r\nConnection: close\r\n\r\n",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "200"));
+    CHECK(response_has(response, "\"role\":\"test\""));
+
+    CHECK(http_request(
+        reactor, port,
+        "GET /v1/peers HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Authorization: Bearer secret\r\nConnection: close\r\n\r\n",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "200"));
+    CHECK(response_has(response, "{\"peers\":["));
+
+    CHECK(http_request(
+        reactor, port,
+        "GET /v1/map?limit=1 HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Authorization: Bearer secret\r\nConnection: close\r\n\r\n",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "200"));
+    CHECK(response_has(response, "\"map\":["));
+
+    CHECK(http_request(
+        reactor, port,
+        "GET /v1/config HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Authorization: Bearer secret\r\nConnection: close\r\n\r\n",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "200"));
+    CHECK(response_has(response, "\"transport\""));
+
+    CHECK(http_request(
+        reactor, port,
+        "GET /metrics HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Authorization: Bearer secret\r\nConnection: close\r\n\r\n",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "200"));
+    CHECK(response_has(response, "jnet_"));
+
+    CHECK(http_request(
+        reactor, port,
+        "GET /v1/unknown HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Authorization: Bearer secret\r\nConnection: close\r\n\r\n",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "404"));
+
+    CHECK(http_request(
+        reactor, port,
+        "POST /v1/block HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Authorization: Bearer secret\r\nConnection: close\r\n"
+        "Content-Length: 2\r\n\r\n{}",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "400"));
+
+    CHECK(http_request(
+        reactor, port,
+        "OPTIONS /v1/status HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Connection: close\r\n\r\n",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "204"));
+
     jnet_api_destroy(api);
     jnet_node_destroy(node);
     jnet_reactor_destroy(reactor);

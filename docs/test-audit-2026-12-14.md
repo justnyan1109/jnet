@@ -6,8 +6,8 @@
 ## Инвентарь
 
 ```text
-всего CTest-тестов: 75
-fast (без slow):    62
+всего CTest-тестов: 76
+fast (без slow):    63
 slow:               sim_star, sim_50, sim_random, sim_ironwood,
                     sim_lookup_scale, sim_coords, node_idle,
                     node_path, node_cover, node_multihop,
@@ -54,7 +54,9 @@ roadmap/performance.
 - `test_cli_parse` — пустая строка, знак, хвостовой мусор, overflow и
   границы диапазонов;
 - `test_identity_file` (Windows) — DACL защищён и содержит ровно один ACE
-  текущего пользователя.
+  текущего пользователя;
+- `test_node_nat_parse` — truncated/overlong/mismatched candidate payloads,
+  port 0, неизвестная версия и один валидный кандидат.
 
 Осталось добавить:
 
@@ -75,7 +77,6 @@ roadmap/performance.
 
 ## Рекомендации
 
-1. Ввести CTest-helper в CMake, чтобы убрать 10–15 строк boilerplate на тест.
-2. Параллелить безопасные node-тесты, оставить serial только для timing.
-3. Добавить fuzz ACK tag.
-4. Пересчитывать test counts в docs при изменении набора.
+1. Параллелить безопасные node-тесты, оставить serial только для timing.
+2. Добавить fuzz ACK tag.
+3. Пересчитывать test counts в docs при изменении набора.

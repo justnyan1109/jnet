@@ -54,6 +54,10 @@ add_library(jnet
     src/jnet/address.c
     src/jnet/crypto.c
     src/api/api.c
+    src/api/api_http.c
+    src/api/api_state.c
+    src/api/api_metrics.c
+    src/api/api_control.c
     src/util/json.c
     src/crypto/compose.c
     src/jnet/secure.c
@@ -303,6 +307,20 @@ if(JNET_HARDENING)
     endif()
 endif()
 
+function(jnet_add_test name source)
+    add_executable(test_${name} ${source})
+    target_link_libraries(test_${name} PRIVATE jnet)
+    if(NOT MSVC)
+        target_compile_options(test_${name} PRIVATE
+            -Wall -Wextra -Wpedantic -Wshadow
+        )
+        if(JNET_WARNINGS_AS_ERRORS)
+            target_compile_options(test_${name} PRIVATE -Werror)
+        endif()
+    endif()
+    add_test(NAME ${name} COMMAND test_${name})
+endfunction()
+
 if(JNET_BUILD_TESTS)
     enable_testing()
     set(JNET_FAST_TESTS
@@ -418,41 +436,11 @@ if(JNET_BUILD_TESTS)
     endif()
 
     if(JNET_CRYPTO_OPENSSL)
-        add_executable(test_openssl tests/test_openssl.c)
-        target_link_libraries(test_openssl PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_openssl PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_openssl PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME openssl COMMAND test_openssl)
+        jnet_add_test(openssl tests/test_openssl.c)
 
-        add_executable(test_address tests/test_address.c)
-        target_link_libraries(test_address PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_address PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_address PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME address COMMAND test_address)
+        jnet_add_test(address tests/test_address.c)
 
-        add_executable(test_crypto_errors tests/test_crypto_errors.c)
-        target_link_libraries(test_crypto_errors PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_crypto_errors PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_crypto_errors PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME crypto_errors COMMAND test_crypto_errors)
+        jnet_add_test(crypto_errors tests/test_crypto_errors.c)
 
         add_executable(test_cli_parse tests/test_cli_parse.c)
         if(NOT MSVC)
@@ -465,101 +453,21 @@ if(JNET_BUILD_TESTS)
         endif()
         add_test(NAME cli_parse COMMAND test_cli_parse)
 
-        add_executable(test_session tests/test_session.c)
-        target_link_libraries(test_session PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_session PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_session PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME session COMMAND test_session)
+        jnet_add_test(session tests/test_session.c)
 
-        add_executable(test_session_resync tests/test_session_resync.c)
-        target_link_libraries(test_session_resync PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_session_resync PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_session_resync PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME session_resync COMMAND test_session_resync)
+        jnet_add_test(session_resync tests/test_session_resync.c)
 
-        add_executable(test_identity_file tests/test_identity_file.c)
-        target_link_libraries(test_identity_file PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_identity_file PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_identity_file PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME identity_file COMMAND test_identity_file)
+        jnet_add_test(identity_file tests/test_identity_file.c)
 
-        add_executable(test_json tests/test_json.c)
-        target_link_libraries(test_json PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_json PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_json PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME json COMMAND test_json)
+        jnet_add_test(json tests/test_json.c)
 
-        add_executable(test_link tests/test_link.c)
-        target_link_libraries(test_link PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_link PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_link PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME link COMMAND test_link)
+        jnet_add_test(link tests/test_link.c)
 
-        add_executable(test_link_rekey tests/test_link_rekey.c)
-        target_link_libraries(test_link_rekey PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_link_rekey PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_link_rekey PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME link_rekey COMMAND test_link_rekey)
+        jnet_add_test(link_rekey tests/test_link_rekey.c)
 
-        add_executable(test_tcp tests/test_tcp.c)
-        target_link_libraries(test_tcp PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_tcp PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_tcp PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME tcp COMMAND test_tcp)
+        jnet_add_test(tcp tests/test_tcp.c)
 
-        add_executable(test_tcp_client tests/test_tcp_client.c)
-        target_link_libraries(test_tcp_client PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_tcp_client PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_tcp_client PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME tcp_client COMMAND test_tcp_client)
+        jnet_add_test(tcp_client tests/test_tcp_client.c)
 
         add_executable(test_tcp_handshake_timeout
                        tests/test_tcp_handshake_timeout.c)
@@ -575,224 +483,56 @@ if(JNET_BUILD_TESTS)
         add_test(NAME tcp_handshake_timeout
                  COMMAND test_tcp_handshake_timeout)
 
-        add_executable(test_node tests/test_node.c)
-        target_link_libraries(test_node PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_node PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_node PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME node COMMAND test_node)
+        jnet_add_test(node tests/test_node.c)
         set_tests_properties(node PROPERTIES RUN_SERIAL TRUE)
 
-        add_executable(test_node_app tests/test_node_app.c)
-        target_link_libraries(test_node_app PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_node_app PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_node_app PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME node_app COMMAND test_node_app)
+        jnet_add_test(node_app tests/test_node_app.c)
         set_tests_properties(node_app PROPERTIES RUN_SERIAL TRUE)
 
-        add_executable(test_node_stream tests/test_node_stream.c)
-        target_link_libraries(test_node_stream PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_node_stream PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_node_stream PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME node_stream COMMAND test_node_stream)
+        jnet_add_test(node_stream tests/test_node_stream.c)
         set_tests_properties(node_stream PROPERTIES RUN_SERIAL TRUE)
 
-        add_executable(test_node_udp tests/test_node_udp.c)
-        target_link_libraries(test_node_udp PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_node_udp PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_node_udp PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME node_udp COMMAND test_node_udp)
+        jnet_add_test(node_udp tests/test_node_udp.c)
         set_tests_properties(node_udp PROPERTIES RUN_SERIAL TRUE)
         add_test(NAME node_udp_loss COMMAND test_node_udp)
         set_tests_properties(node_udp_loss PROPERTIES RUN_SERIAL TRUE
             ENVIRONMENT "JNET_UDP_LOSS_PPM=10000")
 
-        add_executable(test_node_nat_limit tests/test_node_nat_limit.c)
-        target_link_libraries(test_node_nat_limit PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_node_nat_limit PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_node_nat_limit PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME node_nat_limit COMMAND test_node_nat_limit)
+        jnet_add_test(node_nat_limit tests/test_node_nat_limit.c)
 
-        add_executable(test_node_nat_pairs tests/test_node_nat_pairs.c)
-        target_link_libraries(test_node_nat_pairs PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_node_nat_pairs PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_node_nat_pairs PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME node_nat_pairs COMMAND test_node_nat_pairs)
+        jnet_add_test(node_nat_parse tests/test_node_nat_parse.c)
+
+        jnet_add_test(node_nat_pairs tests/test_node_nat_pairs.c)
         set_tests_properties(node_nat_pairs PROPERTIES RUN_SERIAL TRUE)
 
-        add_executable(test_node_key_limit tests/test_node_key_limit.c)
-        target_link_libraries(test_node_key_limit PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_node_key_limit PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_node_key_limit PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME node_key_limit COMMAND test_node_key_limit)
+        jnet_add_test(node_key_limit tests/test_node_key_limit.c)
 
-        add_executable(test_node_route_limit tests/test_node_route_limit.c)
-        target_link_libraries(test_node_route_limit PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_node_route_limit PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_node_route_limit PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME node_route_limit COMMAND test_node_route_limit)
+        jnet_add_test(node_route_limit tests/test_node_route_limit.c)
         set_tests_properties(node_route_limit PROPERTIES RUN_SERIAL TRUE)
 
-        add_executable(test_node_batch tests/test_node_batch.c)
-        target_link_libraries(test_node_batch PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_node_batch PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_node_batch PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME node_batch COMMAND test_node_batch)
+        jnet_add_test(node_batch tests/test_node_batch.c)
 
-        add_executable(test_api_security tests/test_api_security.c)
-        target_link_libraries(test_api_security PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_api_security PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_api_security PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME api_security COMMAND test_api_security)
+        jnet_add_test(api_security tests/test_api_security.c)
 
-        add_executable(test_app_config tests/test_app_config.c)
-        target_link_libraries(test_app_config PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_app_config PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_app_config PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME app_config COMMAND test_app_config)
+        jnet_add_test(app_config tests/test_app_config.c)
 
-        add_executable(test_node_punch tests/test_node_punch.c)
-        target_link_libraries(test_node_punch PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_node_punch PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_node_punch PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME node_punch COMMAND test_node_punch)
+        jnet_add_test(node_punch tests/test_node_punch.c)
         set_tests_properties(node_punch PROPERTIES RUN_SERIAL TRUE)
 
-        add_executable(test_node_auto_punch tests/test_node_auto_punch.c)
-        target_link_libraries(test_node_auto_punch PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_node_auto_punch PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_node_auto_punch PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME node_auto_punch COMMAND test_node_auto_punch)
+        jnet_add_test(node_auto_punch tests/test_node_auto_punch.c)
         set_tests_properties(node_auto_punch PROPERTIES RUN_SERIAL TRUE)
 
-        add_executable(test_node_relay tests/test_node_relay.c)
-        target_link_libraries(test_node_relay PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_node_relay PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_node_relay PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME node_relay COMMAND test_node_relay)
+        jnet_add_test(node_relay tests/test_node_relay.c)
         set_tests_properties(node_relay PROPERTIES RUN_SERIAL TRUE)
 
         if(JNET_BUILD_ALL_TESTS)
-        add_executable(test_node_path tests/test_node_path.c)
-        target_link_libraries(test_node_path PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_node_path PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_node_path PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME node_path COMMAND test_node_path)
+        jnet_add_test(node_path tests/test_node_path.c)
         set_tests_properties(node_path PROPERTIES RUN_SERIAL TRUE)
 
-        add_executable(test_node_cover tests/test_node_cover.c)
-        target_link_libraries(test_node_cover PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_node_cover PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_node_cover PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME node_cover COMMAND test_node_cover)
+        jnet_add_test(node_cover tests/test_node_cover.c)
         set_tests_properties(node_cover PROPERTIES RUN_SERIAL TRUE)
 
-        add_executable(test_node_multihop tests/test_node_multihop.c)
-        target_link_libraries(test_node_multihop PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_node_multihop PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_node_multihop PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME node_multihop COMMAND test_node_multihop)
+        jnet_add_test(node_multihop tests/test_node_multihop.c)
         set_tests_properties(node_multihop PROPERTIES RUN_SERIAL TRUE)
         # Same loopback multi-hop scenario through the exact-Ironwood backend.
         add_test(NAME node_multihop_full COMMAND test_node_multihop)
@@ -803,29 +543,9 @@ if(JNET_BUILD_TESTS)
                              node_multihop_full PROPERTIES LABELS slow)
         endif()
 
-        add_executable(test_node_peers tests/test_node_peers.c)
-        target_link_libraries(test_node_peers PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_node_peers PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_node_peers PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME node_peers COMMAND test_node_peers)
+        jnet_add_test(node_peers tests/test_node_peers.c)
 
-        add_executable(test_node_routing tests/test_node_routing.c)
-        target_link_libraries(test_node_routing PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_node_routing PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_node_routing PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME node_routing COMMAND test_node_routing)
+        jnet_add_test(node_routing tests/test_node_routing.c)
 
         # The readiness/completion parity test and the explicit-backend TCP
         # IO test share one loopback scenario implementation.
@@ -869,17 +589,7 @@ if(JNET_BUILD_TESTS)
     endif()
 
     if(JNET_IO_URING)
-        add_executable(test_io_uring tests/test_io_uring.c)
-        target_link_libraries(test_io_uring PRIVATE jnet)
-        if(NOT MSVC)
-            target_compile_options(test_io_uring PRIVATE
-                -Wall -Wextra -Wpedantic -Wshadow
-            )
-            if(JNET_WARNINGS_AS_ERRORS)
-                target_compile_options(test_io_uring PRIVATE -Werror)
-            endif()
-        endif()
-        add_test(NAME io_uring COMMAND test_io_uring)
+        jnet_add_test(io_uring tests/test_io_uring.c)
     endif()
 endif()
 
