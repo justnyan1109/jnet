@@ -106,7 +106,7 @@ int main(void)
     CHECK(jnet_node_peer_count(node_a) == 1);
     CHECK(jnet_node_list_peers(node_a, &info, 1) == 1);
     CHECK(info.up);
-    CHECK(info.id.bytes[0] != 0);
+    CHECK(!jnet_node_id_is_zero(&info.id));
 
     /* Advance past one refill interval so both buckets start with exactly one
      * token, then measure deltas: the live link may have exchanged announces

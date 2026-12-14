@@ -419,8 +419,9 @@ typedef enum jnet_node_nat_state {
     JNET_NAT_FAILED = 4
 } jnet_node_nat_state;
 
-/* Coarse per-peer NAT state for UI and diagnostics. CHECKING means a recent
- * candidate exists but there is no direct link yet. */
+/* Per-peer NAT state for UI and diagnostics. CHECKING means a direct pair is
+ * still being probed; RELAY means a relay hop is up or in progress; FAILED
+ * means every direct and relay pair was exhausted. */
 JNET_API jnet_node_nat_state jnet_node_nat_peer_state(
     const jnet_node *node, const jnet_node_id *peer);
 

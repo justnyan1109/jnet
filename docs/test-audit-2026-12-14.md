@@ -61,7 +61,9 @@ roadmap/performance.
 
 ## Флейки и сериализация
 
-- `node_route_limit` уже исправлен: ждёт peer в `list_peers`.
+- `node_route_limit`: проверка `info.id.bytes[0] != 0` заменена на
+  `!jnet_node_id_is_zero()`; первый байт id законно может быть нулевым
+  (нашлось на ASan-прогоне).
 - `node_udp` исторически флейкал; после link counter fix и SACK — 10/10.
 - Многие node-тесты `RUN_SERIAL` без явной причины. Кандидаты на
   параллельный запуск (ephemeral ports): `node_punch`, `node_auto_punch`,

@@ -180,7 +180,8 @@ void node_nat_input(jnet_node *node, const jnet_node_id *peer,
                 continue;
             }
             if (jnet_node_id_equal(&it->peer, peer) &&
-                strcmp(it->ip, cand.ip) == 0 && it->port == cand.port) {
+                memcmp(it->ip, cand.ip, sizeof(cand.ip)) == 0 &&
+                it->port == cand.port) {
                 it->kind = cand.kind;
                 it->priority = cand.priority;
                 it->expires = now + NODE_CANDIDATE_TTL_MS;
