@@ -228,6 +228,23 @@ jnet_status jnet_socket_set_nonblock(jnet_socket socket_fd, int enabled)
     return JNET_OK;
 }
 
+jnet_status jnet_socket_set_nodelay(jnet_socket socket_fd, int enabled)
+{
+#ifdef TCP_NODELAY
+    int on = enabled ? 1 : 0;
+
+    if (setsockopt(JNET_OS_SOCKET(socket_fd), IPPROTO_TCP, TCP_NODELAY,
+                   (const char *)&on, sizeof(on)) != 0) {
+        return JNET_ERR_IO;
+    }
+    return JNET_OK;
+#else
+    (void)socket_fd;
+    (void)enabled;
+    return JNET_ERR_UNSUPPORTED;
+#endif
+}
+
 jnet_status jnet_socket_sendto(jnet_socket socket_fd, const void *data,
                                size_t len, const char *ip, uint16_t port)
 {

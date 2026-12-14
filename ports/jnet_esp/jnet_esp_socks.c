@@ -67,6 +67,8 @@ static void client_reset(socks_client *c)
         jnet_socket_close(c->sock);
     }
     if (c->stream != NULL) {
+        /* Tell the peer the stream is gone so it reaps its relay too. */
+        (void)jnet_attach_close(c->stream);
         jnet_attach_stream_free(c->stream);
     }
     memset(c, 0, sizeof(*c));
@@ -351,6 +353,12 @@ static void tick_client(socks_client *c, jnet_attach *attach,
             jnet_attach_stream_get_state(c->stream);
 
         if (state == JNET_ATTACH_OPEN) {
+            if (relay_slot() < 0) {
+                /* No relay capacity: fail before the success reply so the
+                 * client never sees a success followed by an error. */
+                client_fail(c, 1);
+                return;
+            }
             c->reply[0] = 5;
             c->reply[1] = 0;
             c->reply[2] = 0;
@@ -424,6 +432,32 @@ int jnet_esp_socks_active(void)
     return g_listener != JNET_SOCKET_INVALID;
 }
 
+size_t jnet_esp_socks_relays(void)
+{
+    size_t i;
+    size_t n = 0;
+
+    for (i = 0; i < SOCKS_RELAYS; ++i) {
+        if (g_relays[i] != NULL) {
+            ++n;
+        }
+    }
+    return n;
+}
+
+size_t jnet_esp_socks_clients(void)
+{
+    size_t i;
+    size_t n = 0;
+
+    for (i = 0; i < SOCKS_CLIENTS; ++i) {
+        if (g_clients[i].sock != JNET_SOCKET_INVALID) {
+            ++n;
+        }
+    }
+    return n;
+}
+
 void jnet_esp_socks_stop(void)
 {
     size_t i;
@@ -487,6 +521,7 @@ void jnet_esp_socks_tick(jnet_attach *attach, jnet_time_ms now_ms)
             if (jnet_socket_set_nonblock(fd, 1) != JNET_OK) {
                 ESP_LOGW(TAG, "client nonblock failed");
             }
+            (void)jnet_socket_set_nodelay(fd, 1);
             for (i = 0; i < SOCKS_CLIENTS; ++i) {
                 if (g_clients[i].sock == JNET_SOCKET_INVALID) {
                     g_clients[i].sock = fd;
@@ -517,6 +552,7 @@ void jnet_esp_socks_tick(jnet_attach *attach, jnet_time_ms now_ms)
         }
         jnet_attach_socket_tick(g_relays[i], now_ms);
         if (jnet_attach_socket_done(g_relays[i])) {
+            ESP_LOGI(TAG, "relay %u done", (unsigned)i);
             jnet_attach_socket_destroy(g_relays[i]);
             g_relays[i] = NULL;
         }

@@ -15,5 +15,7 @@ void jnet_esp_socks_stop(void);
 void jnet_esp_socks_link_down(void);
 void jnet_esp_socks_tick(jnet_attach *attach, jnet_time_ms now_ms);
 int jnet_esp_socks_active(void);
+size_t jnet_esp_socks_relays(void);
+size_t jnet_esp_socks_clients(void);
 
 #endif /* JNET_ESP_SOCKS_H */

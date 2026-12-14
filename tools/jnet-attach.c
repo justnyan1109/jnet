@@ -24,6 +24,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
+#include <mmsystem.h>
 #else
 #include <arpa/inet.h>
 #include <netdb.h>
@@ -259,6 +260,7 @@ static tcp_relay *relay_new(attach_gateway *gw, jnet_attach_stream *as,
         free(relay);
         return NULL;
     }
+    (void)jnet_socket_set_nodelay(relay->sock, 1);
     status = jnet_socket_connect_start(relay->sock, ip, port);
     if (status == JNET_OK) {
         relay->connected = 1;
@@ -511,6 +513,9 @@ static void tick_relays(attach_gateway *gw)
         if (!relay->connected || relay->closed) {
             if (relay->closed) {
                 jnet_socket_close(relay->sock);
+                /* Tell the ESP the stream is gone, otherwise its relay slot
+                 * never sees CLOSED and leaks after every session. */
+                (void)jnet_attach_close(relay->stream);
                 jnet_attach_stream_free(relay->stream);
                 free(relay);
                 gw->relays[i] = NULL;
@@ -518,29 +523,44 @@ static void tick_relays(attach_gateway *gw)
             continue;
         }
         if (relay->to_sock_len != 0) {
-            sent = 0;
-            if (jnet_socket_write(relay->sock, relay->to_sock,
-                                  relay->to_sock_len, &sent) == JNET_OK &&
-                sent != 0) {
+            unsigned k;
+
+            for (k = 0; k < 16u && relay->to_sock_len != 0; ++k) {
+                sent = 0;
+                if (jnet_socket_write(relay->sock, relay->to_sock,
+                                      relay->to_sock_len, &sent) != JNET_OK ||
+                    sent == 0) {
+                    break;
+                }
                 memmove(relay->to_sock, relay->to_sock + sent,
                         relay->to_sock_len - sent);
                 relay->to_sock_len -= sent;
             }
         }
         if (relay->to_attach_len != 0) {
-            sent = 0;
-            if (jnet_attach_send(relay->stream, relay->to_attach,
-                                 relay->to_attach_len, &sent) == JNET_OK &&
-                sent != 0) {
+            unsigned k;
+
+            for (k = 0; k < 16u && relay->to_attach_len != 0; ++k) {
+                sent = 0;
+                if (jnet_attach_send(relay->stream, relay->to_attach,
+                                     relay->to_attach_len, &sent) != JNET_OK ||
+                    sent == 0) {
+                    break;
+                }
                 memmove(relay->to_attach, relay->to_attach + sent,
                         relay->to_attach_len - sent);
                 relay->to_attach_len -= sent;
             }
         }
         if (relay->to_sock_len == 0) {
-            got = 0;
-            if (jnet_attach_recv(relay->stream, buf, sizeof(buf), &got) ==
-                JNET_OK) {
+            unsigned k;
+
+            for (k = 0; k < 16u && relay->to_sock_len == 0; ++k) {
+                got = 0;
+                if (jnet_attach_recv(relay->stream, buf, sizeof(buf), &got) !=
+                    JNET_OK) {
+                    break;
+                }
                 sent = 0;
                 if (jnet_socket_write(relay->sock, buf, got, &sent) != JNET_OK ||
                     sent < got) {
@@ -549,26 +569,33 @@ static void tick_relays(attach_gateway *gw)
                     }
                     memcpy(relay->to_sock, buf + sent, got - sent);
                     relay->to_sock_len = got - sent;
+                    break;
                 }
             }
         }
         if (relay->to_attach_len == 0) {
-            got = 0;
-            if (jnet_socket_read(relay->sock, buf, sizeof(buf), &got) ==
-                JNET_OK) {
+            unsigned k;
+
+            for (k = 0; k < 16u && relay->to_attach_len == 0; ++k) {
+                got = 0;
+                if (jnet_socket_read(relay->sock, buf, sizeof(buf), &got) !=
+                    JNET_OK) {
+                    break;
+                }
                 if (got == 0) {
                     relay->closed = 1;
-                } else {
-                    sent = 0;
-                    if (jnet_attach_send(relay->stream, buf, got, &sent) !=
-                            JNET_OK ||
-                        sent < got) {
-                        if (sent > got) {
-                            sent = got;
-                        }
-                        memcpy(relay->to_attach, buf + sent, got - sent);
-                        relay->to_attach_len = got - sent;
+                    break;
+                }
+                sent = 0;
+                if (jnet_attach_send(relay->stream, buf, got, &sent) !=
+                        JNET_OK ||
+                    sent < got) {
+                    if (sent > got) {
+                        sent = got;
                     }
+                    memcpy(relay->to_attach, buf + sent, got - sent);
+                    relay->to_attach_len = got - sent;
+                    break;
                 }
             }
         }
@@ -741,6 +768,11 @@ int main(int argc, char **argv)
     }
 
     start = at_now();
+#ifdef _WIN32
+    /* poll() timeouts are rounded up to the system timer tick (15.6 ms) by
+     * default, which caps the relay at one 1200-byte frame per tick. */
+    (void)timeBeginPeriod(1);
+#endif
     for (;;) {
         jnet_time_ms now = at_now();
 
@@ -760,6 +792,9 @@ int main(int argc, char **argv)
     rc = 0;
 
 done:
+#ifdef _WIN32
+    (void)timeEndPeriod(1);
+#endif
     for (i = 0; i < AT_MAX_STREAMS; ++i) {
         if (gw.relays[i] != NULL) {
             jnet_socket_close(gw.relays[i]->sock);

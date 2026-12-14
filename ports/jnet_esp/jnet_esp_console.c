@@ -88,6 +88,9 @@ static void print_settings(void)
            s->socks_user[0] != 0 ? " +auth" : "");
     printf("grants:      %u issuer(s)\r\n",
            (unsigned)jnet_esp_grants_count());
+    printf("relays:      %u/%u  clients: %u/%u\r\n",
+           (unsigned)jnet_esp_socks_relays(), 4u,
+           (unsigned)jnet_esp_socks_clients(), 4u);
     printf("brightness:  %u%%\r\n", (unsigned)s->led_brightness);
     {
         time_t now = time(NULL);

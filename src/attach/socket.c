@@ -12,6 +12,7 @@ struct jnet_attach_socket {
     int connected;
     int sock_closed;
     int attach_closed;
+    unsigned closed_ticks;
     uint8_t to_sock[AS_BUF];
     size_t to_sock_len;
     uint8_t to_attach[AS_BUF];
@@ -127,6 +128,9 @@ void jnet_attach_socket_tick(jnet_attach_socket *relay, jnet_time_ms now_ms)
     if (relay == NULL) {
         return;
     }
+    if (relay->sock_closed) {
+        ++relay->closed_ticks;
+    }
     if (relay->connecting) {
         jnet_status status = jnet_socket_connect_finish(relay->sock);
 
@@ -164,11 +168,22 @@ void jnet_attach_socket_tick(jnet_attach_socket *relay, jnet_time_ms now_ms)
         }
     }
     if (relay->to_sock_len == 0) {
-        got = 0;
-        if (jnet_attach_recv(relay->attach, buf, sizeof(buf), &got) ==
-            JNET_OK) {
+        unsigned k;
+
+        for (k = 0; k < 16u; ++k) {
             jnet_status status;
 
+            got = 0;
+            if (jnet_attach_recv(relay->attach, buf, sizeof(buf), &got) !=
+                JNET_OK) {
+                if (jnet_attach_stream_get_state(relay->attach) ==
+                        JNET_ATTACH_CLOSED ||
+                    jnet_attach_stream_get_state(relay->attach) ==
+                        JNET_ATTACH_RESET) {
+                    relay->attach_closed = 1;
+                }
+                break;
+            }
             sent = 0;
             status = jnet_socket_write(relay->sock, buf, got, &sent);
             if (status != JNET_OK || sent < got) {
@@ -177,32 +192,32 @@ void jnet_attach_socket_tick(jnet_attach_socket *relay, jnet_time_ms now_ms)
                 }
                 memcpy(relay->to_sock, buf + sent, got - sent);
                 relay->to_sock_len = got - sent;
+                break;
             }
-        } else if (jnet_attach_stream_get_state(relay->attach) ==
-                       JNET_ATTACH_CLOSED ||
-                   jnet_attach_stream_get_state(relay->attach) ==
-                       JNET_ATTACH_RESET) {
-            relay->attach_closed = 1;
         }
     }
     if (relay->to_attach_len == 0) {
-        got = 0;
-        if (jnet_socket_read(relay->sock, buf, sizeof(buf), &got) ==
-            JNET_OK) {
+        unsigned k;
+
+        for (k = 0; k < 16u; ++k) {
+            got = 0;
+            if (jnet_socket_read(relay->sock, buf, sizeof(buf), &got) !=
+                JNET_OK) {
+                break;
+            }
             if (got == 0) {
                 close_socket(relay);
-            } else {
-                jnet_status status;
-
-                sent = 0;
-                status = jnet_attach_send(relay->attach, buf, got, &sent);
-                if (status != JNET_OK || sent < got) {
-                    if (status != JNET_OK) {
-                        sent = 0;
-                    }
-                    memcpy(relay->to_attach, buf + sent, got - sent);
-                    relay->to_attach_len = got - sent;
+                break;
+            }
+            sent = 0;
+            if (jnet_attach_send(relay->attach, buf, got, &sent) != JNET_OK ||
+                sent < got) {
+                if (sent > got) {
+                    sent = got;
                 }
+                memcpy(relay->to_attach, buf + sent, got - sent);
+                relay->to_attach_len = got - sent;
+                break;
             }
         }
     }
@@ -223,8 +238,16 @@ int jnet_attach_socket_done(const jnet_attach_socket *relay)
     if (relay == NULL) {
         return 1;
     }
-    return relay->sock_closed && relay->attach_closed &&
-           relay->to_sock_len == 0 && relay->to_attach_len == 0;
+    if (!relay->sock_closed) {
+        return 0;
+    }
+    if (relay->attach_closed) {
+        return relay->to_sock_len == 0 && relay->to_attach_len == 0;
+    }
+    /* The client is gone but the peer has not confirmed CLOSE (for example
+     * it is still draining a full window). Do not hold the relay slot
+     * forever; the stream was already closed locally. */
+    return relay->closed_ticks >= 100u;
 }
 
 void jnet_attach_socket_destroy(jnet_attach_socket *relay)

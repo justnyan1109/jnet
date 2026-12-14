@@ -54,6 +54,9 @@ static void wifi_event(void *ctx, esp_event_base_t base, int32_t id,
         g_wifi_connected = 1;
         jnet_esp_led_set(JNET_ESP_LED_WIFI_OK);
         xEventGroupSetBits(g_wifi_events, WIFI_CONNECTED_BIT);
+        /* The companion relays interactive traffic; modem sleep adds
+         * latency and caps throughput. */
+        (void)esp_wifi_set_ps(WIFI_PS_NONE);
         /* Grants carry Unix timestamps; sync the clock once we are online. */
         (void)jnet_esp_sntp_start(jnet_esp_settings_get()->ntp_server);
     }

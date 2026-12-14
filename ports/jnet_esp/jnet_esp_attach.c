@@ -188,6 +188,7 @@ static jnet_status attach_connect(esp_attach *st)
         jnet_socket_close(sock);
         return JNET_ERR_IO;
     }
+    (void)jnet_socket_set_nodelay(sock, 1);
     memset(&ccfg, 0, sizeof(ccfg));
     ccfg.reactor = st->reactor;
     ccfg.io = NULL;
@@ -259,7 +260,7 @@ static void attach_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(2000));
             continue;
         }
-        (void)jnet_reactor_run_once(st->reactor, 10);
+        (void)jnet_reactor_run_once(st->reactor, 2);
         now = (jnet_time_ms)(esp_timer_get_time() / 1000);
         if (st->attach != NULL) {
             jnet_attach_tick(st->attach, now);
@@ -275,7 +276,7 @@ static void attach_task(void *arg)
             }
         }
         jnet_esp_socks_tick(st->attach, now);
-        vTaskDelay(pdMS_TO_TICKS(5));
+        vTaskDelay(pdMS_TO_TICKS(1));
     }
 }
 

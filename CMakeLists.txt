@@ -184,7 +184,7 @@ endif()
 target_sources(jnet PRIVATE src/route_os/route_os_common.c)
 
 if(WIN32)
-    target_link_libraries(jnet PRIVATE ws2_32 advapi32)
+    target_link_libraries(jnet PRIVATE ws2_32 advapi32 winmm)
     if(NOT MSVC)
         # wintun.h uses MSVC #pragma warning and GetProcAddress casts trip
         # -Wcast-function-type; both are expected for a runtime-loaded DLL.

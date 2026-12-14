@@ -27,9 +27,9 @@ extern "C" {
 #define JNET_ATTACH_HEADER        14u
 #define JNET_ATTACH_MAX_FRAME     1200u
 #define JNET_ATTACH_MAX_STREAMS   8u
-#define JNET_ATTACH_RX_BYTES      4096u
-#define JNET_ATTACH_TX_BYTES      4096u
-#define JNET_ATTACH_WINDOW        4096u
+#define JNET_ATTACH_RX_BYTES      16384u
+#define JNET_ATTACH_TX_BYTES      16384u
+#define JNET_ATTACH_WINDOW        16384u
 #define JNET_ATTACH_IDLE_MS       30000u
 #define JNET_ATTACH_PK_MAX        64u
 #define JNET_ATTACH_SIG_MAX       64u

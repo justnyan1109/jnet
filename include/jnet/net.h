@@ -38,6 +38,7 @@ JNET_API jnet_status jnet_socket_connect_start(jnet_socket socket,
 JNET_API jnet_status jnet_socket_connect_finish(jnet_socket socket);
 JNET_API jnet_status jnet_socket_listen(jnet_socket socket, int backlog);
 JNET_API jnet_status jnet_socket_set_nonblock(jnet_socket socket, int enabled);
+JNET_API jnet_status jnet_socket_set_nodelay(jnet_socket socket, int enabled);
 JNET_API jnet_status jnet_socket_sendto(jnet_socket socket,
                                         const void *data, size_t len,
                                         const char *ip, uint16_t port);

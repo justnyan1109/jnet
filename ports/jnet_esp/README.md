@@ -60,6 +60,11 @@ stack because the link handshake keeps a `jnet_identity` (~15 KiB) and frame
 buffers on the stack; the system event task needs at least 6144 bytes for the
 DHCP IP event.
 
+JATTACH streams use a 16 KiB window (16 KiB rx/tx buffers) and the board
+runs FreeRTOS at 1000 Hz with Wi-Fi power save disabled. Measured with four
+parallel SSH sessions: ~310 KiB/s through the SOCKS relay, ~140 KiB of free
+heap while a relay is active.
+
 ## Status LED
 
 The on-board WS2812 (GPIO8 on DevKitC/C6-DevKit-N8) shows:
@@ -154,7 +159,8 @@ Inbound streams are still disabled unless `allow inbound on` and
   bring-up, NVS identity, status LED, USB console and the peer retry loop are
   verified on hardware (2026-12-14);
 - SOCKS5 over JATTACH relays real SSH sessions from the LAN through the
-  companion peer (verified against an OrangePi and a VPS);
+  companion peer (verified against an OrangePi and a VPS), including four
+  parallel sessions and domain targets;
 - SNTP keeps the grant clock in sync after DHCP;
 - grants for `jnet -> LAN` are bound to the target and require an
   allowlisted issuer plus a replay check;
