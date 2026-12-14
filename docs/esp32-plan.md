@@ -256,7 +256,9 @@ peer'у с target `host:port`. Peer решает:
 - status LED: Wi-Fi/attach/error + TX/RX pulses, яркость 10% (настраивается);
 - USB Serial/JTAG console: `wifi`/`peer`/`brightness`/`allow`/`show` в NVS —
   **сделано**;
-- SOCKS5 listener и проверка attach на двух узлах — дальше.
+- attach-link на железе: ESP ↔ `jnet-attach`, handshake classic, 64 КБ стек
+  задачи, link-лимиты MCU (4 КБ handshake / 2 КБ payload) — **работает**;
+- согласование max payload в handshake и SOCKS5 listener — дальше.
 
 ## Режимы
 

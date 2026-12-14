@@ -139,7 +139,7 @@ static void attach_close(void *ctx, const jnet_node_id *peer, int error)
     st->attach = NULL;
     st->conn = NULL;
     jnet_esp_led_set(error ? JNET_ESP_LED_ERROR : JNET_ESP_LED_WIFI_OK);
-    ESP_LOGW(TAG, "attachment closed");
+    ESP_LOGW(TAG, "attachment closed (error=%d)", error);
 }
 
 static jnet_status attach_connect(esp_attach *st)
@@ -172,8 +172,8 @@ static jnet_status attach_connect(esp_attach *st)
         return JNET_ERR_IO;
     }
     st->conn = conn;
-    ESP_LOGI(TAG, "connecting to %s:%d", CONFIG_JNET_ESP_PEER_HOST,
-             CONFIG_JNET_ESP_PEER_PORT);
+    ESP_LOGI(TAG, "connecting to %s:%u", cfg->peer_host,
+             (unsigned)cfg->peer_port);
     return JNET_OK;
 }
 
@@ -248,5 +248,5 @@ static void attach_task(void *arg)
 void jnet_esp_attach_start(void)
 {
     memset(&g_esp, 0, sizeof(g_esp));
-    (void)xTaskCreate(attach_task, "jnet_attach", 12288, &g_esp, 5, NULL);
+    (void)xTaskCreate(attach_task, "jnet_attach", 65536, &g_esp, 5, NULL);
 }

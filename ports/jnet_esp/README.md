@@ -46,6 +46,16 @@ third_party/ed25519/*.c
 
 `JNET_MCU=1` and `JNET_CRYPTO_MBEDTLS=1` are set by the component.
 
+## Memory
+
+`JNET_MCU` also shrinks the link layer: 4 KiB handshake, 2 KiB payload and a
+2304-byte frame. The host keeps the 16 KiB/67 KiB limits. The attach task
+uses a 64 KiB stack because the link handshake keeps a `jnet_identity`
+(~15 KiB) and frame buffers on the stack; the system event task needs at
+least 6144 bytes for the DHCP IP event. The link payload limit is not
+negotiated yet, so a peer must keep its frames within 2 KiB when talking to
+the ESP.
+
 ## Status LED
 
 The on-board WS2812 (GPIO8 on DevKitC/C6-DevKit-N8) shows:

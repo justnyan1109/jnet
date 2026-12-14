@@ -89,12 +89,14 @@ static void usage(const char *argv0)
 {
     fprintf(stderr,
             "usage: %s [--listen PORT] [--attach-listen PORT] [--connect H:P]\n"
-            "          [--allow-tcp] [--seconds N]\n",
+            "          [--allow-tcp] [--attach-bind-any] [--seconds N]\n",
             argv0);
     fprintf(stderr,
             "  --listen PORT         jnet node listen port (0 = ephemeral)\n");
     fprintf(stderr,
             "  --attach-listen PORT  classic attachment TCP port (default 7610)\n");
+    fprintf(stderr,
+            "  --attach-bind-any     bind the attachment listener on all interfaces\n");
     fprintf(stderr,
             "  --connect HOST:PORT   bootstrap mesh peer (repeatable)\n");
     fprintf(stderr,
@@ -289,7 +291,12 @@ static void on_attach_state(void *ctx, const jnet_node_id *peer,
     jnet_attach_config cfg;
 
     (void)peer;
-    if (!established || gw->attach != NULL) {
+    if (!established) {
+        printf("attach link state: down\n");
+        fflush(stdout);
+        return;
+    }
+    if (gw->attach != NULL) {
         return;
     }
     cfg = jnet_attach_config_default();
@@ -302,6 +309,7 @@ static void on_attach_state(void *ctx, const jnet_node_id *peer,
     }
     gw->attach_ready = 1;
     printf("attachment link established\n");
+    fflush(stdout);
 }
 
 static void drop_incoming(attach_gateway *gw, size_t idx)
@@ -350,6 +358,8 @@ static void on_attach_close(void *ctx, const jnet_node_id *peer, int error)
     }
     /* jnet_tcp destroys the connection after this callback returns. */
     gw->conn = NULL;
+    printf("attach link closed (error=%d)\n", error);
+    fflush(stdout);
 }
 
 static void on_accept(void *ctx, jnet_socket socket)
@@ -372,6 +382,8 @@ static void on_accept(void *ctx, jnet_socket socket)
     cfg.on_close = on_attach_close;
     cfg.ctx = gw;
     if (jnet_tcp_conn_create(&cfg, socket, &gw->conn) != JNET_OK) {
+        printf("attach conn create failed\n");
+        fflush(stdout);
         jnet_socket_close(socket);
         return;
     }

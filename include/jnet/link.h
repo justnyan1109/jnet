@@ -18,9 +18,18 @@ extern "C" {
 #define JNET_LINK_VERSION          1u
 #define JNET_LINK_KEY_SIZE         32u
 #define JNET_LINK_NONCE_SIZE       12u
+#ifdef JNET_MCU
+/* The link layer keeps handshake and frame buffers on the stack in several
+ * places; the host-sized limits do not fit an MCU task stack. Classic
+ * X25519/Ed25519 handshakes are well below 4 KiB. */
+#define JNET_LINK_MAX_HANDSHAKE    4096u
+#define JNET_LINK_MAX_PAYLOAD      2048u
+#define JNET_LINK_MAX_FRAME        2304u
+#else
 #define JNET_LINK_MAX_HANDSHAKE    16384u
 #define JNET_LINK_MAX_PAYLOAD      67000u
 #define JNET_LINK_MAX_FRAME        67584u
+#endif
 
 typedef enum jnet_link_state {
     JNET_LINK_IDLE = 0,
