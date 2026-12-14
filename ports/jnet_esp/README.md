@@ -16,10 +16,12 @@ TUN, the HTTP API or the CLI tools.
 ```text
 ports/jnet_esp/
   CMakeLists.txt       ESP-IDF component
-  Kconfig              compile-time options
-  jnet_esp_port.c      time/random/NVS/identity glue
-  jnet_esp_socks.c     SOCKS5 server over lwIP
+  Kconfig              compile-time defaults
+  jnet_esp_port.c      Wi-Fi/lwIP bring-up, NVS identity
+  jnet_esp_config.c    runtime settings in NVS
+  jnet_esp_console.c   USB Serial/JTAG command console
   jnet_esp_attach.c    companion link + JATTACH + relay
+  jnet_esp_led.c       WS2812 status LED
 ```
 
 Core sources compiled into the component are the reduced set:
@@ -58,15 +60,33 @@ The on-board WS2812 (GPIO8 on DevKitC/C6-DevKit-N8) shows:
 | red | Wi-Fi/attachment error |
 
 `JNET_ESP_LED_ENABLED`, `JNET_ESP_LED_GPIO` and `JNET_ESP_LED_BRIGHTNESS`
-(percent, default 30) control it.
+(percent, default 10) control it. Brightness can be changed at runtime.
+
+## Runtime configuration
+
+The native USB Serial/JTAG console (115200 8N1) provides:
+
+| Command | Effect |
+|---|---|
+| `show` | print the current settings |
+| `wifi <ssid> [password]` | save Wi-Fi credentials (reboot to apply) |
+| `peer <ipv4> <port>` | save the companion peer (next reconnect) |
+| `brightness <1-100>` | set LED brightness immediately |
+| `allow inbound <on\|off>` | accept `jnet -> LAN` streams |
+| `allow tcp <on\|off>` | let inbound streams dial TCP |
+| `reboot` | restart the board |
+
+Everything is stored in NVS and survives reflashing; the Kconfig values are
+only the initial defaults. The password is kept in plaintext NVS for now, so
+NVS encryption is still on the hardening list.
 
 ## Status
 
 - host-side JATTACH, JEXIT, bridge, TCP relay and signed grants are tested;
 - `examples/esp32-hello` builds and links for ESP32-C6;
 - `examples/esp32-attach` builds and runs on the ESP32-C6-DevKit-N8: Wi-Fi
-  bring-up, NVS identity, status LED and the peer retry loop are verified on
-  hardware (2026-12-14);
+  bring-up, NVS identity, status LED, USB console and the peer retry loop are
+  verified on hardware (2026-12-14);
 - the SOCKS5 listener, SNTP-based grant clock and the persistent allowlist
   are still to be implemented.
 

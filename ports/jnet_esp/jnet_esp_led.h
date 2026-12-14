@@ -16,6 +16,8 @@ typedef enum jnet_esp_led_state {
 void jnet_esp_led_init(void);
 void jnet_esp_led_set(jnet_esp_led_state state);
 void jnet_esp_led_pulse(int tx);
+/* Runtime brightness override, 1..100 percent. */
+void jnet_esp_led_set_brightness(int percent);
 
 #ifdef __cplusplus
 }

@@ -6,6 +6,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_netif_ip_addr.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -14,6 +15,7 @@
 #include "sdkconfig.h"
 
 #include "jnet_esp.h"
+#include "jnet_esp_config.h"
 #include "jnet_esp_led.h"
 
 #define WIFI_CONNECTED_BIT BIT0
@@ -43,7 +45,10 @@ static void wifi_event(void *ctx, esp_event_base_t base, int32_t id,
         g_wifi_connected = 0;
         (void)esp_wifi_connect();
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
-        ESP_LOGI(TAG, "Wi-Fi connected");
+        const ip_event_got_ip_t *event = (const ip_event_got_ip_t *)data;
+
+        ESP_LOGI(TAG, "Wi-Fi connected, ip " IPSTR,
+                 IP2STR(&event->ip_info.ip));
         g_wifi_connected = 1;
         jnet_esp_led_set(JNET_ESP_LED_WIFI_OK);
         xEventGroupSetBits(g_wifi_events, WIFI_CONNECTED_BIT);
@@ -84,14 +89,17 @@ int jnet_esp_netif_start(void)
 int jnet_esp_wifi_start(void)
 {
     wifi_config_t wifi = {0};
+    const jnet_esp_settings *cfg = jnet_esp_settings_get();
     esp_netif_t *netif;
+    size_t ssid_len;
+    size_t password_len;
 
     jnet_esp_led_set(JNET_ESP_LED_WIFI_CONNECTING);
     if (jnet_esp_netif_start() != 0) {
         jnet_esp_led_set(JNET_ESP_LED_ERROR);
         return 0;
     }
-    if (strlen(CONFIG_JNET_ESP_WIFI_SSID) == 0) {
+    if (cfg->ssid[0] == 0) {
         ESP_LOGW(TAG, "Wi-Fi SSID is empty");
         jnet_esp_led_set(JNET_ESP_LED_ERROR);
         return 0;
@@ -111,14 +119,20 @@ int jnet_esp_wifi_start(void)
                                                wifi_event, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
                                                wifi_event, NULL));
-    snprintf((char *)wifi.sta.ssid, sizeof(wifi.sta.ssid), "%s",
-             CONFIG_JNET_ESP_WIFI_SSID);
-    snprintf((char *)wifi.sta.password, sizeof(wifi.sta.password), "%s",
-             CONFIG_JNET_ESP_WIFI_PASSWORD);
+    ssid_len = strlen(cfg->ssid);
+    if (ssid_len >= sizeof(wifi.sta.ssid)) {
+        ssid_len = sizeof(wifi.sta.ssid) - 1;
+    }
+    memcpy(wifi.sta.ssid, cfg->ssid, ssid_len);
+    password_len = strlen(cfg->password);
+    if (password_len >= sizeof(wifi.sta.password)) {
+        password_len = sizeof(wifi.sta.password) - 1;
+    }
+    memcpy(wifi.sta.password, cfg->password, password_len);
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi));
     ESP_ERROR_CHECK(esp_wifi_start());
-    ESP_LOGI(TAG, "Wi-Fi connecting to %s", CONFIG_JNET_ESP_WIFI_SSID);
+    ESP_LOGI(TAG, "Wi-Fi connecting to %s", cfg->ssid);
     {
         EventBits_t bits = xEventGroupWaitBits(
             g_wifi_events, WIFI_CONNECTED_BIT, pdFALSE, pdTRUE,

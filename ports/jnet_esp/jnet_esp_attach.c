@@ -10,6 +10,8 @@
 #include "sdkconfig.h"
 
 #include "jnet_esp.h"
+#include "jnet_esp_config.h"
+#include "jnet_esp_console.h"
 #include "jnet_esp_led.h"
 
 #define ESP_MAX_RELAYS 4
@@ -49,10 +51,11 @@ static int attach_open(void *ctx, jnet_attach_stream *stream, const char *host,
                        uint16_t port, const jnet_attach_grant *grant)
 {
     esp_attach *st = (esp_attach *)ctx;
+    const jnet_esp_settings *cfg = jnet_esp_settings_get();
     jnet_attach_socket *relay = NULL;
     size_t i;
 
-    if (!CONFIG_JNET_ESP_ALLOW_INBOUND || !CONFIG_JNET_ESP_ALLOW_TCP) {
+    if (!cfg->allow_inbound || !cfg->allow_tcp) {
         ESP_LOGW(TAG, "inbound %s:%u rejected by config", host,
                  (unsigned)port);
         return 0;
@@ -143,14 +146,14 @@ static jnet_status attach_connect(esp_attach *st)
 {
     jnet_tcp_conn_config ccfg;
     jnet_tcp_conn *conn = NULL;
+    const jnet_esp_settings *cfg = jnet_esp_settings_get();
     jnet_socket sock;
 
     sock = jnet_socket_create_tcp();
     if (sock == JNET_SOCKET_INVALID) {
         return JNET_ERR_IO;
     }
-    if (jnet_socket_connect(sock, CONFIG_JNET_ESP_PEER_HOST,
-                            CONFIG_JNET_ESP_PEER_PORT) != JNET_OK) {
+    if (jnet_socket_connect(sock, cfg->peer_host, cfg->peer_port) != JNET_OK) {
         jnet_socket_close(sock);
         return JNET_ERR_IO;
     }
@@ -178,9 +181,17 @@ static void attach_task(void *arg)
 {
     esp_attach *st = (esp_attach *)arg;
     jnet_reactor_config rcfg = jnet_reactor_config_default();
+    const jnet_esp_settings *cfg;
     size_t i;
 
     jnet_esp_led_init();
+    if (jnet_esp_netif_start() != 0) {
+        ESP_LOGE(TAG, "netif init failed");
+        jnet_esp_led_set(JNET_ESP_LED_ERROR);
+    }
+    jnet_esp_console_start();
+    cfg = jnet_esp_settings_get();
+    jnet_esp_led_set_brightness(cfg->led_brightness);
     if (jnet_esp_wifi_start() == 0) {
         ESP_LOGW(TAG, "starting without Wi-Fi, will keep retrying");
     }
@@ -198,7 +209,7 @@ static void attach_task(void *arg)
         vTaskDelete(NULL);
         return;
     }
-    if (strlen(CONFIG_JNET_ESP_PEER_HOST) == 0) {
+    if (cfg->peer_host[0] == 0) {
         ESP_LOGE(TAG, "peer host is empty");
         jnet_esp_led_set(JNET_ESP_LED_ERROR);
         vTaskDelete(NULL);
@@ -206,8 +217,8 @@ static void attach_task(void *arg)
     }
     for (;;) {
         if (st->conn == NULL && attach_connect(st) != JNET_OK) {
-            ESP_LOGW(TAG, "peer %s:%d unreachable, retrying",
-                     CONFIG_JNET_ESP_PEER_HOST, CONFIG_JNET_ESP_PEER_PORT);
+            ESP_LOGW(TAG, "peer %s:%u unreachable, retrying", cfg->peer_host,
+                     (unsigned)cfg->peer_port);
             jnet_esp_led_set(jnet_esp_wifi_connected()
                                  ? JNET_ESP_LED_WIFI_CONNECTING
                                  : JNET_ESP_LED_ERROR);

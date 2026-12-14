@@ -6,17 +6,40 @@ Builds the companion attachment endpoint:
 . "$HOME/esp/esp-idf/export.sh"
 cd examples/esp32-attach
 idf.py set-target esp32c6
-idf.py menuconfig   # Wi-Fi SSID/password, peer host/port
+idf.py menuconfig   # optional: compile-time defaults
 idf.py build
 ```
 
 The component lives at `ports/jnet_esp`; it is added with
 `EXTRA_COMPONENT_DIRS` by the example project.
 
-Set `CONFIG_JNET_ESP_PEER_HOST` to the full peer's IP (lwIP DNS is not used
-yet), and `CONFIG_JNET_ESP_PEER_PORT` to the peer's `--attach-listen` port.
-Inbound streams are rejected unless `JNET_ESP_ALLOW_INBOUND` and
-`JNET_ESP_ALLOW_TCP` are enabled and carry a valid signed JEXIT grant.
+`CONFIG_JNET_ESP_PEER_HOST`/`PORT` and the Wi-Fi credentials are only
+defaults: the USB console can rewrite them at runtime (see below).
+
+## USB console
+
+Open the native USB Serial/JTAG port (`COM6` on this board, 115200 8N1) and
+type `help`:
+
+```text
+show                       print current settings
+wifi <ssid> [password]     save Wi-Fi credentials
+peer <ipv4> <port>         save the companion peer
+brightness <1-100>         set LED brightness now
+allow inbound <on|off>     accept jnet -> LAN streams
+allow tcp <on|off>         let inbound streams dial TCP
+reboot                     restart the board
+```
+
+Settings are persisted in NVS, so they survive reflashing. Wi-Fi changes
+need `reboot`; peer changes apply on the next reconnect; brightness and the
+allow flags apply immediately. The console echoes typed characters and does
+not require a special terminal.
+
+`CONFIG_JNET_ESP_PEER_HOST` must be an IPv4 address (lwIP DNS is not used
+yet), and `CONFIG_JNET_ESP_PEER_PORT` is the peer's `--attach-listen` port.
+Inbound streams are rejected unless both allow flags are on and the JEXIT
+grant verifies.
 
 The on-board RGB LED reports status:
 
@@ -27,5 +50,7 @@ The on-board RGB LED reports status:
 - green flash: frame received;
 - red: error.
 
-The GPIO is `CONFIG_JNET_ESP_LED_GPIO` (default 8) and can be disabled with
-`CONFIG_JNET_ESP_LED_ENABLED=n`.
+The GPIO is `CONFIG_JNET_ESP_LED_GPIO` (default 8), the default brightness is
+`CONFIG_JNET_ESP_LED_BRIGHTNESS` (10%) and can be disabled with
+`CONFIG_JNET_ESP_LED_ENABLED=n`; use `brightness` in the console to change it
+without rebuilding.

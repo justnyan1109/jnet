@@ -36,6 +36,8 @@ set(JNET_SRCS
     "${JNET_ROOT}/third_party/ed25519/verify.c"
     "jnet_esp_port.c"
     "jnet_esp_attach.c"
+    "jnet_esp_config.c"
+    "jnet_esp_console.c"
     "jnet_esp_led.c"
     "led_strip_encoder.c"
 )

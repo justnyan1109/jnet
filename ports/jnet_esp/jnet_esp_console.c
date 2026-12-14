@@ -1,0 +1,313 @@
+#include "jnet_esp_console.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "esp_heap_caps.h"
+#include "esp_netif.h"
+#include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "jnet_esp_config.h"
+#include "jnet_esp_led.h"
+
+#define CONSOLE_LINE_MAX 160
+
+/* The socket layer only takes numeric IPv4, so validate it here instead of
+ * pulling in more lwIP headers for inet_pton(). */
+static int is_ipv4(const char *text)
+{
+    int part = 0;
+    int value = 0;
+    int digits = 0;
+    const char *p = text;
+
+    for (;;) {
+        if (*p >= '0' && *p <= '9') {
+            value = value * 10 + (*p - '0');
+            if (value > 255 || ++digits > 3) {
+                return 0;
+            }
+            ++p;
+            continue;
+        }
+        if (*p == '.' || *p == 0) {
+            if (digits == 0) {
+                return 0;
+            }
+            ++part;
+            if (*p == 0) {
+                break;
+            }
+            if (part == 4) {
+                return 0;
+            }
+            value = 0;
+            digits = 0;
+            ++p;
+            continue;
+        }
+        return 0;
+    }
+    return part == 4;
+}
+
+static void prompt(void)
+{
+    printf("jnet> ");
+}
+
+static void print_settings(void)
+{
+    const jnet_esp_settings *s = jnet_esp_settings_get();
+    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_netif_ip_info_t info;
+
+    printf("ssid:        %s\r\n", s->ssid[0] != 0 ? s->ssid : "(unset)");
+    printf("password:    %s\r\n", s->password[0] != 0 ? "(set)" : "(unset)");
+    printf("peer:        %s:%u\r\n",
+           s->peer_host[0] != 0 ? s->peer_host : "(unset)",
+           (unsigned)s->peer_port);
+    if (netif != NULL && esp_netif_get_ip_info(netif, &info) == ESP_OK &&
+        info.ip.addr != 0) {
+        printf("ip:          " IPSTR "\r\n", IP2STR(&info.ip));
+    } else {
+        printf("ip:          (none)\r\n");
+    }
+    printf("brightness:  %u%%\r\n", (unsigned)s->led_brightness);
+    printf("allow in:    %s\r\n", s->allow_inbound ? "on" : "off");
+    printf("allow tcp:   %s\r\n", s->allow_tcp ? "on" : "off");
+    printf("free heap:   %u bytes\r\n",
+           (unsigned)esp_get_free_heap_size());
+}
+
+static void save_note(const jnet_esp_settings *s)
+{
+    if (jnet_esp_settings_save(s) != 0) {
+        printf("error: could not save settings\r\n");
+        return;
+    }
+    printf("saved\r\n");
+}
+
+static void cmd_wifi(char *args)
+{
+    jnet_esp_settings s = *jnet_esp_settings_get();
+    char *password;
+    char *ssid = args;
+
+    while (*ssid == ' ') {
+        ++ssid;
+    }
+    password = strchr(ssid, ' ');
+    if (password != NULL) {
+        *password++ = 0;
+        while (*password == ' ') {
+            ++password;
+        }
+    }
+    if (*ssid == 0) {
+        printf("usage: wifi <ssid> [password]\r\n");
+        return;
+    }
+    snprintf(s.ssid, sizeof(s.ssid), "%s", ssid);
+    snprintf(s.password, sizeof(s.password), "%s",
+             password != NULL ? password : "");
+    save_note(&s);
+    printf("reboot to apply the new Wi-Fi settings\r\n");
+}
+
+static void cmd_peer(char *args)
+{
+    jnet_esp_settings s = *jnet_esp_settings_get();
+    char *host = args;
+    char *port_text;
+    char *end;
+    long port;
+
+    while (*host == ' ') {
+        ++host;
+    }
+    port_text = strchr(host, ' ');
+    if (port_text != NULL) {
+        *port_text++ = 0;
+        while (*port_text == ' ') {
+            ++port_text;
+        }
+    }
+    if (*host == 0 || port_text == NULL || *port_text == 0) {
+        printf("usage: peer <ipv4> <port>\r\n");
+        return;
+    }
+    port = strtol(port_text, &end, 10);
+    if (*end != 0 || port < 1 || port > 65535) {
+        printf("error: port must be 1..65535\r\n");
+        return;
+    }
+    if (!is_ipv4(host)) {
+        printf("error: host must be an IPv4 address\r\n");
+        return;
+    }
+    snprintf(s.peer_host, sizeof(s.peer_host), "%s", host);
+    s.peer_port = (uint16_t)port;
+    save_note(&s);
+    printf("reboot to apply the new peer\r\n");
+}
+
+static void cmd_brightness(char *args)
+{
+    jnet_esp_settings s = *jnet_esp_settings_get();
+    char *end;
+    long value = strtol(args, &end, 10);
+
+    if (end == args || *end != 0 || value < 1 || value > 100) {
+        printf("usage: brightness <1-100>\r\n");
+        return;
+    }
+    s.led_brightness = (uint8_t)value;
+    if (jnet_esp_settings_save(&s) != 0) {
+        printf("error: could not save settings\r\n");
+        return;
+    }
+    jnet_esp_led_set_brightness((int)value);
+    printf("brightness = %ld%%\r\n", value);
+}
+
+static int parse_on_off(const char *text, int *value)
+{
+    if (strcmp(text, "on") == 0) {
+        *value = 1;
+        return 1;
+    }
+    if (strcmp(text, "off") == 0) {
+        *value = 0;
+        return 1;
+    }
+    return 0;
+}
+
+static void cmd_allow(char *args)
+{
+    jnet_esp_settings s = *jnet_esp_settings_get();
+    char *what = args;
+    char *value_text;
+    int value;
+
+    while (*what == ' ') {
+        ++what;
+    }
+    value_text = strchr(what, ' ');
+    if (value_text != NULL) {
+        *value_text++ = 0;
+        while (*value_text == ' ') {
+            ++value_text;
+        }
+    }
+    if (value_text == NULL || !parse_on_off(value_text, &value)) {
+        printf("usage: allow <inbound|tcp> <on|off>\r\n");
+        return;
+    }
+    if (strcmp(what, "inbound") == 0) {
+        s.allow_inbound = (uint8_t)value;
+    } else if (strcmp(what, "tcp") == 0) {
+        s.allow_tcp = (uint8_t)value;
+    } else {
+        printf("usage: allow <inbound|tcp> <on|off>\r\n");
+        return;
+    }
+    save_note(&s);
+}
+
+static void dispatch(char *line)
+{
+    char *args = strchr(line, ' ');
+    char *end;
+
+    if (args != NULL) {
+        *args++ = 0;
+        while (*args == ' ') {
+            ++args;
+        }
+    } else {
+        args = line + strlen(line);
+    }
+    end = args + strlen(args);
+    while (end > args && (end[-1] == ' ' || end[-1] == '\t')) {
+        *--end = 0;
+    }
+
+    if (strcmp(line, "help") == 0 || strcmp(line, "?") == 0) {
+        printf("commands:\r\n");
+        printf("  show                       print current settings\r\n");
+        printf("  wifi <ssid> [password]     save Wi-Fi credentials\r\n");
+        printf("  peer <ipv4> <port>         save the companion peer\r\n");
+        printf("  brightness <1-100>         set LED brightness now\r\n");
+        printf("  allow inbound <on|off>     accept jnet -> LAN streams\r\n");
+        printf("  allow tcp <on|off>         let inbound streams dial TCP\r\n");
+        printf("  reboot                     restart the board\r\n");
+        printf("settings live in NVS: Wi-Fi and peer apply after reboot\r\n");
+    } else if (strcmp(line, "show") == 0) {
+        print_settings();
+    } else if (strcmp(line, "wifi") == 0) {
+        cmd_wifi(args);
+    } else if (strcmp(line, "peer") == 0) {
+        cmd_peer(args);
+    } else if (strcmp(line, "brightness") == 0) {
+        cmd_brightness(args);
+    } else if (strcmp(line, "allow") == 0) {
+        cmd_allow(args);
+    } else if (strcmp(line, "reboot") == 0) {
+        printf("rebooting\r\n");
+        vTaskDelay(pdMS_TO_TICKS(50));
+        esp_restart();
+    } else if (*line != 0) {
+        printf("unknown command: %s (try 'help')\r\n", line);
+    }
+}
+
+static void console_task(void *arg)
+{
+    char line[CONSOLE_LINE_MAX];
+    size_t len = 0;
+    int ch;
+
+    (void)arg;
+    setvbuf(stdout, NULL, _IONBF, 0);
+    printf("\r\njnet console ready, type 'help'\r\n");
+    prompt();
+    for (;;) {
+        ch = getchar();
+        if (ch == EOF) {
+            vTaskDelay(pdMS_TO_TICKS(20));
+            continue;
+        }
+        if (ch == '\r' || ch == '\n') {
+            printf("\r\n");
+            if (len > 0) {
+                line[len] = 0;
+                dispatch(line);
+                len = 0;
+            }
+            prompt();
+            continue;
+        }
+        if (ch == 0x08 || ch == 0x7f) {
+            if (len > 0) {
+                --len;
+                printf("\b \b");
+            }
+            continue;
+        }
+        if (ch >= 0x20 && ch < 0x7f && len + 1 < sizeof(line)) {
+            line[len++] = (char)ch;
+            putchar(ch);
+        }
+    }
+}
+
+void jnet_esp_console_start(void)
+{
+    (void)xTaskCreate(console_task, "jnet_console", 4096, NULL, 3, NULL);
+}

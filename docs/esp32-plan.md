@@ -253,8 +253,10 @@ peer'у с target `host:port`. Peer решает:
   ChaCha20-Poly1305, SHA-256, HKDF) + host link test — **сделано**;
 - `examples/esp32-hello` и `ports/jnet_esp` scaffold — **сделано**;
 - ESP-IDF component: link + JATTACH + lwIP TCP dial — **собирается**;
-- status LED: Wi-Fi/attach/error + TX/RX pulses;
-- SOCKS5 listener и реальная прошивка/проверка на железе — дальше.
+- status LED: Wi-Fi/attach/error + TX/RX pulses, яркость 10% (настраивается);
+- USB Serial/JTAG console: `wifi`/`peer`/`brightness`/`allow`/`show` в NVS —
+  **сделано**;
+- SOCKS5 listener и проверка attach на двух узлах — дальше.
 
 ## Режимы
 

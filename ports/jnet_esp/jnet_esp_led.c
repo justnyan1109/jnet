@@ -15,7 +15,6 @@
 #define LED_RESOLUTION_HZ 10000000u
 #define LED_TASK_MS       50u
 #define LED_PULSE_MS      80u
-#define LED_BRIGHTNESS    CONFIG_JNET_ESP_LED_BRIGHTNESS
 
 static const char *TAG = "jnet-led";
 static rmt_channel_handle_t g_chan;
@@ -23,11 +22,12 @@ static rmt_encoder_handle_t g_encoder;
 static volatile jnet_esp_led_state g_state = JNET_ESP_LED_OFF;
 static volatile int g_pulse_tx;
 static volatile int64_t g_pulse_until_us;
+static volatile int g_brightness = CONFIG_JNET_ESP_LED_BRIGHTNESS;
 static uint8_t g_pixels[3];
 
 static uint8_t led_scale(uint8_t value)
 {
-    return (uint8_t)(((unsigned)value * LED_BRIGHTNESS) / 100u);
+    return (uint8_t)(((unsigned)value * (unsigned)g_brightness) / 100u);
 }
 
 static void led_write(uint8_t r, uint8_t g, uint8_t b)
@@ -139,4 +139,14 @@ void jnet_esp_led_pulse(int tx)
 {
     g_pulse_tx = tx != 0;
     g_pulse_until_us = esp_timer_get_time() + LED_PULSE_MS * 1000;
+}
+
+void jnet_esp_led_set_brightness(int percent)
+{
+    if (percent < 1) {
+        percent = 1;
+    } else if (percent > 100) {
+        percent = 100;
+    }
+    g_brightness = percent;
 }
