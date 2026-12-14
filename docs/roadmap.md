@@ -9,7 +9,7 @@
 Текущая линия:
 
 ```text
-0.2.9
+0.3.0-dev (Unreleased)
 ```
 
 Последний стабильный релиз:
@@ -22,19 +22,20 @@ v0.2.9
 
 | Часть | Файлов | Строк |
 |---|---:|---:|
-| `src/` | 77 | ~37 400 |
-| `include/` | 36 | ~3 300 |
-| `tests/` | 75 | ~13 700 |
+| `src/` | 75 | ~30 000 |
+| `include/` | 36 | ~3 400 |
+| `tests/` | 75 | ~14 600 |
 | `fuzz/` | 8 | ~470 |
-| `tools/` | 10 | ~6 700 |
+| `tools/` | 11 | ~6 800 |
 
-Публичный API: около 370 `JNET_API` объявлений.
+Публичный API: около 374 `JNET_API` объявлений.
 
 Тесты:
 
-- 55 быстрых;
-- 68 полных на Linux;
-- 57 на Windows (с IOCP-вариантами);
+- 62 быстрых;
+- 75 полных на Linux;
+- 64 на Windows (с IOCP-вариантами);
+- ASan/UBSan: 62/62;
 - fuzz-цели для wire, route, link, session, JSON, Ironwood, node channel,
   STUN.
 
@@ -53,13 +54,15 @@ CI:
 
 - TCP-линки с mutual auth;
 - `jnet_transport_ops` и TCP-адаптер;
-- reliable UDP: фрагментация, ACK, retransmit, дубли, reorder;
+- reliable UDP: фрагментация, ACK/SACK, retransmit, дубли, reorder;
+- UDP ACK агрегируется и аутентифицируется HMAC-тегом link-ключа;
 - listener STUN и `--stun-server`;
 - candidate signaling;
 - manual и auto punching;
+- candidate-pair state machine с per-pair deadline;
 - multi-candidate очередь с priority;
-- RELAY fallback;
-- счётчики транспорта и NAT.
+- детерминированный RELAY fallback после direct-пар;
+- счётчики транспорта, пар и NAT.
 
 ### Маршрутизация
 
@@ -89,43 +92,26 @@ CI:
 - `/v1/policy`, `/v1/config`, `/v1/candidates`, `/v1/transport`;
 - policy/settings/candidate/transport клиенты в `jnetctl`;
 - `jnet_app` — фасад приложения (reactor, узел, listener, poll, каналы,
-  явные пути, потоки, карта, route checks);
+  batch, явные пути, потоки, карта, route checks);
+- channel batching: 8×32B в одном frame — 72.9 B/msg;
+- `disable_route_ack` для small-message трафика;
 - `jnet_node_poll()` и очередь ответов из callbacks;
-- live-панель с Bearer-токенами для отдельных API.
+- live-панель с Bearer-токенами для отдельных API;
+- strict CLI parsing во всех tools.
 
 ## 3. Главные архитектурные риски
 
-### R1. `node.c` стал монолитом
+### R1. `node.c` стал монолитом — закрыто
 
-`src/node/node.c` — около 177 КБ и содержит:
+`node.c` разложен на модули: `node_stream`, `node_session`, `node_policy`,
+`node_nat`, `node_delivery`, `node_map`, `node_link`, `node_ingress`,
+`node_control`, `node_event`, `node_config`, `node_getters`, `node_lifecycle`,
+`node_route`, `node_tick`, `node_rate`, `node_channel` и общий
+`node_internal.h`.
 
-- линки и transport callbacks;
-- stream;
-- sessions;
-- policy;
-- NAT candidates;
-- key cache;
-- map events;
-- API control responses.
-
-Риск: сложно менять, высокий conflict-rate, тяжёлые тесты, случайные
-регрессии.
-
-Решение: вынести в отдельные внутренние модули:
-
-```text
-src/node/node_stream.c
-src/node/node_session.c
-src/node/node_policy.c
-src/node/node_nat.c
-src/node/node_gossip.c
-src/node/node_internal.h
-```
-
-Сделано: `node_internal.h`, `node_nat.c`, `node_stream.c`,
-`node_delivery.c`, `node_session.c`, `node_policy.c`, `node_map.c`,
-`node_link.c`, `node_control.c` и `node_event.c`. `node.c` уменьшился с
-~5.6k до ~1.5k строк. Остались create/destroy, tick и публичные getters.
+`node.c` уменьшился с ~5.6k строк/~177 КБ до 859 строк/~24 КБ. Остались
+app ingress, dispatch, raw queue и публичные обёртки; дальнейшее дробление
+не срочно.
 
 ### R2. Нет единой ABI-политики
 
@@ -183,28 +169,15 @@ direct candidates, priority/rank, relay только после исчерпан
 `jnet_node_nat_peer_state()` и `jnet_node_candidate_list()` для UI. Осталось:
 TURN и полный ICE checklist (foundation, controlling/controlled).
 
-### R4. UDP reliability ограничен
+### R4. UDP reliability — закрыто в рамках small-link профиля
 
-UDP-адаптер сейчас фактически send-one-message-at-a-time с cumulative ACK:
+UDP-адаптер держит окно сообщений в полёте, ACK несёт additive SACK bitmap и
+агрегируется с задержкой 2 мс. ACK аутентифицируется HMAC-тегом, поэтому
+on-path spoofing не освобождает очередь.
 
-- нет window > 1 на уровне сообщений;
-- нет SACK на уровне UDP-адаптера;
-- нет congestion control;
-- throughput зависит от RTT.
-
-Риск: WAN-производительность ниже ожидаемой.
-
-Решение: либо добавить окно/SACK/pacing в UDP-адаптер, либо явно
-задокументировать, что UDP-транспорт оптимизирован под контрольные сообщения
-и небольшие линки, а большие потоки должны идти через TCP/QUIC.
-
-Сделано: устранён разрыв link-счётчика при переполнении UDP-окна. Раньше
-кадр шифровался, не помещался в очередь, а повтор шифровался с новым
-счётчиком; peer видел gap и рвал линк. Теперь `AGAIN` возвращается до
-шифрования. Окно из 8 сообщений держится в полёте целиком, а не по одному;
-ACK несёт additive SACK bitmap, поэтому out-of-order сообщения не
-переотправляются. Pacing/congestion control сознательно не добавляем:
-UDP остаётся для control/small-link трафика, большие потоки — TCP/QUIC.
+Pacing/congestion control сознательно не добавляем: UDP остаётся для
+control/small-link трафика, большие потоки идут через TCP/QUIC. Это
+зафиксировано в `docs/guide/transport.md`.
 
 ### R5. QUIC: провайдер есть, нужна эксплуатация
 
@@ -273,8 +246,9 @@ Acceptance:
 - все тесты проходят 3 раза подряд на Windows и Linux;
 - публичная документация по ABI.
 
-Сделано: `node.c` ~44 КБ, Linux 3x и Windows 3x зелёные, ABI-документация
-есть.
+Сделано: `node.c` ~24 КБ, Linux 3x и Windows 3x зелёные, ABI-документация
+есть. Дополнительно: каналы/batch, authenticated ACK, pair state machine,
+strict CLI, ASan/UBSan 62/62.
 
 ### Этап 0.4 — транспорт и NAT
 

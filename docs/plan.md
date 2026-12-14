@@ -6,9 +6,9 @@
 Стратегический уровень и архитектурные риски вынесены в
 [roadmap.md](roadmap.md).
 
-## Статус на 2026-12-12
+## Статус на 2026-12-14
 
-Сделано в `plan-a-foundation`:
+Сделано в `plan-a-foundation` и ветке `dev`:
 
 - полный набор настроек в JSON-конфиге;
 - `jnet config check/show`;
@@ -42,6 +42,13 @@
 - `jnet_node_punch()` и `jnet_node_punch_peer()` для manual NAT punching
   с role-выбором по `node_id`;
 - multi-candidate очередь и RELAY fallback через обычный линк к relay;
+- candidate-pair state machine: WAITING/CHECKING/FAILED/SUCCEEDED,
+  per-pair deadline и детерминированный relay после direct-пар;
+- `jnet_node_candidate_list()` и метрики `pairs_{started,succeeded,failed}`;
+- channel batching и `disable_route_ack` для small-message трафика;
+- authenticated UDP ACK (8-byte HMAC) и агрегация ACK 2 мс;
+- strict CLI parsing во всех tools;
+- `node.c` разложен на module-файлы (859 строк);
 - встроенный QUIC-провайдер на ngtcp2 и реестр внешних providers;
 - ограничения NAT описаны в `docs/guide/nat.md`;
 - релизы `v0.2.0`, `v0.2.0-dev`, `v0.2.1`, `v0.2.2`, `v0.2.3`, `v0.2.4`,

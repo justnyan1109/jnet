@@ -61,7 +61,7 @@ static uint16_t closed_port(void)
     return port;
 }
 
-int main(void)
+static int run_case(jnet_transport_kind transport)
 {
     jnet_identity_config idcfg = jnet_identity_config_default();
     jnet_reactor_config rcfg = jnet_reactor_config_default();
@@ -73,7 +73,6 @@ int main(void)
     jnet_node *node_r = NULL;
     jnet_node_candidate_info info;
     jnet_node_nat_stats stats;
-    uint16_t port_a = 0;
     uint16_t port_r = 0;
     uint16_t dead = closed_port();
     uint8_t payload[64];
@@ -81,8 +80,6 @@ int main(void)
     jnet_time_ms now = 1000;
     int i;
 
-    CHECK(jnet_net_init() == JNET_OK);
-    CHECK(jnet_crypto_init() == JNET_OK);
     for (i = 0; i < 3; ++i) {
         CHECK(jnet_identity_generate(&ids[i], &idcfg) == JNET_OK);
     }
@@ -91,15 +88,17 @@ int main(void)
 
     cfg = jnet_node_config_default(&ids[0]);
     cfg.reactor = reactor_a;
+    cfg.transport = transport;
     cfg.auto_punch = 1;
     CHECK(jnet_node_create(&cfg, &node_a) == JNET_OK);
     cfg = jnet_node_config_default(&ids[2]);
     cfg.reactor = reactor_r;
+    cfg.transport = transport;
     CHECK(jnet_node_create(&cfg, &node_r) == JNET_OK);
 
-    CHECK(jnet_node_listen(node_a, 0, &port_a) == JNET_OK);
+    CHECK(jnet_node_listen(node_a, 0, NULL) == JNET_OK);
     CHECK(jnet_node_listen(node_r, 0, &port_r) == JNET_OK);
-    CHECK(port_a != 0 && port_r != 0);
+    CHECK(port_r != 0);
     CHECK(jnet_node_tick(node_a, now) == JNET_OK);
     CHECK(jnet_node_tick(node_r, now) == JNET_OK);
 
@@ -171,6 +170,17 @@ int main(void)
     jnet_reactor_destroy(reactor_a);
     for (i = 0; i < 3; ++i) {
         jnet_identity_clear(&ids[i]);
+    }
+    return 0;
+}
+
+int main(void)
+{
+    CHECK(jnet_net_init() == JNET_OK);
+    CHECK(jnet_crypto_init() == JNET_OK);
+    if (run_case(JNET_TRANSPORT_TCP) != 0 ||
+        run_case(JNET_TRANSPORT_UDP) != 0) {
+        return 1;
     }
     jnet_net_cleanup();
     printf("node nat pairs ok\n");
