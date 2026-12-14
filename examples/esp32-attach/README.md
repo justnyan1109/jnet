@@ -29,6 +29,8 @@ ntp <server>               set the SNTP server
 brightness <1-100>         set LED brightness now
 allow inbound <on|off>     accept jnet -> LAN streams
 allow tcp <on|off>         let inbound streams dial TCP
+grant add|del <hex>        allowlist an Ed25519 grant issuer
+grant list|clear           show or clear issuers
 reboot                     restart the board
 ```
 

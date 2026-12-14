@@ -38,6 +38,7 @@ set(JNET_SRCS
     "jnet_esp_attach.c"
     "jnet_esp_config.c"
     "jnet_esp_console.c"
+    "jnet_esp_grants.c"
     "jnet_esp_socks.c"
     "jnet_esp_led.c"
     "led_strip_encoder.c"

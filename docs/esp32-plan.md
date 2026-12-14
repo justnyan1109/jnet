@@ -265,7 +265,10 @@ peer'у с target `host:port`. Peer решает:
 - SOCKS5 listener (`LAN → jnet`) поверх JATTACH, IPv4 CONNECT — **сделано**;
 - проверено на железе: `ssh` через ESP до OrangePi (`192.168.10.1`) и до
   VPS (`82.146.48.65:1489`) — **работает**;
-- persistent allowlist/grant cache и NVS-шифрование — дальше.
+- grant'ы `jnet → LAN`: привязка к target/port, allowlist Ed25519-ключей
+  в NVS (`grant add/list/del/clear`), replay-cache на 32 записи — **код
+  готов**, проверка на плате после переподключения;
+- NVS-шифрование и персистентный replay-cache — дальше.
 
 ## Режимы
 

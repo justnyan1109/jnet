@@ -21,6 +21,7 @@ ports/jnet_esp/
   jnet_esp_config.c    runtime settings in NVS
   jnet_esp_console.c   USB Serial/JTAG command console
   jnet_esp_attach.c    companion link + JATTACH + relay
+  jnet_esp_grants.c    issuer allowlist + replay cache in NVS
   jnet_esp_socks.c     SOCKS5 listener over JATTACH
   jnet_esp_led.c       WS2812 status LED
 ```
@@ -87,6 +88,8 @@ The native USB Serial/JTAG console (115200 8N1) provides:
 | `brightness <1-100>` | set LED brightness immediately |
 | `allow inbound <on\|off>` | accept `jnet -> LAN` streams |
 | `allow tcp <on\|off>` | let inbound streams dial TCP |
+| `grant add\|del <hex>` | allowlist/remove an Ed25519 grant issuer |
+| `grant list\|clear` | show or clear allowlisted issuers |
 | `reboot` | restart the board |
 
 Everything is stored in NVS and survives reflashing; the Kconfig values are
@@ -112,6 +115,30 @@ The link uses the poll/readiness reactor on the ESP
 (`use_readiness = 1`); the completion `io_poll` path stalled the attach
 task after the handshake.
 
+## Grants for jnet -> LAN
+
+`jnet_attach_grant_verify()` only checks that a grant is correctly signed
+by the key it carries; the grant is self-signed, so it proves nothing on
+its own. Before dialing, the ESP now also requires:
+
+- the grant target and port to match the requested stream;
+- the signing key to be in the NVS issuer allowlist (up to 8 keys);
+- a fresh timestamp and an unseen `(issuer, nonce, timestamp)` triple
+  (32-entry replay cache).
+
+Provision an issuer from the console with its 64-hex-character Ed25519
+public key:
+
+```text
+grant add 89975bc4ac3fffe4bf01501d0fde19f54be441bd2de39ccf9d5152cc77c3eb43
+grant list
+grant del <hex>
+grant clear
+```
+
+Inbound streams are still disabled unless `allow inbound on` and
+`allow tcp on` are set.
+
 ## Status
 
 - host-side JATTACH, JEXIT, bridge, TCP relay and signed grants are tested;
@@ -122,7 +149,9 @@ task after the handshake.
 - SOCKS5 over JATTACH relays real SSH sessions from the LAN through the
   companion peer (verified against an OrangePi and a VPS);
 - SNTP keeps the grant clock in sync after DHCP;
-- the persistent grant allowlist and NVS encryption are still to be
+- grants for `jnet -> LAN` are bound to the target and require an
+  allowlisted issuer plus a replay check;
+- NVS encryption and a persistent replay cache are still to be
   implemented.
 
 ## Build

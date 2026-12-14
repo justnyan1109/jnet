@@ -13,6 +13,7 @@
 
 #include "jnet_esp.h"
 #include "jnet_esp_config.h"
+#include "jnet_esp_grants.h"
 #include "jnet_esp_led.h"
 #include "jnet_esp_socks.h"
 
@@ -84,6 +85,8 @@ static void print_settings(void)
            s->socks_port == 0 ? " (disabled)"
                               : (jnet_esp_socks_active() ? " (listening)"
                                                          : " (not listening)"));
+    printf("grants:      %u issuer(s)\r\n",
+           (unsigned)jnet_esp_grants_count());
     printf("brightness:  %u%%\r\n", (unsigned)s->led_brightness);
     {
         time_t now = time(NULL);
@@ -237,6 +240,94 @@ static int parse_on_off(const char *text, int *value)
     return 0;
 }
 
+static int hex_nibble(char c)
+{
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
+static int parse_hex32(const char *text, uint8_t out[32])
+{
+    size_t i;
+
+    if (strlen(text) != 64u) {
+        return -1;
+    }
+    for (i = 0; i < 32u; ++i) {
+        int hi = hex_nibble(text[i * 2u]);
+        int lo = hex_nibble(text[i * 2u + 1u]);
+
+        if (hi < 0 || lo < 0) {
+            return -1;
+        }
+        out[i] = (uint8_t)((hi << 4) | lo);
+    }
+    return 0;
+}
+
+static void print_hex32(const uint8_t pk[32])
+{
+    size_t i;
+
+    for (i = 0; i < 32u; ++i) {
+        printf("%02x", pk[i]);
+    }
+}
+
+static void cmd_grant(char *args)
+{
+    uint8_t pk[32];
+    char *what = args;
+    char *value;
+    size_t i;
+
+    while (*what == ' ') {
+        ++what;
+    }
+    if (strcmp(what, "list") == 0) {
+        printf("%u allowlisted issuer(s)\r\n",
+               (unsigned)jnet_esp_grants_count());
+        for (i = 0; i < jnet_esp_grants_count(); ++i) {
+            print_hex32(jnet_esp_grants_at(i));
+            printf("\r\n");
+        }
+        return;
+    }
+    if (strcmp(what, "clear") == 0) {
+        printf("%s", jnet_esp_grants_clear() == 0 ? "allowlist cleared\r\n"
+                                                  : "clear failed\r\n");
+        return;
+    }
+    value = strchr(what, ' ');
+    if (value != NULL) {
+        *value++ = 0;
+        while (*value == ' ') {
+            ++value;
+        }
+    }
+    if (value == NULL || parse_hex32(value, pk) != 0) {
+        printf("usage: grant add|del <64 hex chars>, grant list|clear\r\n");
+        return;
+    }
+    if (strcmp(what, "add") == 0) {
+        printf("%s", jnet_esp_grants_add(pk) == 0 ? "issuer added\r\n"
+                                                  : "add failed (list full?)\r\n");
+    } else if (strcmp(what, "del") == 0) {
+        printf("%s", jnet_esp_grants_remove(pk) == 0 ? "issuer removed\r\n"
+                                                     : "remove failed\r\n");
+    } else {
+        printf("usage: grant add|del <64 hex chars>, grant list|clear\r\n");
+    }
+}
+
 static void cmd_allow(char *args)
 {
     jnet_esp_settings s = *jnet_esp_settings_get();
@@ -294,6 +385,8 @@ static void dispatch(char *line)
         printf("  peer <ipv4> <port>         save the companion peer\r\n");
         printf("  ntp <server>               set the SNTP server\r\n");
         printf("  socks <port>               SOCKS5 listen port (0 disables)\r\n");
+        printf("  grant add|del <hex>        allowlist an Ed25519 issuer\r\n");
+        printf("  grant list|clear           show or clear issuers\r\n");
         printf("  brightness <1-100>         set LED brightness now\r\n");
         printf("  allow inbound <on|off>     accept jnet -> LAN streams\r\n");
         printf("  allow tcp <on|off>         let inbound streams dial TCP\r\n");
@@ -309,6 +402,8 @@ static void dispatch(char *line)
         cmd_ntp(args);
     } else if (strcmp(line, "socks") == 0) {
         cmd_socks(args);
+    } else if (strcmp(line, "grant") == 0) {
+        cmd_grant(args);
     } else if (strcmp(line, "brightness") == 0) {
         cmd_brightness(args);
     } else if (strcmp(line, "allow") == 0) {

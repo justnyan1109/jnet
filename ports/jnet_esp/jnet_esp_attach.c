@@ -12,6 +12,7 @@
 #include "jnet_esp.h"
 #include "jnet_esp_config.h"
 #include "jnet_esp_console.h"
+#include "jnet_esp_grants.h"
 #include "jnet_esp_led.h"
 #include "jnet_esp_socks.h"
 
@@ -73,6 +74,24 @@ static int attach_open(void *ctx, jnet_attach_stream *stream, const char *host,
                                  (jnet_time_ms)time(NULL) * 1000u,
                                  60000u) != JNET_OK) {
         ESP_LOGW(TAG, "inbound %s:%u rejected: missing/invalid grant", host,
+                 (unsigned)port);
+        return 0;
+    }
+    /* A valid signature alone proves nothing: the grant is self-signed.
+     * Bind it to this exact target and require an allowlisted issuer. */
+    if (strcmp(grant->target, host) != 0 || grant->port != port) {
+        ESP_LOGW(TAG, "inbound %s:%u rejected: grant target mismatch", host,
+                 (unsigned)port);
+        return 0;
+    }
+    if (!jnet_esp_grants_allowed(grant->subject_pk)) {
+        ESP_LOGW(TAG, "inbound %s:%u rejected: issuer not allowlisted", host,
+                 (unsigned)port);
+        return 0;
+    }
+    if (jnet_esp_grants_replay(grant->subject_pk, grant->nonce,
+                               grant->timestamp_ms)) {
+        ESP_LOGW(TAG, "inbound %s:%u rejected: replayed grant", host,
                  (unsigned)port);
         return 0;
     }
