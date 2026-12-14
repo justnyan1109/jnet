@@ -258,7 +258,11 @@ peer'у с target `host:port`. Peer решает:
   **сделано**;
 - attach-link на железе: ESP ↔ `jnet-attach`, handshake classic, 64 КБ стек
   задачи, link-лимиты MCU (4 КБ handshake / 2 КБ payload) — **работает**;
-- согласование max payload в handshake и SOCKS5 listener — дальше.
+- согласование `max_payload` в HELLO/ACCEPT (v2) и нарезка в
+  `jnet_tcp_conn_send` — **сделано**, есть тест;
+- SNTP после DHCP (`ntp <server>` в консоли), inbound grant'ы требуют
+  синхронизированные часы — **сделано**;
+- SOCKS5 listener для `LAN → jnet` — следующий шаг.
 
 ## Режимы
 

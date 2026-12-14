@@ -30,6 +30,9 @@ extern "C" {
 #define JNET_LINK_MAX_PAYLOAD      67000u
 #define JNET_LINK_MAX_FRAME        67584u
 #endif
+/* Largest payload any peer may advertise, independent of the local limit.
+ * The effective send size is min(local, peer). */
+#define JNET_LINK_MAX_PAYLOAD_WIRE 67000u
 
 typedef enum jnet_link_state {
     JNET_LINK_IDLE = 0,
@@ -67,6 +70,9 @@ JNET_API jnet_status jnet_link_create(const jnet_link_config *config,
                                       jnet_link **out);
 JNET_API void jnet_link_destroy(jnet_link *link);
 JNET_API jnet_link_state jnet_link_get_state(const jnet_link *link);
+/* Largest plaintext accepted for one frame: the local limit capped by the
+ * peer's advertised limit. 0 means "no link". */
+JNET_API size_t jnet_link_max_send(const jnet_link *link);
 
 JNET_API jnet_status jnet_link_start(jnet_link *link,
                                      uint8_t *out, size_t *out_len);

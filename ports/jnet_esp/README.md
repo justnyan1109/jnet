@@ -49,12 +49,13 @@ third_party/ed25519/*.c
 ## Memory
 
 `JNET_MCU` also shrinks the link layer: 4 KiB handshake, 2 KiB payload and a
-2304-byte frame. The host keeps the 16 KiB/67 KiB limits. The attach task
-uses a 64 KiB stack because the link handshake keeps a `jnet_identity`
-(~15 KiB) and frame buffers on the stack; the system event task needs at
-least 6144 bytes for the DHCP IP event. The link payload limit is not
-negotiated yet, so a peer must keep its frames within 2 KiB when talking to
-the ESP.
+2304-byte frame. The host keeps the 16 KiB/67 KiB limits. HELLO and ACCEPT
+carry the sender's `max_payload`, so two peers settle on the smaller value
+(a 67 KiB host talking to a 2 KiB ESP sends 2 KiB frames) and
+`jnet_tcp_conn_send` chunks larger writes. The attach task uses a 64 KiB
+stack because the link handshake keeps a `jnet_identity` (~15 KiB) and frame
+buffers on the stack; the system event task needs at least 6144 bytes for the
+DHCP IP event.
 
 ## Status LED
 
@@ -81,6 +82,7 @@ The native USB Serial/JTAG console (115200 8N1) provides:
 | `show` | print the current settings |
 | `wifi <ssid> [password]` | save Wi-Fi credentials (reboot to apply) |
 | `peer <ipv4> <port>` | save the companion peer (next reconnect) |
+| `ntp <server>` | set the SNTP server and restart sync |
 | `brightness <1-100>` | set LED brightness immediately |
 | `allow inbound <on\|off>` | accept `jnet -> LAN` streams |
 | `allow tcp <on\|off>` | let inbound streams dial TCP |

@@ -335,13 +335,10 @@ static void drop_incoming(attach_gateway *gw, size_t idx)
     gw->incoming[idx] = NULL;
 }
 
-static void on_attach_close(void *ctx, const jnet_node_id *peer, int error)
+static void detach_gateway(attach_gateway *gw)
 {
-    attach_gateway *gw = (attach_gateway *)ctx;
     size_t i;
 
-    (void)peer;
-    (void)error;
     gw->attach_ready = 0;
     for (i = 0; i < AT_MAX_STREAMS; ++i) {
         if (gw->relays[i] != NULL) {
@@ -356,6 +353,14 @@ static void on_attach_close(void *ctx, const jnet_node_id *peer, int error)
         jnet_attach_destroy(gw->attach);
         gw->attach = NULL;
     }
+}
+
+static void on_attach_close(void *ctx, const jnet_node_id *peer, int error)
+{
+    attach_gateway *gw = (attach_gateway *)ctx;
+
+    (void)peer;
+    detach_gateway(gw);
     /* jnet_tcp destroys the connection after this callback returns. */
     gw->conn = NULL;
     printf("attach link closed (error=%d)\n", error);
@@ -368,8 +373,13 @@ static void on_accept(void *ctx, jnet_socket socket)
     jnet_tcp_conn_config cfg;
 
     if (gw->conn != NULL) {
-        jnet_socket_close(socket);
-        return;
+        /* The ESP reconnects after a reboot long before its stale socket
+         * times out, so the newest connection wins the single attach slot. */
+        jnet_tcp_conn_destroy(gw->conn);
+        gw->conn = NULL;
+        detach_gateway(gw);
+        printf("replacing stale attach link\n");
+        fflush(stdout);
     }
     memset(&cfg, 0, sizeof(cfg));
     cfg.reactor = gw->reactor;

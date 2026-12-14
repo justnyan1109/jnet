@@ -22,6 +22,8 @@ static void settings_defaults(jnet_esp_settings *s)
              CONFIG_JNET_ESP_WIFI_PASSWORD);
     snprintf(s->peer_host, sizeof(s->peer_host), "%s",
              CONFIG_JNET_ESP_PEER_HOST);
+    snprintf(s->ntp_server, sizeof(s->ntp_server), "%s",
+             CONFIG_JNET_ESP_SNTP_SERVER);
     s->peer_port = CONFIG_JNET_ESP_PEER_PORT;
     s->led_brightness = CONFIG_JNET_ESP_LED_BRIGHTNESS;
     s->allow_inbound = CONFIG_JNET_ESP_ALLOW_INBOUND ? 1 : 0;
@@ -55,6 +57,7 @@ static void settings_load(jnet_esp_settings *s)
     load_string(nvs, "ssid", s->ssid, sizeof(s->ssid));
     load_string(nvs, "pass", s->password, sizeof(s->password));
     load_string(nvs, "peer", s->peer_host, sizeof(s->peer_host));
+    load_string(nvs, "ntp", s->ntp_server, sizeof(s->ntp_server));
     if (nvs_get_u16(nvs, "port", &port) == ESP_OK && port != 0) {
         s->peer_port = port;
     }
@@ -99,6 +102,9 @@ int jnet_esp_settings_save(const jnet_esp_settings *settings)
     }
     if (err == ESP_OK) {
         err = nvs_set_str(nvs, "peer", settings->peer_host);
+    }
+    if (err == ESP_OK) {
+        err = nvs_set_str(nvs, "ntp", settings->ntp_server);
     }
     if (err == ESP_OK) {
         err = nvs_set_u16(nvs, "port", settings->peer_port);

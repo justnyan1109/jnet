@@ -60,7 +60,13 @@ static int attach_open(void *ctx, jnet_attach_stream *stream, const char *host,
                  (unsigned)port);
         return 0;
     }
-    /* Grants use Unix epoch milliseconds; ensure SNTP/RTC is configured. */
+    /* Grants use Unix epoch milliseconds; refuse before SNTP has run so a
+     * board with a 1970 clock cannot accept stale or confusing timestamps. */
+    if (time(NULL) < 1700000000) {
+        ESP_LOGW(TAG, "inbound %s:%u rejected: clock not synced", host,
+                 (unsigned)port);
+        return 0;
+    }
     if (grant == NULL ||
         jnet_attach_grant_verify(grant,
                                  (jnet_time_ms)time(NULL) * 1000u,

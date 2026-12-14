@@ -12,11 +12,10 @@
         }                                                                     \
     } while (0)
 
-static int establish(jnet_identity *init_id, jnet_identity *resp_id,
-                     jnet_link **out_init, jnet_link **out_resp)
+static int establish_cfg(jnet_link_config ic, jnet_link_config rc,
+                         jnet_identity *init_id, jnet_identity *resp_id,
+                         jnet_link **out_init, jnet_link **out_resp)
 {
-    jnet_link_config ic = jnet_link_config_default(init_id, 1);
-    jnet_link_config rc = jnet_link_config_default(resp_id, 0);
     jnet_link *init = NULL;
     jnet_link *resp = NULL;
     uint8_t hello[JNET_LINK_MAX_HANDSHAKE];
@@ -44,6 +43,15 @@ static int establish(jnet_identity *init_id, jnet_identity *resp_id,
     *out_init = init;
     *out_resp = resp;
     return 0;
+}
+
+static int establish(jnet_identity *init_id, jnet_identity *resp_id,
+                     jnet_link **out_init, jnet_link **out_resp)
+{
+    jnet_link_config ic = jnet_link_config_default(init_id, 1);
+    jnet_link_config rc = jnet_link_config_default(resp_id, 0);
+
+    return establish_cfg(ic, rc, init_id, resp_id, out_init, out_resp);
 }
 
 static int test_link(void)
@@ -136,11 +144,60 @@ static int test_link(void)
     return 0;
 }
 
+static int test_payload_negotiation(jnet_identity *init_id,
+                                    jnet_identity *resp_id)
+{
+    jnet_link_config ic = jnet_link_config_default(init_id, 1);
+    jnet_link_config rc = jnet_link_config_default(resp_id, 0);
+    const size_t cap = 2048;
+    jnet_link *init = NULL;
+    jnet_link *resp = NULL;
+    uint8_t frame[JNET_LINK_MAX_FRAME];
+    uint8_t opened[JNET_LINK_MAX_FRAME];
+    uint8_t payload[2048];
+    size_t frame_len;
+    size_t opened_len;
+
+    ic.max_payload = cap;
+    if (establish_cfg(ic, rc, init_id, resp_id, &init, &resp) != 0) {
+        return 1;
+    }
+    /* The initiator capped itself, so both directions settle on 2048. */
+    CHECK(jnet_link_max_send(init) == cap);
+    CHECK(jnet_link_max_send(resp) == cap);
+
+    memset(payload, 0x42, sizeof(payload));
+    frame_len = sizeof(frame);
+    CHECK(jnet_link_send(init, payload, cap, frame, &frame_len) == JNET_OK);
+    opened_len = sizeof(opened);
+    CHECK(jnet_link_open(resp, frame, frame_len, opened, &opened_len) == JNET_OK);
+    CHECK(opened_len == cap);
+
+    frame_len = sizeof(frame);
+    CHECK(jnet_link_send(init, payload, cap + 1u, frame, &frame_len) ==
+          JNET_ERR_INVALID);
+
+    jnet_link_destroy(init);
+    jnet_link_destroy(resp);
+    return 0;
+}
+
 int main(void)
 {
     int failures = 0;
+    jnet_identity_config idcfg = jnet_identity_config_default();
+    jnet_identity init_id;
+    jnet_identity resp_id;
 
     failures += test_link();
+    if (jnet_identity_generate(&init_id, &idcfg) == JNET_OK &&
+        jnet_identity_generate(&resp_id, &idcfg) == JNET_OK) {
+        failures += test_payload_negotiation(&init_id, &resp_id);
+    } else {
+        failures += 1;
+    }
+    jnet_identity_clear(&init_id);
+    jnet_identity_clear(&resp_id);
 
     if (failures == 0) {
         printf("link tests passed\n");

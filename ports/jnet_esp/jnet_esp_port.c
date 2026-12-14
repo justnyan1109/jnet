@@ -7,6 +7,7 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_netif_ip_addr.h"
+#include "esp_netif_sntp.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -23,6 +24,7 @@
 static const char *TAG = "jnet-esp";
 static EventGroupHandle_t g_wifi_events;
 static int g_netif_ready;
+static int g_sntp_started;
 static volatile int g_wifi_connected;
 
 typedef struct stored_identity {
@@ -52,6 +54,8 @@ static void wifi_event(void *ctx, esp_event_base_t base, int32_t id,
         g_wifi_connected = 1;
         jnet_esp_led_set(JNET_ESP_LED_WIFI_OK);
         xEventGroupSetBits(g_wifi_events, WIFI_CONNECTED_BIT);
+        /* Grants carry Unix timestamps; sync the clock once we are online. */
+        (void)jnet_esp_sntp_start(jnet_esp_settings_get()->ntp_server);
     }
 }
 
@@ -83,6 +87,29 @@ int jnet_esp_netif_start(void)
         return -1;
     }
     g_netif_ready = 1;
+    return 0;
+}
+
+int jnet_esp_sntp_start(const char *server)
+{
+    esp_sntp_config_t cfg;
+    esp_err_t err;
+
+    if (server == NULL || server[0] == 0) {
+        return -1;
+    }
+    cfg = (esp_sntp_config_t)ESP_NETIF_SNTP_DEFAULT_CONFIG(server);
+    if (g_sntp_started) {
+        esp_netif_sntp_deinit();
+        g_sntp_started = 0;
+    }
+    err = esp_netif_sntp_init(&cfg);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "SNTP init failed: %s", esp_err_to_name(err));
+        return -1;
+    }
+    g_sntp_started = 1;
+    ESP_LOGI(TAG, "SNTP started (%s)", server);
     return 0;
 }
 

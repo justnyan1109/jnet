@@ -51,6 +51,10 @@ struct jnet_link {
     uint64_t send_counter;
     uint64_t recv_counter;
 
+    /* Advertised by the peer in HELLO/ACCEPT; 0 means the field was absent
+     * (older peer) and only our own limit applies. */
+    uint32_t peer_max_payload;
+
     uint8_t old_recv_key[JNET_LINK_KEY_SIZE];
     uint64_t old_recv_counter;
     int old_recv_valid;
@@ -441,6 +445,20 @@ jnet_link_state jnet_link_get_state(const jnet_link *link)
     return link != NULL ? link->state : JNET_LINK_ERROR;
 }
 
+size_t jnet_link_max_send(const jnet_link *link)
+{
+    size_t limit;
+
+    if (link == NULL) {
+        return 0;
+    }
+    limit = link->cfg.max_payload;
+    if (link->peer_max_payload != 0 && link->peer_max_payload < limit) {
+        limit = link->peer_max_payload;
+    }
+    return limit;
+}
+
 jnet_status jnet_link_start(jnet_link *link, uint8_t *out, size_t *out_len)
 {
     uint8_t unsigned_body[JNET_LINK_MAX_HANDSHAKE];
@@ -477,6 +495,9 @@ jnet_status jnet_link_start(jnet_link *link, uint8_t *out, size_t *out_len)
     jnet_wire_writer_init(&w, unsigned_body, sizeof(unsigned_body));
     status = link_write_suite(&w, link);
     if (status == JNET_OK) {
+        status = jnet_wire_put_varint(&w, (uint64_t)link->cfg.max_payload);
+    }
+    if (status == JNET_OK) {
         status = jnet_wire_put_bytes(&w, nonce, sizeof(nonce));
     }
     if (status == JNET_OK) {
@@ -493,7 +514,7 @@ jnet_status jnet_link_start(jnet_link *link, uint8_t *out, size_t *out_len)
     if (status != JNET_OK) {
         return status;
     }
-    status = link_hash(link, "jnet-link-hello-v1", unsigned_body, w.len,
+    status = link_hash(link, "jnet-link-hello-v2", unsigned_body, w.len,
                        NULL, 0, link->th_hello);
     if (status != JNET_OK) {
         return status;
@@ -562,6 +583,7 @@ jnet_status jnet_link_receive(jnet_link *link, const uint8_t *in, size_t in_len,
         uint8_t th_accept[32];
         jnet_wire_writer uw;
         jnet_wire_writer aw;
+        uint64_t peer_payload = 0;
 
         if (*out_len < JNET_LINK_MAX_HANDSHAKE) {
             *out_len = JNET_LINK_MAX_HANDSHAKE;
@@ -580,17 +602,20 @@ jnet_status jnet_link_receive(jnet_link *link, const uint8_t *in, size_t in_len,
         if (status == JNET_OK) status = jnet_wire_get_u16(&r, &aead);
         if (status == JNET_OK) status = jnet_wire_get_u16(&r, &hash);
         if (status == JNET_OK) status = jnet_wire_get_u16(&r, &kdf);
+        if (status == JNET_OK) status = jnet_wire_get_varint(&r, &peer_payload);
         if (status == JNET_OK) status = jnet_wire_get_bytes(&r, 32, &nonce);
         if (status == JNET_OK) status = link_get_blob(&r, &eph_pk, &eph_pk_len);
         if (status == JNET_OK) status = link_get_blob(&r, &sig_pk, &sig_pk_len);
         if (status == JNET_OK) status = link_get_blob(&r, &pq_pk, &pq_pk_len);
         if (status == JNET_OK) status = link_get_blob(&r, &sig_blob, &sig_blob_len);
-        if (status != JNET_OK || r.pos != r.len ||
+        if (status != JNET_OK || r.pos != r.len || peer_payload == 0 ||
+            peer_payload > JNET_LINK_MAX_PAYLOAD_WIRE ||
             !link_suite_matches(link, kem, sig, pq_sig, aead, hash, kdf)) {
             return JNET_ERR_PROTOCOL;
         }
         jnet_wire_writer_init(&uw, unsigned_body, sizeof(unsigned_body));
         status = link_write_suite(&uw, link);
+        if (status == JNET_OK) status = jnet_wire_put_varint(&uw, peer_payload);
         if (status == JNET_OK) status = jnet_wire_put_bytes(&uw, nonce, 32);
         if (status == JNET_OK) status = link_put_blob(&uw, eph_pk, eph_pk_len);
         if (status == JNET_OK) status = link_put_blob(&uw, sig_pk, sig_pk_len);
@@ -598,7 +623,7 @@ jnet_status jnet_link_receive(jnet_link *link, const uint8_t *in, size_t in_len,
         if (status != JNET_OK) {
             return status;
         }
-        status = link_hash(link, "jnet-link-hello-v1", unsigned_body, uw.len,
+        status = link_hash(link, "jnet-link-hello-v2", unsigned_body, uw.len,
                            NULL, 0, link->th_hello);
         if (status != JNET_OK) {
             return status;
@@ -614,6 +639,7 @@ jnet_status jnet_link_receive(jnet_link *link, const uint8_t *in, size_t in_len,
             return status;
         }
         link_store_peer_keys(link, sig_pk, sig_pk_len, pq_pk, pq_pk_len);
+        link->peer_max_payload = (uint32_t)peer_payload;
         link->has_peer = 1;
         status = jnet_crypto_kem_encaps(link->cfg.kem_alg, eph_pk, eph_pk_len,
                                         ct, &ct_len, ss, &ss_len);
@@ -626,7 +652,8 @@ jnet_status jnet_link_receive(jnet_link *link, const uint8_t *in, size_t in_len,
             return status;
         }
         jnet_wire_writer_init(&aw, accept_unsigned, sizeof(accept_unsigned));
-        status = jnet_wire_put_bytes(&aw, nonce_r, sizeof(nonce_r));
+        status = jnet_wire_put_varint(&aw, (uint64_t)link->cfg.max_payload);
+        if (status == JNET_OK) status = jnet_wire_put_bytes(&aw, nonce_r, sizeof(nonce_r));
         if (status == JNET_OK) status = link_put_blob(&aw, ct, ct_len);
         if (status == JNET_OK) status = link_put_blob(&aw, link->cfg.identity->sig_pk,
                                                      link->cfg.identity->sig_pk_len);
@@ -636,7 +663,7 @@ jnet_status jnet_link_receive(jnet_link *link, const uint8_t *in, size_t in_len,
             jnet_secure_zero(ss, sizeof(ss));
             return status;
         }
-        status = link_hash(link, "jnet-link-accept-v1", link->th_hello, 32,
+        status = link_hash(link, "jnet-link-accept-v2", link->th_hello, 32,
                            accept_unsigned, aw.len, th_accept);
         if (status != JNET_OK) {
             jnet_secure_zero(ss, sizeof(ss));
@@ -687,30 +714,34 @@ jnet_status jnet_link_receive(jnet_link *link, const uint8_t *in, size_t in_len,
         uint8_t expected[32];
         uint8_t finished_i[32];
         jnet_wire_writer aw;
+        uint64_t peer_payload = 0;
 
         if (*out_len < JNET_LINK_MAX_HANDSHAKE) {
             *out_len = JNET_LINK_MAX_HANDSHAKE;
             return JNET_ERR_LIMIT;
         }
         jnet_wire_reader_init(&r, body, body_len);
-        status = jnet_wire_get_bytes(&r, 32, &nonce_r);
+        status = jnet_wire_get_varint(&r, &peer_payload);
+        if (status == JNET_OK) status = jnet_wire_get_bytes(&r, 32, &nonce_r);
         if (status == JNET_OK) status = link_get_blob(&r, &ct, &ct_len);
         if (status == JNET_OK) status = link_get_blob(&r, &sig_pk, &sig_pk_len);
         if (status == JNET_OK) status = link_get_blob(&r, &pq_pk, &pq_pk_len);
         if (status == JNET_OK) status = link_get_blob(&r, &sig_blob, &sig_blob_len);
         if (status == JNET_OK) status = jnet_wire_get_bytes(&r, 32, &finished_r);
-        if (status != JNET_OK || r.pos != r.len) {
+        if (status != JNET_OK || r.pos != r.len || peer_payload == 0 ||
+            peer_payload > JNET_LINK_MAX_PAYLOAD_WIRE) {
             return JNET_ERR_PROTOCOL;
         }
         jnet_wire_writer_init(&aw, accept_unsigned, sizeof(accept_unsigned));
-        status = jnet_wire_put_bytes(&aw, nonce_r, 32);
+        status = jnet_wire_put_varint(&aw, peer_payload);
+        if (status == JNET_OK) status = jnet_wire_put_bytes(&aw, nonce_r, 32);
         if (status == JNET_OK) status = link_put_blob(&aw, ct, ct_len);
         if (status == JNET_OK) status = link_put_blob(&aw, sig_pk, sig_pk_len);
         if (status == JNET_OK) status = link_put_blob(&aw, pq_pk, pq_pk_len);
         if (status != JNET_OK) {
             return status;
         }
-        status = link_hash(link, "jnet-link-accept-v1", link->th_hello, 32,
+        status = link_hash(link, "jnet-link-accept-v2", link->th_hello, 32,
                            accept_unsigned, aw.len, th_accept);
         if (status != JNET_OK) {
             return status;
@@ -726,6 +757,7 @@ jnet_status jnet_link_receive(jnet_link *link, const uint8_t *in, size_t in_len,
             return status;
         }
         link_store_peer_keys(link, sig_pk, sig_pk_len, pq_pk, pq_pk_len);
+        link->peer_max_payload = (uint32_t)peer_payload;
         link->has_peer = 1;
         status = jnet_crypto_kem_decaps(link->cfg.kem_alg,
                                         link->eph_sk, link->eph_sk_len,
@@ -1050,7 +1082,7 @@ jnet_status jnet_link_send(jnet_link *link, const uint8_t *plaintext,
         return JNET_ERR_INVALID;
     }
     if (link->state != JNET_LINK_ESTABLISHED ||
-        plaintext_len > link->cfg.max_payload ||
+        plaintext_len > jnet_link_max_send(link) ||
         link->send_counter == UINT64_MAX) {
         return JNET_ERR_INVALID;
     }

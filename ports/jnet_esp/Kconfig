@@ -17,6 +17,10 @@ config JNET_ESP_PEER_PORT
     range 1 65535
     default 7500
 
+config JNET_ESP_SNTP_SERVER
+    string "SNTP server for grant timestamps"
+    default "pool.ntp.org"
+
 config JNET_ESP_ATTACH_ID
     string "Attachment identity file in NVS"
     default "attach.id"

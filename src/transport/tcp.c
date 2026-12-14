@@ -9,7 +9,13 @@
 
 #include "tcp_io_internal.h"
 
+#ifdef JNET_MCU
+/* 64 KiB on the stack and in every stream buffer is too much for an MCU.
+ * Link frames are 2 KiB there, so a 4 KiB read cap is plenty. */
+#define TCP_IO_READ_CAP 4096
+#else
 #define TCP_IO_READ_CAP 65536
+#endif
 /* Retransmit an unanswered REKEY_INIT without waiting a full rekey interval. */
 #define TCP_REKEY_RETRY_MS 1000u
 
@@ -745,27 +751,48 @@ jnet_status jnet_tcp_conn_send(jnet_tcp_conn *conn, const uint8_t *data,
                                size_t len)
 {
     uint8_t frame[JNET_LINK_MAX_FRAME];
-    size_t frame_len = sizeof(frame);
+    const uint8_t *cursor = data;
+    size_t limit;
+    size_t frames;
+    size_t remaining;
     jnet_status status;
 
     if (conn == NULL || !conn->established ||
         (data == NULL && len != 0)) {
         return JNET_ERR_INVALID;
     }
+    limit = jnet_link_max_send(conn->link);
+    if (limit == 0) {
+        return JNET_ERR_INVALID;
+    }
+    /* Split into frames the peer can accept (the ESP advertises 2 KiB). */
+    frames = len == 0 ? 1u : (len + limit - 1u) / limit;
     /*
      * Never call jnet_link_send unless the ciphertext can be buffered: it
      * increments the link send counter. Dropping the frame afterwards would
      * leave a counter gap and the peer would (correctly) tear the link down
      * with JNET_ERR_PROTOCOL.
      */
-    if (conn->out_len + JNET_LINK_MAX_FRAME > conn->out_cap) {
+    if (frames > (conn->out_cap - conn->out_len) / JNET_LINK_MAX_FRAME) {
         return JNET_ERR_AGAIN;
     }
-    status = jnet_link_send(conn->link, data, len, frame, &frame_len);
-    if (status != JNET_OK) {
-        return status;
-    }
-    return tcp_conn_enqueue(conn, frame, frame_len);
+    remaining = len;
+    do {
+        size_t chunk = remaining < limit ? remaining : limit;
+        size_t frame_len = sizeof(frame);
+
+        status = jnet_link_send(conn->link, cursor, chunk, frame, &frame_len);
+        if (status != JNET_OK) {
+            return status;
+        }
+        status = tcp_conn_enqueue(conn, frame, frame_len);
+        if (status != JNET_OK) {
+            return status;
+        }
+        cursor += chunk;
+        remaining -= chunk;
+    } while (remaining != 0);
+    return JNET_OK;
 }
 
 const jnet_node_id *jnet_tcp_conn_peer_id(const jnet_tcp_conn *conn)

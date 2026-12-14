@@ -25,6 +25,7 @@ type `help`:
 show                       print current settings
 wifi <ssid> [password]     save Wi-Fi credentials
 peer <ipv4> <port>         save the companion peer
+ntp <server>               set the SNTP server
 brightness <1-100>         set LED brightness now
 allow inbound <on|off>     accept jnet -> LAN streams
 allow tcp <on|off>         let inbound streams dial TCP
@@ -32,9 +33,11 @@ reboot                     restart the board
 ```
 
 Settings are persisted in NVS, so they survive reflashing. Wi-Fi changes
-need `reboot`; peer changes apply on the next reconnect; brightness and the
-allow flags apply immediately. The console echoes typed characters and does
-not require a special terminal.
+need `reboot`; peer changes apply on the next reconnect; brightness, SNTP and
+the allow flags apply immediately. The console echoes typed characters and
+does not require a special terminal. After DHCP the board starts SNTP
+(`pool.ntp.org` by default) because JEXIT grants carry Unix timestamps;
+inbound streams are refused until the clock looks sane.
 
 `CONFIG_JNET_ESP_PEER_HOST` must be an IPv4 address (lwIP DNS is not used
 yet), and `CONFIG_JNET_ESP_PEER_PORT` is the peer's `--attach-listen` port.

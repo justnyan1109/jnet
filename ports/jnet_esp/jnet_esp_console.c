@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "esp_heap_caps.h"
 #include "esp_netif.h"
@@ -10,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "jnet_esp.h"
 #include "jnet_esp_config.h"
 #include "jnet_esp_led.h"
 
@@ -76,7 +78,14 @@ static void print_settings(void)
     } else {
         printf("ip:          (none)\r\n");
     }
+    printf("ntp:         %s\r\n", s->ntp_server);
     printf("brightness:  %u%%\r\n", (unsigned)s->led_brightness);
+    {
+        time_t now = time(NULL);
+
+        printf("epoch:       %lld (%s)\r\n", (long long)now,
+               now >= 1700000000 ? "synced" : "not synced");
+    }
     printf("allow in:    %s\r\n", s->allow_inbound ? "on" : "off");
     printf("allow tcp:   %s\r\n", s->allow_tcp ? "on" : "off");
     printf("free heap:   %u bytes\r\n",
@@ -175,6 +184,26 @@ static void cmd_brightness(char *args)
     printf("brightness = %ld%%\r\n", value);
 }
 
+static void cmd_ntp(char *args)
+{
+    jnet_esp_settings s = *jnet_esp_settings_get();
+
+    if (*args == 0) {
+        printf("usage: ntp <server>\r\n");
+        return;
+    }
+    snprintf(s.ntp_server, sizeof(s.ntp_server), "%s", args);
+    if (jnet_esp_settings_save(&s) != 0) {
+        printf("error: could not save settings\r\n");
+        return;
+    }
+    if (jnet_esp_sntp_start(s.ntp_server) != 0) {
+        printf("saved, but SNTP restart failed\r\n");
+        return;
+    }
+    printf("SNTP restarted (%s)\r\n", s.ntp_server);
+}
+
 static int parse_on_off(const char *text, int *value)
 {
     if (strcmp(text, "on") == 0) {
@@ -243,6 +272,7 @@ static void dispatch(char *line)
         printf("  show                       print current settings\r\n");
         printf("  wifi <ssid> [password]     save Wi-Fi credentials\r\n");
         printf("  peer <ipv4> <port>         save the companion peer\r\n");
+        printf("  ntp <server>               set the SNTP server\r\n");
         printf("  brightness <1-100>         set LED brightness now\r\n");
         printf("  allow inbound <on|off>     accept jnet -> LAN streams\r\n");
         printf("  allow tcp <on|off>         let inbound streams dial TCP\r\n");
@@ -254,6 +284,8 @@ static void dispatch(char *line)
         cmd_wifi(args);
     } else if (strcmp(line, "peer") == 0) {
         cmd_peer(args);
+    } else if (strcmp(line, "ntp") == 0) {
+        cmd_ntp(args);
     } else if (strcmp(line, "brightness") == 0) {
         cmd_brightness(args);
     } else if (strcmp(line, "allow") == 0) {
