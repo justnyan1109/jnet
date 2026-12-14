@@ -130,6 +130,39 @@ jobs:
           path: build/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
+  mcu-profile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libssl-dev pkg-config
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DJNET_MCU=ON
+          -DJNET_BUILD_ALL_TESTS=OFF
+          -DJNET_CRYPTO_OPENSSL=ON
+          -DJNET_WARNINGS_AS_ERRORS=ON
+      - name: Build reduced-profile tests
+        run: >
+          cmake --build build -j4 --target
+          test_mcu_sizes test_session test_link test_tcp test_node
+          test_node_app test_node_udp
+      - name: Test
+        run: |
+          ./build/test_mcu_sizes
+          ./build/test_session
+          ./build/test_link
+          ./build/test_tcp
+          ./build/test_node
+          ./build/test_node_app
+          ./build/test_node_udp
+
   hardening:
     runs-on: ubuntu-latest
     steps:

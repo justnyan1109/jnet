@@ -22,7 +22,11 @@ jnet_node_config jnet_node_config_default(const jnet_identity *identity)
     config.announce_interval_ms = 30000;
     config.heartbeat_interval_ms = 5000;
     config.parent_timeout_ms = 30000;
+#ifdef JNET_MCU
+    config.max_streams = 8;
+#else
     config.max_streams = 16;
+#endif
     config.max_keys = NODE_DEFAULT_KEYS;
     config.key_ttl_ms = NODE_KEY_TTL_MS;
     config.routing = JNET_NODE_ROUTING_IRONWOOD;

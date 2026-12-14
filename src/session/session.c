@@ -1307,12 +1307,18 @@ jnet_identity_config jnet_identity_config_default(void)
     const char *mode = getenv("JNET_CRYPTO");
 
     c.sig_alg = JNET_ALG_SIG_ED25519;
+#ifdef JNET_MCU
+    /* The reduced profile has 4 KB handshakes and no room for PQ keys. */
+    (void)mode;
+    c.pq_sig_alg = JNET_ALG_NONE;
+#else
     /* JNET_CRYPTO=classic is the explicit opt-out used by test/deployment
      * environments whose OpenSSL predates ML-DSA. The default itself stays
      * PQ-first: no runtime downgrade happens without this variable. */
     c.pq_sig_alg = (mode != NULL && strcmp(mode, "classic") == 0)
                        ? JNET_ALG_NONE
                        : JNET_ALG_SIG_MLDSA65;
+#endif
     return c;
 }
 
@@ -1393,6 +1399,10 @@ jnet_session_config jnet_session_config_default(const jnet_identity *identity,
     memset(&c, 0, sizeof(c));
     c.initiator = initiator;
     c.identity = identity;
+#ifdef JNET_MCU
+    (void)mode;
+    c.kem_alg = JNET_ALG_KEM_X25519;
+#else
     if (mode != NULL && strcmp(mode, "classic") == 0) {
         c.kem_alg = JNET_ALG_KEM_X25519;
     } else if (mode != NULL && strcmp(mode, "composed") == 0) {
@@ -1404,6 +1414,7 @@ jnet_session_config jnet_session_config_default(const jnet_identity *identity,
          * composition when OpenSSL does not expose the native hybrid. */
         c.kem_alg = JNET_ALG_KEM_X25519_MLKEM768_COMPOSED;
     }
+#endif
     c.aead_alg = JNET_ALG_AEAD_CHACHA20_POLY1305;
     c.hash_alg = JNET_ALG_HASH_SHA256;
     c.kdf_alg = JNET_ALG_KDF_HKDF_SHA256;

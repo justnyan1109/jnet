@@ -264,6 +264,10 @@ strict CLI, ASan/UBSan 62/62.
 - exit JPRX и SOCKS5 для LAN;
 - карта памяти, питание и трафик.
 
+Сделано: `-DJNET_MCU=ON` (8 линков, 4 сессии, 4 КБ handshake, 2 КБ
+payload), classic crypto по умолчанию, `jnet_node` ~116 КБ, host-тесты
+профиля и CI job `mcu-profile`.
+
 Детали и оценки: [esp32-plan.md](esp32-plan.md).
 
 ### Этап 0.5 — транспорт и NAT

@@ -42,7 +42,11 @@ jnet_status jnet_node_create(const jnet_node_config *config, jnet_node **out)
         return JNET_ERR_INVALID;
     }
     if (node->cfg.max_streams == 0) {
+#ifdef JNET_MCU
+        node->cfg.max_streams = 8;
+#else
         node->cfg.max_streams = 16;
+#endif
     }
 
     route_config = jnet_route_config_default(node->self);

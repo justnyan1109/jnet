@@ -32,6 +32,9 @@
 - новые тесты `api_security`, `app_config`, `session_resync`,
   `node_nat_pairs`, `node_nat_parse`, `cli_parse`;
 - fuzz-цель `fuzz_ack` для ACK/SACK bookkeeping;
+- `-DJNET_MCU=ON`: reduced-профиль для микроконтроллеров (8 линков,
+  4 сессии, 4 КБ handshake, 2 КБ payload, classic crypto, урезанные
+  fragment/stream/event буферы); `jnet_node` ~116 КБ, CI job `mcu-profile`;
 - общий token bucket `node_rate.c`, `node_channel.c`; аудиты
   `test-audit-2026-12-14.md` и `architecture-audit-2026-12-14.md`;
 - `SECURITY.md`, `docs/security-audit.md`, `docs/dependencies.md` и

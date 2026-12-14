@@ -37,7 +37,11 @@ extern "C" {
 
 typedef struct jnet_node jnet_node;
 
+#ifdef JNET_MCU
+#define JNET_NODE_MAX_LINKS 8u
+#else
 #define JNET_NODE_MAX_LINKS 64u
+#endif
 #define JNET_NODE_MAX_PAYLOAD 2048u
 
 typedef void (*jnet_node_message_cb)(void *ctx, const jnet_node_id *src,
@@ -67,9 +71,21 @@ typedef void (*jnet_node_channel_msg_cb)(void *ctx,
 #define JNET_NODE_MAX_PATH 8u
 #define JNET_NODE_PATH_MAX 3072u
 #define JNET_NODE_TRACKED_MAX 4096u
+#ifdef JNET_MCU
+#define JNET_NODE_MAX_STREAMS 8u
+#else
 #define JNET_NODE_MAX_STREAMS 64u
+#endif
+#ifdef JNET_MCU
+#define JNET_NODE_STREAM_SEGMENT 1024u
+#else
 #define JNET_NODE_STREAM_SEGMENT 4096u
+#endif
+#ifdef JNET_MCU
+#define JNET_NODE_MAX_DELAYED 8u
+#else
 #define JNET_NODE_MAX_DELAYED 32u
+#endif
 #define JNET_NODE_DELAY_MAX 4096u
 
 typedef struct jnet_node_stream jnet_node_stream;

@@ -67,10 +67,14 @@ static int test_link(void)
         if (mode == NULL || strcmp(mode, "classic") != 0) {
             jnet_link_config defaults = jnet_link_config_default(&init_id, 1);
 
+#ifdef JNET_MCU
+            CHECK(defaults.kem_alg == JNET_ALG_KEM_X25519);
+#else
             CHECK(defaults.kem_alg ==
                       JNET_ALG_KEM_HYBRID_X25519_MLKEM768 ||
                   defaults.kem_alg ==
                       JNET_ALG_KEM_X25519_MLKEM768_COMPOSED);
+#endif
         }
     }
     if (establish(&init_id, &resp_id, &init, &resp) != 0) {

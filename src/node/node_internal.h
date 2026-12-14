@@ -64,8 +64,15 @@ typedef struct node_link {
 #define NODE_FRAG_MAGIC3 0x53u /* 'S' */
 #define NODE_FRAG_VERSION 1u
 #define NODE_FRAG_HEADER 12u
+#ifdef JNET_MCU
+/* One encrypted session frame (payload + data header + AEAD tag) must fit a
+ * route packet without another fragmentation layer. */
+#define NODE_FRAG_CHUNK 2112u
+#define NODE_FRAG_MAX_CHUNKS 4u
+#else
 #define NODE_FRAG_CHUNK 65200u
 #define NODE_FRAG_MAX_CHUNKS 32u
+#endif
 /* Largest reassembled E2E frame: an IP packet plus session framing/tag. */
 #define NODE_FRAG_MAX_TOTAL (JNET_SESSION_MAX_PAYLOAD + 512u)
 #define NODE_FRAG_KIND_CTRL 1u
@@ -94,10 +101,16 @@ typedef struct node_link {
 #define NODE_RECEIPT_MAGIC1 0x4Eu /* 'N' */
 #define NODE_RECEIPT_MAGIC2 0x52u /* 'R' */
 #define NODE_RECEIPT_MAGIC3 0x31u /* '1' */
+#ifdef JNET_MCU
+#define NODE_MAX_DELIVERY 8u
+#define NODE_MAX_CANDIDATES 4u
+#define NODE_MAX_NAT_SEEN 4u
+#else
 #define NODE_MAX_DELIVERY 32u
-#define NODE_DELIVERY_TIMEOUT_MS 5000u
 #define NODE_MAX_CANDIDATES 8u
 #define NODE_MAX_NAT_SEEN 8u
+#endif
+#define NODE_DELIVERY_TIMEOUT_MS 5000u
 #define NODE_CANDIDATE_TTL_MS 15000u
 #define NODE_CANDIDATE_RETRY_MS 3000u
 #define NODE_CANDIDATE_MAX_ATTEMPTS 3u
@@ -105,15 +118,27 @@ typedef struct node_link {
  * produce a link within this window is marked failed so the next pair, and
  * eventually the relay, can be tried deterministically. */
 #define NODE_CANDIDATE_PAIR_TIMEOUT_MS 3000u
+#ifdef JNET_MCU
+#define NODE_MAX_ASSEMBLIES 4u
+#define NODE_MAX_SESSIONS 4u
+#define NODE_MAX_E2E 16u
+#define NODE_E2E_FLUSH_BUDGET 8u
+#else
 #define NODE_MAX_ASSEMBLIES 16u
 #define NODE_MAX_SESSIONS 16u
 #define NODE_MAX_E2E 128u
 #define NODE_E2E_FLUSH_BUDGET 32u
+#endif
 #define NODE_E2E_TTL_MS 15000u
 #define NODE_CTRL_RETRY_MIN_MS 5u
 #define NODE_CTRL_RETRY_MAX_MS 1000u
+#ifdef JNET_MCU
+#define NODE_MAX_BLOCKED 8u
+#define NODE_MAX_REVOKED 8u
+#else
 #define NODE_MAX_BLOCKED 16u
 #define NODE_MAX_REVOKED 32u
+#endif
 #define NODE_REV_MAGIC0 'J'
 #define NODE_REV_MAGIC1 'R'
 #define NODE_REV_MAGIC2 'E'
@@ -121,18 +146,31 @@ typedef struct node_link {
 #define NODE_REV_VERSION 1u
 #define NODE_REV_HDR 8u
 #define NODE_REV_SIG_LEN 64u /* Ed25519 */
+#ifdef JNET_MCU
+#define NODE_MAX_KEYS 16u
+#define NODE_DEFAULT_KEYS 8u
+#else
 #define NODE_MAX_KEYS 64u
 #define NODE_DEFAULT_KEYS 16u
+#endif
 #define NODE_KEY_TTL_MS 300000u
 #define NODE_KEY_BROADCAST_MS 60000u
 #define NODE_KEY_HDR 10u
 #define NODE_KEY_CHUNK_HDR 12u
 #define NODE_KEY_CHUNK 1024u
+#ifdef JNET_MCU
+#define NODE_MAX_KEY_FRAGS 2u
+#else
 #define NODE_MAX_KEY_FRAGS 4u
+#endif
 #define NODE_KEY_FRAG_TTL_MS 10000u
 #define NODE_ASSEMBLY_TTL_MS 5000u
 #define NODE_SESSION_HANDSHAKE_TIMEOUT_MS 10000u
+#ifdef JNET_MCU
+#define NODE_TXQ_BYTES (16u * 1024u)
+#else
 #define NODE_TXQ_BYTES (256u * 1024u)
+#endif
 #define NODE_TXQ_HDR 4u
 
 /* Node-level ping/pong for per-peer RTT. Route frames never start with this
@@ -221,11 +259,19 @@ typedef struct node_key_frag {
     uint8_t data[NODE_KEY_HDR + 2u * JNET_SIG_MAX_PUBLIC_KEY];
 } node_key_frag;
 
+#ifdef JNET_MCU
+#define NODE_STREAM_TX_BYTES 16384u
+#define NODE_STREAM_RX_BYTES 16384u
+#define NODE_STREAM_MAX_SEGMENTS 8u
+#define NODE_STREAM_MAX_OOO 8u
+#define NODE_STREAM_MAX_SACK 4u
+#else
 #define NODE_STREAM_TX_BYTES 131072u
 #define NODE_STREAM_RX_BYTES 131072u
 #define NODE_STREAM_MAX_SEGMENTS 32u
 #define NODE_STREAM_MAX_OOO 32u
 #define NODE_STREAM_MAX_SACK 4u
+#endif
 #define NODE_STREAM_INIT_CWND (JNET_NODE_STREAM_SEGMENT * 8u)
 #define NODE_STREAM_MIN_CWND (JNET_NODE_STREAM_SEGMENT * 2u)
 #define NODE_STREAM_MAX_CWND NODE_STREAM_TX_BYTES
@@ -356,9 +402,15 @@ typedef struct node_map_meta {
     uint32_t flags;
 } node_map_meta;
 
+#ifdef JNET_MCU
+#define NODE_EVENT_MAX 64u
+#define NODE_MAX_RAWQ 8u
+#define NODE_RAWQ_BYTES (64u * 1024u)
+#else
 #define NODE_EVENT_MAX 256u
 #define NODE_MAX_RAWQ 32u
 #define NODE_RAWQ_BYTES (1024u * 1024u)
+#endif
 
 typedef struct node_rawq_entry {
     int used;

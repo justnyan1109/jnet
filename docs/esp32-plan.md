@@ -116,11 +116,21 @@ stream buffers (1–2 потока)                ~16–32 КБ
 
 ## План работ
 
-### M1. Host-профиль
+### M1. Host-профиль — сделано
 
-- добавить `JNET_MCU`/`JNET_CLASSIC_ONLY` и переопределяемые лимиты;
-- собрать и прогнать fast-тесты на Linux с MCU-лимитами;
-- замерить `sizeof(jnet_node)`, `node_link`, `node_session`, `jnet_session`.
+- добавлен `-DJNET_MCU=ON`: 8 линков, 4 сессии, 4 КБ handshake, 2 КБ
+  session payload, уменьшенные fragment/stream/e2e/event буферы;
+- MCU-профиль по умолчанию использует classic X25519/Ed25519;
+- обязательное условие: `NODE_FRAG_CHUNK >= JNET_SESSION_MAX_PAYLOAD + 32`,
+  иначе один зашифрованный session frame не влезает в route packet;
+- замер: `sizeof(jnet_node) = 118 456`, `node_session = 8 312`,
+  `node_link = 5 664`;
+- на host проходят `mcu_sizes`, `session`, `link`, `tcp`, `node`,
+  `node_app`, `node_udp`;
+- CI job `mcu-profile` собирает и запускает этот набор.
+
+Дальше: `JNET_CLASSIC_ONLY` для уменьшения `node_link`/`jnet_session`
+(сейчас в них ещё лежат PQ-размеры) и порт mbedTLS.
 
 ### M2. ESP-IDF component
 

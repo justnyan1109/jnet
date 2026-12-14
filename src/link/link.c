@@ -356,6 +356,10 @@ jnet_link_config jnet_link_config_default(const jnet_identity *identity,
     memset(&c, 0, sizeof(c));
     c.initiator = initiator;
     c.identity = identity;
+#ifdef JNET_MCU
+    (void)mode;
+    c.kem_alg = JNET_ALG_KEM_X25519;
+#else
     if (mode != NULL && strcmp(mode, "classic") == 0) {
         c.kem_alg = JNET_ALG_KEM_X25519;
     } else if (mode != NULL && strcmp(mode, "composed") == 0) {
@@ -367,6 +371,7 @@ jnet_link_config jnet_link_config_default(const jnet_identity *identity,
          * composition when OpenSSL does not expose the native hybrid. */
         c.kem_alg = JNET_ALG_KEM_X25519_MLKEM768_COMPOSED;
     }
+#endif
     c.aead_alg = JNET_ALG_AEAD_CHACHA20_POLY1305;
     c.hash_alg = JNET_ALG_HASH_SHA256;
     c.kdf_alg = JNET_ALG_KDF_HKDF_SHA256;
