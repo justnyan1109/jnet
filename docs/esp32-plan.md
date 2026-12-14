@@ -236,11 +236,12 @@ peer'у с target `host:port`. Peer решает:
 ### Состав
 
 - `src/attach/attach.c` + `include/jnet/attach.h` — JATTACH mux,
-  flow control, stream lifecycle;
+  flow control, stream lifecycle — **сделано**;
+- Ed25519 signed grant (`jnet_attach_grant_sign/verify`) — **сделано**;
+- `test_attach` — оба направления, отказ по подписи/возрасту/отсутствию
+  grant, bulk через окно — **сделано**;
 - `jnet-attach`/интеграция в `jnet-socks` на стороне полноценного peer'а;
-- ESP-IDF component: link + JATTACH + SOCKS5 + lwIP TCP dial;
-- тест на host: два attach-endpoint'а, stream'ы в обе стороны, окно,
-  закрытие и ошибки.
+- ESP-IDF component: link + JATTACH + SOCKS5 + lwIP TCP dial.
 
 ## Режимы
 

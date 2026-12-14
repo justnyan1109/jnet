@@ -26,6 +26,7 @@ src/node/node_route.c      76  route host callbacks
 src/node/node_config.c     71  config default/settings
 src/node/node_event.c      30  event ring
 src/node/node_rate.c       27  shared token bucket
+src/attach/attach.c       864  JATTACH mux, flow control, grants
 ```
 
 Крупные соседние слои:

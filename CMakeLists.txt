@@ -55,6 +55,7 @@ endif()
 
 add_library(jnet
     src/app/app.c
+    src/attach/attach.c
     src/jnet/abi.c
     src/jnet/status.c
     src/jnet/alloc.c
@@ -447,6 +448,8 @@ if(JNET_BUILD_TESTS)
             jnet_add_test(mcu_sizes tests/test_mcu_sizes.c)
             target_include_directories(test_mcu_sizes PRIVATE src src/node)
         endif()
+
+        jnet_add_test(attach tests/test_attach.c)
 
         jnet_add_test(openssl tests/test_openssl.c)
 

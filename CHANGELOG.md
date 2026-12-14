@@ -35,6 +35,10 @@
 - `-DJNET_MCU=ON`: reduced-профиль для микроконтроллеров (8 линков,
   4 сессии, 4 КБ handshake, 2 КБ payload, classic crypto, урезанные
   fragment/stream/event буферы); `jnet_node` ~116 КБ, CI job `mcu-profile`;
+- `jnet_attach`: мультиплексированные stream'ы поверх одного link для
+  ESP↔полноценный peer, Ed25519 signed grant на вход в LAN, окно на поток;
+  `test_attach` проверяет оба направления, отказ по подписи/возрасту и
+  bulk-передачу;
 - общий token bucket `node_rate.c`, `node_channel.c`; аудиты
   `test-audit-2026-12-14.md` и `architecture-audit-2026-12-14.md`;
 - `SECURITY.md`, `docs/security-audit.md`, `docs/dependencies.md` и

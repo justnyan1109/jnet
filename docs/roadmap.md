@@ -266,7 +266,8 @@ strict CLI, ASan/UBSan 62/62.
 
 Сделано: `-DJNET_MCU=ON` (8 линков, 4 сессии, 4 КБ handshake, 2 КБ
 payload), classic crypto по умолчанию, `jnet_node` ~116 КБ, host-тесты
-профиля и CI job `mcu-profile`.
+профиля и CI job `mcu-profile`. Начат companion-режим: `jnet_attach` с
+мультиплексированием stream'ов и Ed25519 signed grant.
 
 Детали и оценки: [esp32-plan.md](esp32-plan.md).
 

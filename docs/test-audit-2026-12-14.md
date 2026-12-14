@@ -6,8 +6,8 @@
 ## Инвентарь
 
 ```text
-всего CTest-тестов: 76
-fast (без slow):    63
+всего CTest-тестов: 77
+fast (без slow):    64
 slow:               sim_star, sim_50, sim_random, sim_ironwood,
                     sim_lookup_scale, sim_coords, node_idle,
                     node_path, node_cover, node_multihop,
@@ -56,6 +56,8 @@ roadmap/performance.
   текущего пользователя;
 - `test_node_nat_parse` — truncated/overlong/mismatched candidate payloads,
   port 0, неизвестная версия и один валидный кандидат;
+- `test_attach` — JATTACH в обе стороны, signed grant, отказ по подписи/
+  возрасту/отсутствию grant, bulk через окно;
 - `fuzz_ack` — ACK-поля, SACK-битмап и cumulative/out-of-order bookkeeping;
   HMAC-проверка отдельно покрыта `test_link`.
 
