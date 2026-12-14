@@ -33,7 +33,7 @@ src/exit/exit.c           117  JEXIT target/grant header
 src/crypto/mbedtls.c      380  classic mbedTLS provider for ESP/MCU
 third_party/ed25519/      ref10 Ed25519 (zlib)
 examples/esp32-hello/     ESP-IDF toolchain smoke test
-ports/esp32/              companion ESP component scaffold
+ports/jnet_esp/           companion ESP component scaffold
 ```
 
 Крупные соседние слои:

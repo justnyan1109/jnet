@@ -251,9 +251,10 @@ peer'у с target `host:port`. Peer решает:
   **сделано**;
 - `JNET_CRYPTO_MBEDTLS` classic provider (X25519, Ed25519 ref10,
   ChaCha20-Poly1305, SHA-256, HKDF) + host link test — **сделано**;
-- `examples/esp32-hello` и `ports/esp32` scaffold — **сделано**;
-- ESP-IDF component: link + JATTACH + SOCKS5 + lwIP TCP dial — дальше;
-- ESP-IDF clone/install выполняется в WSL.
+- `examples/esp32-hello` и `ports/jnet_esp` scaffold — **сделано**;
+- ESP-IDF component: link + JATTACH + lwIP TCP dial — **собирается**;
+- status LED: Wi-Fi/attach/error + TX/RX pulses;
+- SOCKS5 listener и реальная прошивка/проверка на железе — дальше.
 
 ## Режимы
 
@@ -298,7 +299,7 @@ peer'у с target `host:port`. Peer решает:
 
 ### M2. ESP-IDF component
 
-- `ports/esp32/` с `CMakeLists.txt`, `idf_component.yml`, Kconfig;
+- `ports/jnet_esp/` с `CMakeLists.txt`, `idf_component.yml`, Kconfig;
 - Wi-Fi STA + lwIP;
 - identity в NVS;
 - один TCP-линк до VPS и ping/channel.

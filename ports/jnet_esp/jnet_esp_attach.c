@@ -1,0 +1,228 @@
+#include <jnet/jnet.h>
+
+#include <string.h>
+#include <time.h>
+
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "sdkconfig.h"
+
+#include "jnet_esp.h"
+#include "jnet_esp_led.h"
+
+#define ESP_MAX_RELAYS 4
+
+static const char *TAG = "jnet-esp-attach";
+
+typedef struct esp_attach {
+    jnet_reactor *reactor;
+    jnet_io *io;
+    jnet_identity identity;
+    jnet_tcp_conn *conn;
+    jnet_attach *attach;
+    jnet_attach_socket *relays[ESP_MAX_RELAYS];
+    uint32_t tx_frames;
+    uint32_t rx_frames;
+} esp_attach;
+
+static esp_attach g_esp;
+
+static jnet_status attach_send(void *ctx, const uint8_t *data, size_t len)
+{
+    esp_attach *st = (esp_attach *)ctx;
+
+    if (st->conn == NULL) {
+        return JNET_ERR_AGAIN;
+    }
+    jnet_esp_led_pulse(1);
+    if ((++st->tx_frames & 63u) == 0) {
+        ESP_LOGI(TAG, "tx_frames=%lu rx_frames=%lu",
+                 (unsigned long)st->tx_frames,
+                 (unsigned long)st->rx_frames);
+    }
+    return jnet_tcp_conn_send(st->conn, data, len);
+}
+
+static int attach_open(void *ctx, jnet_attach_stream *stream, const char *host,
+                       uint16_t port, const jnet_attach_grant *grant)
+{
+    esp_attach *st = (esp_attach *)ctx;
+    jnet_attach_socket *relay = NULL;
+    size_t i;
+
+    if (!CONFIG_JNET_ESP_ALLOW_INBOUND || !CONFIG_JNET_ESP_ALLOW_TCP) {
+        ESP_LOGW(TAG, "inbound %s:%u rejected by config", host,
+                 (unsigned)port);
+        return 0;
+    }
+    /* Grants use Unix epoch milliseconds; ensure SNTP/RTC is configured. */
+    if (grant == NULL ||
+        jnet_attach_grant_verify(grant,
+                                 (jnet_time_ms)time(NULL) * 1000u,
+                                 60000u) != JNET_OK) {
+        ESP_LOGW(TAG, "inbound %s:%u rejected: missing/invalid grant", host,
+                 (unsigned)port);
+        return 0;
+    }
+    if (jnet_attach_socket_dial(stream, host, port, &relay) != JNET_OK) {
+        ESP_LOGW(TAG, "inbound %s:%u dial failed", host, (unsigned)port);
+        return 0;
+    }
+    for (i = 0; i < ESP_MAX_RELAYS; ++i) {
+        if (st->relays[i] == NULL) {
+            st->relays[i] = relay;
+            ESP_LOGI(TAG, "inbound %s:%u ok", host, (unsigned)port);
+            return 1;
+        }
+    }
+    jnet_attach_socket_destroy(relay);
+    return 0;
+}
+
+static void attach_message(void *ctx, const jnet_node_id *peer,
+                           const uint8_t *data, size_t len)
+{
+    esp_attach *st = (esp_attach *)ctx;
+
+    (void)peer;
+    jnet_esp_led_pulse(0);
+    if ((++st->rx_frames & 63u) == 0) {
+        ESP_LOGI(TAG, "rx_frames=%lu tx_frames=%lu",
+                 (unsigned long)st->rx_frames,
+                 (unsigned long)st->tx_frames);
+    }
+    if (st->attach != NULL) {
+        jnet_attach_input(st->attach, data, len);
+    }
+}
+
+static void attach_state(void *ctx, const jnet_node_id *peer, int established)
+{
+    esp_attach *st = (esp_attach *)ctx;
+    jnet_attach_config cfg;
+
+    (void)peer;
+    if (!established || st->attach != NULL) {
+        return;
+    }
+    cfg = jnet_attach_config_default();
+    cfg.send = attach_send;
+    cfg.ctx = st;
+    cfg.on_open = attach_open;
+    cfg.initiator = 1;
+    cfg.require_grant = 1;
+    if (jnet_attach_create(&cfg, &st->attach) != JNET_OK) {
+        ESP_LOGE(TAG, "attach create failed");
+        return;
+    }
+    jnet_esp_led_set(JNET_ESP_LED_ATTACHED);
+    ESP_LOGI(TAG, "attachment established");
+}
+
+static void attach_close(void *ctx, const jnet_node_id *peer, int error)
+{
+    esp_attach *st = (esp_attach *)ctx;
+    size_t i;
+
+    (void)peer;
+    (void)error;
+    for (i = 0; i < ESP_MAX_RELAYS; ++i) {
+        jnet_attach_socket_destroy(st->relays[i]);
+        st->relays[i] = NULL;
+    }
+    jnet_attach_destroy(st->attach);
+    st->attach = NULL;
+    st->conn = NULL;
+    jnet_esp_led_set(error ? JNET_ESP_LED_ERROR : JNET_ESP_LED_WIFI_OK);
+    ESP_LOGW(TAG, "attachment closed");
+}
+
+static void attach_task(void *arg)
+{
+    esp_attach *st = (esp_attach *)arg;
+    jnet_reactor_config rcfg = jnet_reactor_config_default();
+    jnet_tcp_conn_config ccfg;
+    jnet_socket sock;
+    size_t i;
+
+    jnet_esp_led_init();
+    jnet_esp_wifi_start();
+    if (jnet_net_init() != JNET_OK || jnet_crypto_init() != JNET_OK ||
+        jnet_esp_identity_load(&st->identity) != JNET_OK) {
+        ESP_LOGE(TAG, "init/identity failed");
+        jnet_esp_led_set(JNET_ESP_LED_ERROR);
+        vTaskDelete(NULL);
+        return;
+    }
+    if (jnet_reactor_create(&rcfg, &st->reactor) != JNET_OK ||
+        jnet_io_create("poll", &st->io) != JNET_OK) {
+        ESP_LOGE(TAG, "reactor/io failed");
+        jnet_esp_led_set(JNET_ESP_LED_ERROR);
+        vTaskDelete(NULL);
+        return;
+    }
+    if (strlen(CONFIG_JNET_ESP_PEER_HOST) == 0) {
+        ESP_LOGE(TAG, "peer host is empty");
+        jnet_esp_led_set(JNET_ESP_LED_ERROR);
+        vTaskDelete(NULL);
+        return;
+    }
+    sock = jnet_socket_create_tcp();
+    if (sock == JNET_SOCKET_INVALID ||
+        jnet_socket_connect(sock, CONFIG_JNET_ESP_PEER_HOST,
+                            CONFIG_JNET_ESP_PEER_PORT) != JNET_OK) {
+        ESP_LOGE(TAG, "cannot connect to peer");
+        jnet_esp_led_set(JNET_ESP_LED_ERROR);
+        if (sock != JNET_SOCKET_INVALID) {
+            jnet_socket_close(sock);
+        }
+        vTaskDelete(NULL);
+        return;
+    }
+    memset(&ccfg, 0, sizeof(ccfg));
+    ccfg.reactor = st->reactor;
+    ccfg.io = st->io;
+    ccfg.identity = &st->identity;
+    ccfg.initiator = 1;
+    ccfg.kem_alg = JNET_ALG_KEM_X25519;
+    ccfg.on_message = attach_message;
+    ccfg.on_state = attach_state;
+    ccfg.on_close = attach_close;
+    ccfg.ctx = st;
+    if (jnet_tcp_conn_create(&ccfg, sock, &st->conn) != JNET_OK) {
+        jnet_socket_close(sock);
+        ESP_LOGE(TAG, "tcp conn create failed");
+        jnet_esp_led_set(JNET_ESP_LED_ERROR);
+        vTaskDelete(NULL);
+        return;
+    }
+    ESP_LOGI(TAG, "connecting to %s:%d", CONFIG_JNET_ESP_PEER_HOST,
+             CONFIG_JNET_ESP_PEER_PORT);
+    for (;;) {
+        (void)jnet_reactor_run_once(st->reactor, 10);
+        if (st->attach != NULL) {
+            jnet_attach_tick(st->attach,
+                             (jnet_time_ms)(esp_timer_get_time() / 1000));
+        }
+        for (i = 0; i < ESP_MAX_RELAYS; ++i) {
+            if (st->relays[i] == NULL) {
+                continue;
+            }
+            jnet_attach_socket_tick(st->relays[i],
+                                    (jnet_time_ms)(esp_timer_get_time() / 1000));
+            if (jnet_attach_socket_done(st->relays[i])) {
+                jnet_attach_socket_destroy(st->relays[i]);
+                st->relays[i] = NULL;
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+}
+
+void jnet_esp_attach_start(void)
+{
+    memset(&g_esp, 0, sizeof(g_esp));
+    (void)xTaskCreate(attach_task, "jnet_attach", 12288, &g_esp, 5, NULL);
+}

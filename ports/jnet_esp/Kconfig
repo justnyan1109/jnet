@@ -13,7 +13,8 @@ config JNET_ESP_PEER_HOST
     default ""
 
 config JNET_ESP_PEER_PORT
-    uint16_t "Companion peer TCP port"
+    int "Companion peer TCP port"
+    range 1 65535
     default 7500
 
 config JNET_ESP_ATTACH_ID
@@ -21,8 +22,19 @@ config JNET_ESP_ATTACH_ID
     default "attach.id"
 
 config JNET_ESP_SOCKS_PORT
-    uint16_t "SOCKS5 listen port (0 disables)"
+    int "SOCKS5 listen port (0 disables)"
+    range 0 65535
     default 1080
+
+config JNET_ESP_LED_ENABLED
+    bool "Use the on-board RGB status LED"
+    default y
+
+config JNET_ESP_LED_GPIO
+    int "RGB LED GPIO"
+    range 0 48
+    default 8
+    depends on JNET_ESP_LED_ENABLED
 
 config JNET_ESP_ALLOW_INBOUND
     bool "Allow jnet -> LAN streams"

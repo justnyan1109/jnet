@@ -14,7 +14,7 @@ TUN, the HTTP API or the CLI tools.
 ## Layout
 
 ```text
-ports/esp32/
+ports/jnet_esp/
   CMakeLists.txt       ESP-IDF component
   Kconfig              compile-time options
   jnet_esp_port.c      time/random/NVS/identity glue
@@ -37,11 +37,27 @@ src/exit/exit.c
 
 `JNET_MCU=1` and `JNET_CRYPTO_MBEDTLS=1` are set by the component.
 
+## Status LED
+
+The on-board WS2812 (GPIO8 on DevKitC/C6-DevKit-N8) shows:
+
+| Colour | Meaning |
+|---|---|
+| yellow blink | Wi-Fi connecting |
+| green | Wi-Fi connected, attachment down |
+| cyan | attachment established |
+| blue flash | frame sent to the peer |
+| green flash | frame received from the peer |
+| red | Wi-Fi/attachment error |
+
+`JNET_ESP_LED_ENABLED`, `JNET_ESP_LED_GPIO` control it.
+
 ## Status
 
 - host-side JATTACH, JEXIT, bridge, TCP relay and signed grants are tested;
-- `examples/esp32-hello` is the toolchain smoke test;
-- component glue and mbedTLS provider are the next implementation step.
+- `examples/esp32-hello` builds and links for ESP32-C6;
+- `examples/esp32-attach` builds the reduced component;
+- component glue and mbedTLS provider are in place.
 
 ## Build
 

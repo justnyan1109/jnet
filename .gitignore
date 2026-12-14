@@ -43,6 +43,12 @@ desktop.ini
 .env
 *.local
 
+# ESP-IDF local configuration
+examples/esp32-*/sdkconfig
+examples/esp32-*/sdkconfig.old
+examples/esp32-*/managed_components/
+ports/*/managed_components/
+
 # Local release packages
 dist/
 

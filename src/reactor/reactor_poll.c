@@ -9,8 +9,13 @@
 typedef WSAPOLLFD jnet_pollfd;
 #define JNET_POLL_FD(s) ((SOCKET)(s))
 #else
+#ifdef JNET_ESP32
+#include <sys/poll.h>
+#include "esp_timer.h"
+#else
 #include <poll.h>
 #include <time.h>
+#endif
 typedef struct pollfd jnet_pollfd;
 #define JNET_POLL_FD(s) ((int)(s))
 #endif
@@ -43,6 +48,8 @@ static jnet_time_ms reactor_now_ms(void)
 {
 #ifdef _WIN32
     return (jnet_time_ms)GetTickCount64();
+#elif defined(JNET_ESP32)
+    return (jnet_time_ms)(esp_timer_get_time() / 1000);
 #else
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
