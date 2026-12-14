@@ -17,4 +17,8 @@ struct jnet_transport_listener {
 const jnet_transport_ops *jnet_transport_quic_ops(void);
 #endif
 
+#ifdef JNET_FUZZING
+void jnet_udp_fuzz_ack(const uint8_t *data, size_t len);
+#endif
+
 #endif /* JNET_TRANSPORT_INTERNAL_H */

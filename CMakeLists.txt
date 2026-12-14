@@ -503,7 +503,6 @@ if(JNET_BUILD_TESTS)
         jnet_add_test(node_nat_parse tests/test_node_nat_parse.c)
 
         jnet_add_test(node_nat_pairs tests/test_node_nat_pairs.c)
-        set_tests_properties(node_nat_pairs PROPERTIES RUN_SERIAL TRUE)
 
         jnet_add_test(node_key_limit tests/test_node_key_limit.c)
 
@@ -517,13 +516,10 @@ if(JNET_BUILD_TESTS)
         jnet_add_test(app_config tests/test_app_config.c)
 
         jnet_add_test(node_punch tests/test_node_punch.c)
-        set_tests_properties(node_punch PROPERTIES RUN_SERIAL TRUE)
 
         jnet_add_test(node_auto_punch tests/test_node_auto_punch.c)
-        set_tests_properties(node_auto_punch PROPERTIES RUN_SERIAL TRUE)
 
         jnet_add_test(node_relay tests/test_node_relay.c)
-        set_tests_properties(node_relay PROPERTIES RUN_SERIAL TRUE)
 
         if(JNET_BUILD_ALL_TESTS)
         jnet_add_test(node_path tests/test_node_path.c)
@@ -751,6 +747,7 @@ if(JNET_BUILD_FUZZERS)
     if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
         message(FATAL_ERROR "JNET_BUILD_FUZZERS requires Clang/libFuzzer")
     endif()
+    target_compile_definitions(jnet PRIVATE JNET_FUZZING)
     add_executable(fuzz_wire fuzz/fuzz_wire.c)
     target_link_libraries(fuzz_wire PRIVATE jnet)
     target_compile_options(fuzz_wire PRIVATE -fsanitize=fuzzer,address,undefined)
@@ -787,6 +784,11 @@ if(JNET_BUILD_FUZZERS)
                            -fsanitize=fuzzer,address,undefined)
     target_link_options(fuzz_node_channel PRIVATE
                         -fsanitize=fuzzer,address,undefined)
+
+    add_executable(fuzz_ack fuzz/fuzz_ack.c)
+    target_link_libraries(fuzz_ack PRIVATE jnet)
+    target_compile_options(fuzz_ack PRIVATE -fsanitize=fuzzer,address,undefined)
+    target_link_options(fuzz_ack PRIVATE -fsanitize=fuzzer,address,undefined)
 
     add_executable(fuzz_stun fuzz/fuzz_stun.c)
     target_link_libraries(fuzz_stun PRIVATE jnet)

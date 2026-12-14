@@ -21,7 +21,9 @@
 - `api.c` разложен на http/state/metrics/control;
 - CMake test helper `jnet_add_test`;
 - `test_api_security`, `test_app_config`, `test_session_resync`,
-  `test_node_nat_pairs`, `test_node_nat_parse`, `test_cli_parse`.
+  `test_node_nat_pairs`, `test_node_nat_parse`, `test_cli_parse`;
+- fuzz-цель `fuzz_ack`;
+- безопасные node-тесты распараллелены (`-j8` × 3).
 
 Аудиты:
 
@@ -30,8 +32,6 @@
 
 Осталось из аудитов:
 
-- fuzz ACK-парсера;
-- параллелить безопасные node-тесты;
 - внешний аудит и 0.3.0 release (фаза 4).
 
 ## Фаза 1 — трафик приложения

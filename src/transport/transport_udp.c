@@ -764,6 +764,33 @@ static void udp_handle_ack(udp_conn *conn, const uint8_t *packet, size_t len)
     udp_ack_sent(conn, udp_rd32(packet + 16), udp_rd32(packet + 20));
 }
 
+#ifdef JNET_FUZZING
+void jnet_udp_fuzz_ack(const uint8_t *data, size_t len)
+{
+    udp_conn conn;
+    uint8_t packet[UDP_MAX_DATAGRAM];
+    size_t i;
+
+    if (len > sizeof(packet)) {
+        len = sizeof(packet);
+    }
+    memset(&conn, 0, sizeof(conn));
+    memset(packet, 0, sizeof(packet));
+    if (data != NULL && len != 0) {
+        memcpy(packet, data, len);
+    }
+    /* Populate a small TX window so arbitrary ACK/SACK values exercise the
+     * cumulative and out-of-order bookkeeping, not just the length check. */
+    for (i = 0; i < UDP_WINDOW; ++i) {
+        conn.tx[i].used = 1;
+        conn.tx[i].seq = (uint32_t)(i + 1u);
+    }
+    conn.tx_count = UDP_WINDOW;
+    conn.tx_next = UDP_WINDOW;
+    udp_handle_ack(&conn, packet, len);
+}
+#endif
+
 static int udp_header_ok(udp_conn *conn, const uint8_t *packet, size_t len)
 {
     if (len < UDP_HEADER || packet[0] != UDP_MAGIC0 ||

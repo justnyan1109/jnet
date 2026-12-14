@@ -13,8 +13,7 @@ slow:               sim_star, sim_50, sim_random, sim_ironwood,
                     node_path, node_cover, node_multihop,
                     node_multihop_full, tcp_parity
 RUN_SERIAL:         node, node_app, node_stream, node_udp,
-                    node_udp_loss, node_route_limit, node_punch,
-                    node_auto_punch, node_relay, node_nat_pairs, node_path,
+                    node_udp_loss, node_route_limit, node_path,
                     node_cover, node_multihop, node_multihop_full
 ```
 
@@ -56,11 +55,11 @@ roadmap/performance.
 - `test_identity_file` (Windows) — DACL защищён и содержит ровно один ACE
   текущего пользователя;
 - `test_node_nat_parse` — truncated/overlong/mismatched candidate payloads,
-  port 0, неизвестная версия и один валидный кандидат.
+  port 0, неизвестная версия и один валидный кандидат;
+- `fuzz_ack` — ACK-поля, SACK-битмап и cumulative/out-of-order bookkeeping;
+  HMAC-проверка отдельно покрыта `test_link`.
 
-Осталось добавить:
-
-1. Fuzz ACK: отдельная цель для `udp_handle_ack`/HMAC tag.
+Осталось: длинный 24h-прогон fuzzers в CI.
 
 ## Флейки и сериализация
 
@@ -68,15 +67,14 @@ roadmap/performance.
   `!jnet_node_id_is_zero()`; первый байт id законно может быть нулевым
   (нашлось на ASan-прогоне).
 - `node_udp` исторически флейкал; после link counter fix и SACK — 10/10.
-- Многие node-тесты `RUN_SERIAL` без явной причины. Кандидаты на
-  параллельный запуск (ephemeral ports): `node_punch`, `node_auto_punch`,
-  `node_relay`, `node_nat_limit`, `node_key_limit`, `node_batch`.
-  Оставить serial для timing-тестов (`node_idle`, `node_udp`,
-  `node_route_limit`, `node_stream`).
+- `node_punch`, `node_auto_punch`, `node_relay`, `node_nat_pairs` переведены
+  в параллельный запуск (ephemeral ports и отдельные процессы);
+  `-j8` × 3 прогона — 63/63.
+- Serial оставлен для timing/rate-тестов: `node_idle`, `node_udp`,
+  `node_route_limit`, `node_stream`.
 - `node_idle` — 31 с, важен для бюджета трафика; оставить в slow.
 
 ## Рекомендации
 
 1. Параллелить безопасные node-тесты, оставить serial только для timing.
-2. Добавить fuzz ACK tag.
-3. Пересчитывать test counts в docs при изменении набора.
+2. Пересчитывать test counts в docs при изменении набора.

@@ -178,7 +178,8 @@ SID текущего пользователя.
 - bounded queues, key cache, candidate table;
 - soft rate limits: candidate, key, lookup, announce;
 - ASan/UBSan CI;
-- fuzz-цели: wire, route, link, Ironwood, session, JSON, node channel, STUN;
+- fuzz-цели: wire, route, link, Ironwood, session, JSON, node channel, STUN,
+  UDP ACK;
 - hardening-сборка в CI и release;
 - constant-time API token, CORS allowlist.
 

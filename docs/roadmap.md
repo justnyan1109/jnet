@@ -25,7 +25,7 @@ v0.2.9
 | `src/` | 80 | ~30 000 |
 | `include/` | 36 | ~3 400 |
 | `tests/` | 76 | ~14 800 |
-| `fuzz/` | 8 | ~470 |
+| `fuzz/` | 9 | ~480 |
 | `tools/` | 11 | ~6 800 |
 
 Публичный API: около 374 `JNET_API` объявлений.
@@ -37,7 +37,7 @@ v0.2.9
 - 65 на Windows (с IOCP-вариантами);
 - ASan/UBSan: 63/63;
 - fuzz-цели для wire, route, link, session, JSON, Ironwood, node channel,
-  STUN.
+  STUN, UDP ACK.
 
 CI:
 

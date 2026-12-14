@@ -31,6 +31,7 @@
 - CMake test helper `jnet_add_test` вместо 10–15 строк boilerplate на тест;
 - новые тесты `api_security`, `app_config`, `session_resync`,
   `node_nat_pairs`, `node_nat_parse`, `cli_parse`;
+- fuzz-цель `fuzz_ack` для ACK/SACK bookkeeping;
 - общий token bucket `node_rate.c`, `node_channel.c`; аудиты
   `test-audit-2026-12-14.md` и `architecture-audit-2026-12-14.md`;
 - `SECURITY.md`, `docs/security-audit.md`, `docs/dependencies.md` и
