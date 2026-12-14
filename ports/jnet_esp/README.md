@@ -105,9 +105,9 @@ NVS encryption is still on the hardening list.
 `jnet_esp_socks.c` listens on `CONFIG_JNET_ESP_SOCKS_PORT` (default 1080,
 `0` disables it). It accepts the greeting (no-auth, or RFC 1929
 username/password when configured with `socks auth`) and a CONNECT request
-for a numeric IPv4 target, opens a JATTACH stream to the peer with that
-target and relays bytes both ways. Domain names and IPv6 are rejected (the
-jnet socket layer is IPv4-only).
+for an IPv4 address or a domain name, opens a JATTACH stream to the peer
+with that target and relays bytes both ways. Domain names are resolved by
+the peer (ATYP=3); IPv6 is rejected (the jnet socket layer is IPv4-only).
 
 The peer must allow the dial (`jnet-attach --allow-tcp`) until the ESP
 requests are forwarded to a real jnet exit node. Example from the LAN:
@@ -130,7 +130,8 @@ its own. Before dialing, the ESP now also requires:
 - the grant target and port to match the requested stream;
 - the signing key to be in the NVS issuer allowlist (up to 8 keys);
 - a fresh timestamp and an unseen `(issuer, nonce, timestamp)` triple
-  (32-entry replay cache).
+  (32-entry replay cache, persisted in NVS so replays are caught across
+  reboots).
 
 Provision an issuer from the console with its 64-hex-character Ed25519
 public key:

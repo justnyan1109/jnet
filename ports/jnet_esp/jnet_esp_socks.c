@@ -228,7 +228,7 @@ static void process_auth(socks_client *c)
 static void process_request(socks_client *c, jnet_attach *attach,
                             jnet_time_ms now_ms)
 {
-    char ip[16];
+    char host[JNET_ATTACH_TARGET_MAX + 1];
     uint16_t port;
     jnet_attach_stream *stream = NULL;
     jnet_status status;
@@ -244,17 +244,36 @@ static void process_request(socks_client *c, jnet_attach *attach,
         client_fail(c, 7);
         return;
     }
-    if (c->buf[3] != 1) {
-        /* Only numeric IPv4; jnet sockets do not do IPv6 or DNS. */
+    if (c->buf[3] == 1) {
+        if (c->len < 10) {
+            return;
+        }
+        snprintf(host, sizeof(host), "%u.%u.%u.%u", c->buf[4], c->buf[5],
+                 c->buf[6], c->buf[7]);
+        port = (uint16_t)((c->buf[8] << 8) | c->buf[9]);
+    } else if (c->buf[3] == 3) {
+        size_t name_len;
+
+        if (c->len < 5) {
+            return;
+        }
+        name_len = c->buf[4];
+        if (name_len == 0 || name_len > JNET_ATTACH_TARGET_MAX) {
+            client_fail(c, 8);
+            return;
+        }
+        if (c->len < 5 + name_len + 2u) {
+            return;
+        }
+        memcpy(host, c->buf + 5, name_len);
+        host[name_len] = '\0';
+        port = (uint16_t)((c->buf[5 + name_len] << 8) |
+                          c->buf[6 + name_len]);
+    } else {
+        /* IPv6 is not supported by the jnet socket layer. */
         client_fail(c, 8);
         return;
     }
-    if (c->len < 10) {
-        return;
-    }
-    snprintf(ip, sizeof(ip), "%u.%u.%u.%u", c->buf[4], c->buf[5], c->buf[6],
-             c->buf[7]);
-    port = (uint16_t)((c->buf[8] << 8) | c->buf[9]);
     if (port == 0) {
         client_fail(c, 1);
         return;
@@ -263,9 +282,10 @@ static void process_request(socks_client *c, jnet_attach *attach,
         client_fail(c, 3);
         return;
     }
-    status = jnet_attach_open(attach, ip, port, NULL, &stream);
+    status = jnet_attach_open(attach, host, port, NULL, &stream);
     if (status != JNET_OK) {
-        ESP_LOGW(TAG, "open %s:%u failed: %d", ip, (unsigned)port, (int)status);
+        ESP_LOGW(TAG, "open %s:%u failed: %d", host, (unsigned)port,
+                 (int)status);
         client_fail(c, 1);
         return;
     }
@@ -273,7 +293,7 @@ static void process_request(socks_client *c, jnet_attach *attach,
     c->len = 0;
     c->stage = SOCKS_STAGE_CONNECTING;
     c->deadline = now_ms + SOCKS_TIMEOUT_MS;
-    ESP_LOGI(TAG, "opening %s:%u", ip, (unsigned)port);
+    ESP_LOGI(TAG, "opening %s:%u", host, (unsigned)port);
 }
 
 static void pump_reply(socks_client *c, jnet_attach *attach,

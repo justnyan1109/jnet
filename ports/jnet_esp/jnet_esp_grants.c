@@ -7,6 +7,7 @@
 
 #define GRANT_NAMESPACE "jnet_grants"
 #define GRANT_KEY       "keys"
+#define REPLAY_KEY      "replay"
 #define REPLAY_SLOTS    32
 
 typedef struct replay_entry {
@@ -15,12 +16,17 @@ typedef struct replay_entry {
     uint64_t timestamp_ms;
 } replay_entry;
 
+typedef struct replay_store {
+    uint32_t pos;
+    replay_entry entries[REPLAY_SLOTS];
+} replay_store;
+
 static const char *TAG = "jnet-grants";
 static uint8_t g_keys[JNET_ESP_GRANT_KEYS][32];
 static size_t g_count;
 static int g_loaded;
-static replay_entry g_replay[REPLAY_SLOTS];
-static size_t g_replay_pos;
+static replay_store g_replay;
+static int g_replay_loaded;
 
 static void grants_load(void)
 {
@@ -151,23 +157,43 @@ const uint8_t *jnet_esp_grants_at(size_t index)
 int jnet_esp_grants_replay(const uint8_t pk[32], uint64_t nonce,
                            uint64_t timestamp_ms)
 {
+    nvs_handle_t nvs;
     size_t i;
+    size_t len;
 
     if (pk == NULL) {
         return 1;
     }
+    if (!g_replay_loaded) {
+        g_replay_loaded = 1;
+        len = sizeof(g_replay);
+        if (nvs_open(GRANT_NAMESPACE, NVS_READONLY, &nvs) == ESP_OK) {
+            if (nvs_get_blob(nvs, REPLAY_KEY, &g_replay, &len) != ESP_OK ||
+                len != sizeof(g_replay) || g_replay.pos >= REPLAY_SLOTS) {
+                memset(&g_replay, 0, sizeof(g_replay));
+            }
+            nvs_close(nvs);
+        }
+    }
     for (i = 0; i < REPLAY_SLOTS; ++i) {
-        if (g_replay[i].nonce == nonce &&
-            g_replay[i].timestamp_ms == timestamp_ms &&
-            memcmp(g_replay[i].fingerprint, pk, sizeof(g_replay[i].fingerprint)) ==
-                0) {
+        if (g_replay.entries[i].nonce == nonce &&
+            g_replay.entries[i].timestamp_ms == timestamp_ms &&
+            memcmp(g_replay.entries[i].fingerprint, pk,
+                   sizeof(g_replay.entries[i].fingerprint)) == 0) {
             return 1;
         }
     }
-    memcpy(g_replay[g_replay_pos].fingerprint, pk,
-           sizeof(g_replay[g_replay_pos].fingerprint));
-    g_replay[g_replay_pos].nonce = nonce;
-    g_replay[g_replay_pos].timestamp_ms = timestamp_ms;
-    g_replay_pos = (g_replay_pos + 1u) % REPLAY_SLOTS;
+    memcpy(g_replay.entries[g_replay.pos].fingerprint, pk,
+           sizeof(g_replay.entries[g_replay.pos].fingerprint));
+    g_replay.entries[g_replay.pos].nonce = nonce;
+    g_replay.entries[g_replay.pos].timestamp_ms = timestamp_ms;
+    g_replay.pos = (g_replay.pos + 1u) % REPLAY_SLOTS;
+    if (nvs_open(GRANT_NAMESPACE, NVS_READWRITE, &nvs) == ESP_OK) {
+        if (nvs_set_blob(nvs, REPLAY_KEY, &g_replay, sizeof(g_replay)) ==
+            ESP_OK) {
+            (void)nvs_commit(nvs);
+        }
+        nvs_close(nvs);
+    }
     return 0;
 }

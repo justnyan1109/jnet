@@ -45,7 +45,6 @@ def recv_exact(sock, count):
 
 
 def socks_connect(host, port):
-    addr = socket.gethostbyname(host)
     sock = socket.create_connection((PROXY_HOST, PROXY_PORT), timeout=15)
     if SOCKS_USER:
         sock.sendall(b"\x05\x02\x00\x02")
@@ -63,9 +62,13 @@ def socks_connect(host, port):
         auth = recv_exact(sock, 2)
         if auth[0] != 1 or auth[1] != 0:
             raise RuntimeError("SOCKS authentication failed: %r" % (auth,))
-    sock.sendall(
-        b"\x05\x01\x00\x01" + socket.inet_aton(addr) + port.to_bytes(2, "big")
-    )
+    try:
+        addr = socket.inet_aton(host)
+        target = b"\x01" + addr
+    except OSError:
+        name = host.encode()
+        target = b"\x03" + bytes([len(name)]) + name
+    sock.sendall(b"\x05\x01\x00" + target + port.to_bytes(2, "big"))
     reply = recv_exact(sock, 10)
     if reply[0] != 5 or reply[1] != 0:
         raise RuntimeError("SOCKS connect rejected: %r" % (reply,))

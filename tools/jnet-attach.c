@@ -21,8 +21,14 @@
 #include "cli_parse.h"
 
 #ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #else
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <unistd.h>
 #endif
 
@@ -200,13 +206,42 @@ static void on_node_stream(void *ctx, const jnet_node_id *peer,
     (void)jnet_node_stream_reject(stream);
 }
 
+static int resolve_ipv4(const char *host, char *out, size_t cap)
+{
+    struct in_addr addr;
+    struct addrinfo hints;
+    struct addrinfo *res = NULL;
+
+    if (inet_pton(AF_INET, host, &addr) == 1) {
+        snprintf(out, cap, "%s", host);
+        return 0;
+    }
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host, NULL, &hints, &res) != 0 || res == NULL) {
+        return -1;
+    }
+    if (getnameinfo(res->ai_addr, res->ai_addrlen, out, (socklen_t)cap, NULL, 0,
+                    NI_NUMERICHOST) != 0) {
+        freeaddrinfo(res);
+        return -1;
+    }
+    freeaddrinfo(res);
+    return 0;
+}
+
 static tcp_relay *relay_new(attach_gateway *gw, jnet_attach_stream *as,
                             const char *host, uint16_t port)
 {
     tcp_relay *relay;
     jnet_status status;
+    char ip[64];
 
     if (!gw->allow_tcp) {
+        return NULL;
+    }
+    if (resolve_ipv4(host, ip, sizeof(ip)) != 0) {
         return NULL;
     }
     relay = (tcp_relay *)calloc(1, sizeof(*relay));
@@ -224,7 +259,7 @@ static tcp_relay *relay_new(attach_gateway *gw, jnet_attach_stream *as,
         free(relay);
         return NULL;
     }
-    status = jnet_socket_connect_start(relay->sock, host, port);
+    status = jnet_socket_connect_start(relay->sock, ip, port);
     if (status == JNET_OK) {
         relay->connected = 1;
     } else if (status == JNET_ERR_AGAIN) {
