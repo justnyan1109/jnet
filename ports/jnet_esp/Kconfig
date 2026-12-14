@@ -36,6 +36,12 @@ config JNET_ESP_LED_GPIO
     default 8
     depends on JNET_ESP_LED_ENABLED
 
+config JNET_ESP_LED_BRIGHTNESS
+    int "RGB LED brightness (percent)"
+    range 1 100
+    default 30
+    depends on JNET_ESP_LED_ENABLED
+
 config JNET_ESP_ALLOW_INBOUND
     bool "Allow jnet -> LAN streams"
     default n

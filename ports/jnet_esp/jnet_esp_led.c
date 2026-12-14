@@ -15,6 +15,7 @@
 #define LED_RESOLUTION_HZ 10000000u
 #define LED_TASK_MS       50u
 #define LED_PULSE_MS      80u
+#define LED_BRIGHTNESS    CONFIG_JNET_ESP_LED_BRIGHTNESS
 
 static const char *TAG = "jnet-led";
 static rmt_channel_handle_t g_chan;
@@ -23,6 +24,11 @@ static volatile jnet_esp_led_state g_state = JNET_ESP_LED_OFF;
 static volatile int g_pulse_tx;
 static volatile int64_t g_pulse_until_us;
 static uint8_t g_pixels[3];
+
+static uint8_t led_scale(uint8_t value)
+{
+    return (uint8_t)(((unsigned)value * LED_BRIGHTNESS) / 100u);
+}
 
 static void led_write(uint8_t r, uint8_t g, uint8_t b)
 {
@@ -33,10 +39,10 @@ static void led_write(uint8_t r, uint8_t g, uint8_t b)
     if (g_chan == NULL || g_encoder == NULL) {
         return;
     }
-    /* WS2812B is GRB. */
-    g_pixels[0] = g;
-    g_pixels[1] = r;
-    g_pixels[2] = b;
+    /* WS2812B is GRB. Keep the whole strip at the configured brightness. */
+    g_pixels[0] = led_scale(g);
+    g_pixels[1] = led_scale(r);
+    g_pixels[2] = led_scale(b);
     if (rmt_transmit(g_chan, g_encoder, g_pixels, sizeof(g_pixels), &tx) ==
         ESP_OK) {
         (void)rmt_tx_wait_all_done(g_chan, 100);

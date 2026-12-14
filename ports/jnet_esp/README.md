@@ -4,7 +4,7 @@ Companion-only port: the ESP is **not** a full jnet node. It speaks classic
 X25519/Ed25519 to one full peer over `jnet_tcp`, multiplexes streams with
 JATTACH, and exposes:
 
-- SOCKS5 on the LAN for `LAN -> jnet`;
+- SOCKS5 on the LAN for `LAN -> jnet` (planned, not implemented yet);
 - JATTACH incoming streams for `jnet -> LAN`, dialed through lwIP;
 - optional signed JEXIT grants verified before any LAN dial.
 
@@ -25,14 +25,21 @@ ports/jnet_esp/
 Core sources compiled into the component are the reduced set:
 
 ```text
-src/jnet/{status,alloc,secure,crypto,net}.c
-src/crypto/mbedtls.c
-src/io/io_poll.c
+src/jnet/{status,alloc,secure,crypto}.c
+src/crypto/{compose,mbedtls}.c
+src/net/net.c
+src/io/{io_poll,io_iocp,io_uring}.c
+src/util/completion.c
+src/trace/trace.c
 src/reactor/reactor_poll.c
+src/wire/{wire,stream}.c
+src/profile/profile.c
+src/session/session.c
 src/link/link.c
-src/transport/tcp.c
+src/transport/{tcp_io,tcp}.c
 src/attach/{attach,bridge,socket}.c
 src/exit/exit.c
+third_party/ed25519/*.c
 ```
 
 `JNET_MCU=1` and `JNET_CRYPTO_MBEDTLS=1` are set by the component.
@@ -50,14 +57,18 @@ The on-board WS2812 (GPIO8 on DevKitC/C6-DevKit-N8) shows:
 | green flash | frame received from the peer |
 | red | Wi-Fi/attachment error |
 
-`JNET_ESP_LED_ENABLED`, `JNET_ESP_LED_GPIO` control it.
+`JNET_ESP_LED_ENABLED`, `JNET_ESP_LED_GPIO` and `JNET_ESP_LED_BRIGHTNESS`
+(percent, default 30) control it.
 
 ## Status
 
 - host-side JATTACH, JEXIT, bridge, TCP relay and signed grants are tested;
 - `examples/esp32-hello` builds and links for ESP32-C6;
-- `examples/esp32-attach` builds the reduced component;
-- component glue and mbedTLS provider are in place.
+- `examples/esp32-attach` builds and runs on the ESP32-C6-DevKit-N8: Wi-Fi
+  bring-up, NVS identity, status LED and the peer retry loop are verified on
+  hardware (2026-12-14);
+- the SOCKS5 listener, SNTP-based grant clock and the persistent allowlist
+  are still to be implemented.
 
 ## Build
 

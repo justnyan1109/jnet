@@ -20,6 +20,8 @@
 
 static const char *TAG = "jnet-esp";
 static EventGroupHandle_t g_wifi_events;
+static int g_netif_ready;
+static volatile int g_wifi_connected;
 
 typedef struct stored_identity {
     uint16_t sig_alg;
@@ -38,30 +40,68 @@ static void wifi_event(void *ctx, esp_event_base_t base, int32_t id,
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         (void)esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        g_wifi_connected = 0;
         (void)esp_wifi_connect();
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ESP_LOGI(TAG, "Wi-Fi connected");
+        g_wifi_connected = 1;
         jnet_esp_led_set(JNET_ESP_LED_WIFI_OK);
         xEventGroupSetBits(g_wifi_events, WIFI_CONNECTED_BIT);
     }
 }
 
-void jnet_esp_wifi_start(void)
+int jnet_esp_netif_start(void)
+{
+    esp_err_t err;
+
+    if (g_netif_ready) {
+        return 0;
+    }
+    err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES ||
+        err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        (void)nvs_flash_erase();
+        err = nvs_flash_init();
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "nvs init failed: %s", esp_err_to_name(err));
+        return -1;
+    }
+    err = esp_netif_init();
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        ESP_LOGE(TAG, "netif init failed: %s", esp_err_to_name(err));
+        return -1;
+    }
+    err = esp_event_loop_create_default();
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        ESP_LOGE(TAG, "event loop init failed: %s", esp_err_to_name(err));
+        return -1;
+    }
+    g_netif_ready = 1;
+    return 0;
+}
+
+int jnet_esp_wifi_start(void)
 {
     wifi_config_t wifi = {0};
     esp_netif_t *netif;
 
     jnet_esp_led_set(JNET_ESP_LED_WIFI_CONNECTING);
+    if (jnet_esp_netif_start() != 0) {
+        jnet_esp_led_set(JNET_ESP_LED_ERROR);
+        return 0;
+    }
     if (strlen(CONFIG_JNET_ESP_WIFI_SSID) == 0) {
         ESP_LOGW(TAG, "Wi-Fi SSID is empty");
         jnet_esp_led_set(JNET_ESP_LED_ERROR);
-        return;
+        return 0;
     }
-    ESP_ERROR_CHECK(nvs_flash_init());
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
     netif = esp_netif_create_default_wifi_sta();
-    (void)netif;
+    if (netif == NULL) {
+        ESP_LOGE(TAG, "Wi-Fi netif create failed");
+        jnet_esp_led_set(JNET_ESP_LED_ERROR);
+        return 0;
+    }
     g_wifi_events = xEventGroupCreate();
     {
         wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
@@ -87,8 +127,15 @@ void jnet_esp_wifi_start(void)
         if ((bits & WIFI_CONNECTED_BIT) == 0) {
             ESP_LOGE(TAG, "Wi-Fi connect timeout");
             jnet_esp_led_set(JNET_ESP_LED_ERROR);
+            return 0;
         }
     }
+    return 1;
+}
+
+int jnet_esp_wifi_connected(void)
+{
+    return g_wifi_connected;
 }
 
 jnet_status jnet_esp_identity_load(jnet_identity *identity)

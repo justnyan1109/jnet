@@ -3,7 +3,9 @@
 
 #include <jnet/jnet.h>
 
-void jnet_esp_wifi_start(void);
+int jnet_esp_netif_start(void);
+int jnet_esp_wifi_start(void);
+int jnet_esp_wifi_connected(void);
 jnet_status jnet_esp_identity_load(jnet_identity *identity);
 void jnet_esp_attach_start(void);
 

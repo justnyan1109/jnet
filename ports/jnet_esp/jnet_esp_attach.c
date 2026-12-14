@@ -139,16 +139,51 @@ static void attach_close(void *ctx, const jnet_node_id *peer, int error)
     ESP_LOGW(TAG, "attachment closed");
 }
 
+static jnet_status attach_connect(esp_attach *st)
+{
+    jnet_tcp_conn_config ccfg;
+    jnet_tcp_conn *conn = NULL;
+    jnet_socket sock;
+
+    sock = jnet_socket_create_tcp();
+    if (sock == JNET_SOCKET_INVALID) {
+        return JNET_ERR_IO;
+    }
+    if (jnet_socket_connect(sock, CONFIG_JNET_ESP_PEER_HOST,
+                            CONFIG_JNET_ESP_PEER_PORT) != JNET_OK) {
+        jnet_socket_close(sock);
+        return JNET_ERR_IO;
+    }
+    memset(&ccfg, 0, sizeof(ccfg));
+    ccfg.reactor = st->reactor;
+    ccfg.io = st->io;
+    ccfg.identity = &st->identity;
+    ccfg.initiator = 1;
+    ccfg.kem_alg = JNET_ALG_KEM_X25519;
+    ccfg.on_message = attach_message;
+    ccfg.on_state = attach_state;
+    ccfg.on_close = attach_close;
+    ccfg.ctx = st;
+    if (jnet_tcp_conn_create(&ccfg, sock, &conn) != JNET_OK) {
+        jnet_socket_close(sock);
+        return JNET_ERR_IO;
+    }
+    st->conn = conn;
+    ESP_LOGI(TAG, "connecting to %s:%d", CONFIG_JNET_ESP_PEER_HOST,
+             CONFIG_JNET_ESP_PEER_PORT);
+    return JNET_OK;
+}
+
 static void attach_task(void *arg)
 {
     esp_attach *st = (esp_attach *)arg;
     jnet_reactor_config rcfg = jnet_reactor_config_default();
-    jnet_tcp_conn_config ccfg;
-    jnet_socket sock;
     size_t i;
 
     jnet_esp_led_init();
-    jnet_esp_wifi_start();
+    if (jnet_esp_wifi_start() == 0) {
+        ESP_LOGW(TAG, "starting without Wi-Fi, will keep retrying");
+    }
     if (jnet_net_init() != JNET_OK || jnet_crypto_init() != JNET_OK ||
         jnet_esp_identity_load(&st->identity) != JNET_OK) {
         ESP_LOGE(TAG, "init/identity failed");
@@ -169,38 +204,16 @@ static void attach_task(void *arg)
         vTaskDelete(NULL);
         return;
     }
-    sock = jnet_socket_create_tcp();
-    if (sock == JNET_SOCKET_INVALID ||
-        jnet_socket_connect(sock, CONFIG_JNET_ESP_PEER_HOST,
-                            CONFIG_JNET_ESP_PEER_PORT) != JNET_OK) {
-        ESP_LOGE(TAG, "cannot connect to peer");
-        jnet_esp_led_set(JNET_ESP_LED_ERROR);
-        if (sock != JNET_SOCKET_INVALID) {
-            jnet_socket_close(sock);
-        }
-        vTaskDelete(NULL);
-        return;
-    }
-    memset(&ccfg, 0, sizeof(ccfg));
-    ccfg.reactor = st->reactor;
-    ccfg.io = st->io;
-    ccfg.identity = &st->identity;
-    ccfg.initiator = 1;
-    ccfg.kem_alg = JNET_ALG_KEM_X25519;
-    ccfg.on_message = attach_message;
-    ccfg.on_state = attach_state;
-    ccfg.on_close = attach_close;
-    ccfg.ctx = st;
-    if (jnet_tcp_conn_create(&ccfg, sock, &st->conn) != JNET_OK) {
-        jnet_socket_close(sock);
-        ESP_LOGE(TAG, "tcp conn create failed");
-        jnet_esp_led_set(JNET_ESP_LED_ERROR);
-        vTaskDelete(NULL);
-        return;
-    }
-    ESP_LOGI(TAG, "connecting to %s:%d", CONFIG_JNET_ESP_PEER_HOST,
-             CONFIG_JNET_ESP_PEER_PORT);
     for (;;) {
+        if (st->conn == NULL && attach_connect(st) != JNET_OK) {
+            ESP_LOGW(TAG, "peer %s:%d unreachable, retrying",
+                     CONFIG_JNET_ESP_PEER_HOST, CONFIG_JNET_ESP_PEER_PORT);
+            jnet_esp_led_set(jnet_esp_wifi_connected()
+                                 ? JNET_ESP_LED_WIFI_CONNECTING
+                                 : JNET_ESP_LED_ERROR);
+            vTaskDelay(pdMS_TO_TICKS(2000));
+            continue;
+        }
         (void)jnet_reactor_run_once(st->reactor, 10);
         if (st->attach != NULL) {
             jnet_attach_tick(st->attach,
