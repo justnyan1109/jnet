@@ -17,6 +17,8 @@ option(JNET_HARDENING "Enable compiler/linker hardening flags" OFF)
 option(JNET_CRYPTO_OPENSSL "Build the OpenSSL EVP crypto backend" ON)
 option(JNET_CRYPTO_LIBOQS "Build the liboqs post-quantum backend" OFF)
 option(JNET_CRYPTO_LIBSODIUM "Build the libsodium classic backend" OFF)
+option(JNET_CRYPTO_MBEDTLS "Build the mbedTLS classic backend" OFF)
+set(JNET_MBEDTLS_DIR "" CACHE PATH "mbedTLS source/build prefix for host builds")
 option(JNET_BUILD_TOOLS "Build demo tools" ON)
 option(JNET_BUILD_NETSTACK "Build jnet-stack (userspace lwIP netstack)" OFF)
 option(JNET_BUILD_FUZZERS "Build libFuzzer targets (Clang)" OFF)
@@ -125,6 +127,46 @@ add_library(jnet
     src/wire/stream.c
     src/tun/tun.c
 )
+
+if(JNET_CRYPTO_MBEDTLS)
+    target_sources(jnet PRIVATE
+        src/crypto/mbedtls.c
+        third_party/ed25519/add_scalar.c
+        third_party/ed25519/fe.c
+        third_party/ed25519/ge.c
+        third_party/ed25519/key_exchange.c
+        third_party/ed25519/keypair.c
+        third_party/ed25519/sc.c
+        third_party/ed25519/sha512.c
+        third_party/ed25519/sign.c
+        third_party/ed25519/verify.c
+    )
+    target_include_directories(jnet PRIVATE third_party/ed25519)
+    target_compile_definitions(jnet PRIVATE JNET_CRYPTO_MBEDTLS=1)
+    if(NOT MSVC)
+        set_source_files_properties(
+            third_party/ed25519/add_scalar.c
+            third_party/ed25519/fe.c
+            third_party/ed25519/ge.c
+            third_party/ed25519/key_exchange.c
+            third_party/ed25519/keypair.c
+            third_party/ed25519/sc.c
+            third_party/ed25519/sha512.c
+            third_party/ed25519/sign.c
+            third_party/ed25519/verify.c
+            PROPERTIES COMPILE_OPTIONS "-w")
+    endif()
+    if(JNET_MBEDTLS_DIR)
+        target_include_directories(jnet PRIVATE ${JNET_MBEDTLS_DIR}/include)
+        if(EXISTS "${JNET_MBEDTLS_DIR}/build-host/library/libmbedcrypto.a")
+            target_link_libraries(jnet PRIVATE
+                "${JNET_MBEDTLS_DIR}/build-host/library/libmbedcrypto.a"
+                "${JNET_MBEDTLS_DIR}/build-host/library/libmbedtls.a")
+        else()
+            target_link_libraries(jnet PRIVATE mbedcrypto mbedtls)
+        endif()
+    endif()
+endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(jnet PRIVATE src/tun/tun_linux.c)
@@ -444,6 +486,10 @@ if(JNET_BUILD_TESTS)
         if(JNET_WARNINGS_AS_ERRORS)
             target_compile_options(bench_traffic PRIVATE -Werror)
         endif()
+    endif()
+
+    if(JNET_CRYPTO_MBEDTLS)
+        jnet_add_test(mbedtls_crypto tests/test_mbedtls_crypto.c)
     endif()
 
     if(JNET_CRYPTO_OPENSSL)

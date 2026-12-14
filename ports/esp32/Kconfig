@@ -1,0 +1,36 @@
+menu "jnet ESP32"
+
+config JNET_ESP_WIFI_SSID
+    string "Wi-Fi SSID"
+    default ""
+
+config JNET_ESP_WIFI_PASSWORD
+    string "Wi-Fi password"
+    default ""
+
+config JNET_ESP_PEER_HOST
+    string "Companion peer host"
+    default ""
+
+config JNET_ESP_PEER_PORT
+    uint16_t "Companion peer TCP port"
+    default 7500
+
+config JNET_ESP_ATTACH_ID
+    string "Attachment identity file in NVS"
+    default "attach.id"
+
+config JNET_ESP_SOCKS_PORT
+    uint16_t "SOCKS5 listen port (0 disables)"
+    default 1080
+
+config JNET_ESP_ALLOW_INBOUND
+    bool "Allow jnet -> LAN streams"
+    default n
+
+config JNET_ESP_ALLOW_TCP
+    bool "Allow incoming streams to dial TCP targets"
+    default n
+    depends on JNET_ESP_ALLOW_INBOUND
+
+endmenu

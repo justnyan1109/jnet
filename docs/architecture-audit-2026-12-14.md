@@ -30,6 +30,10 @@ src/attach/attach.c       864  JATTACH mux, flow control, grants
 src/attach/bridge.c       196  JATTACH <-> jnet stream relay
 src/attach/socket.c       211  JATTACH <-> TCP relay
 src/exit/exit.c           117  JEXIT target/grant header
+src/crypto/mbedtls.c      380  classic mbedTLS provider for ESP/MCU
+third_party/ed25519/      ref10 Ed25519 (zlib)
+examples/esp32-hello/     ESP-IDF toolchain smoke test
+ports/esp32/              companion ESP component scaffold
 ```
 
 Крупные соседние слои:

@@ -23,6 +23,9 @@ jnet_status jnet_crypto_liboqs_register(void);
 #ifdef JNET_CRYPTO_LIBSODIUM
 jnet_status jnet_crypto_libsodium_register(void);
 #endif
+#ifdef JNET_CRYPTO_MBEDTLS
+jnet_status jnet_crypto_mbedtls_register(void);
+#endif
 jnet_status jnet_crypto_compose_register(void);
 
 jnet_status jnet_crypto_init(void)
@@ -46,6 +49,12 @@ jnet_status jnet_crypto_init(void)
 #endif
 #ifdef JNET_CRYPTO_LIBOQS
     status = jnet_crypto_liboqs_register();
+    if (status != JNET_OK) {
+        return status;
+    }
+#endif
+#ifdef JNET_CRYPTO_MBEDTLS
+    status = jnet_crypto_mbedtls_register();
     if (status != JNET_OK) {
         return status;
     }

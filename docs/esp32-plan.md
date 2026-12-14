@@ -249,7 +249,11 @@ peer'у с target `host:port`. Peer решает:
   JATTACH, `--allow-tcp` для ESP→LAN→TCP — **сделано**;
 - `jnet_attach_socket` (JATTACH ↔ TCP dial/adopt) + host loopback test —
   **сделано**;
-- ESP-IDF component: link + JATTACH + SOCKS5 + lwIP TCP dial — дальше.
+- `JNET_CRYPTO_MBEDTLS` classic provider (X25519, Ed25519 ref10,
+  ChaCha20-Poly1305, SHA-256, HKDF) + host link test — **сделано**;
+- `examples/esp32-hello` и `ports/esp32` scaffold — **сделано**;
+- ESP-IDF component: link + JATTACH + SOCKS5 + lwIP TCP dial — дальше;
+- ESP-IDF clone/install выполняется в WSL.
 
 ## Режимы
 

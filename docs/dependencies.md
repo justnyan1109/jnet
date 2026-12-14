@@ -18,6 +18,7 @@ CI-образом и release workflow, а не lock-файлом.
 |---|---|---|---|
 | liboqs | актуальная из CI | `JNET_CRYPTO_LIBOQS=ON` | MIT |
 | libsodium | актуальная | `JNET_CRYPTO_LIBSODIUM=ON` | ISC |
+| mbedTLS | 3.6+ | `JNET_CRYPTO_MBEDTLS=ON` (ESP/MCU) | Apache-2.0 |
 | ngtcp2 + ngtcp2_crypto_ossl | актуальная | QUIC, `JNET_QUIC=AUTO/ON` | MIT |
 | liburing | актуальная | `JNET_IO_URING=ON` | LGPL-2.1/MIT |
 
@@ -31,6 +32,7 @@ QUIC не является жёсткой зависимостью: при от�
 | `third_party/lwip` | userspace netstack | BSD-3-Clause |
 | `third_party/ironwood` | reference routing | LGPL-3.0 |
 | `third_party/wintun` | Windows TUN | GPL-2.0 + prebuilt license |
+| `third_party/ed25519` | Ed25519 ref10 для mbedTLS/ESP | zlib |
 
 `wintun.dll` не входит в релизный архив: пользователь скачивает его с
 официального сайта. Это указано в `WINTUN.txt` пакета.

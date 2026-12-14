@@ -47,6 +47,11 @@
   JEXIT→JATTACH для jnet→LAN и `--allow-tcp` для ESP→LAN→TCP;
 - `jnet_attach_socket`: JATTACH ↔ TCP relay (dial/adopt), пригодный для
   ESP lwIP и SOCKS; `test_attach_socket` проходит через loopback echo;
+- `JNET_CRYPTO_MBEDTLS`: classic backend для ESP/MCU (X25519, Ed25519,
+  ChaCha20-Poly1305, SHA-256, HKDF; Ed25519 из vendored ref10);
+  `test_mbedtls_crypto` проверяет handshake и данные;
+- `examples/esp32-hello` — минимальный ESP-IDF smoke-project для
+  ESP32-C6-DevKit-N8;
 - общий token bucket `node_rate.c`, `node_channel.c`; аудиты
   `test-audit-2026-12-14.md` и `architecture-audit-2026-12-14.md`;
 - `SECURITY.md`, `docs/security-audit.md`, `docs/dependencies.md` и

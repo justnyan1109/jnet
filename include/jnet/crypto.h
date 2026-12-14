@@ -190,6 +190,10 @@ JNET_API const jnet_crypto_provider *jnet_crypto_openssl_provider(void);
 JNET_API const jnet_crypto_provider *jnet_crypto_liboqs_provider(void);
 JNET_API const jnet_crypto_provider *jnet_crypto_libsodium_provider(void);
 JNET_API const jnet_crypto_provider *jnet_crypto_compose_provider(void);
+#ifdef JNET_CRYPTO_MBEDTLS
+JNET_API jnet_status jnet_crypto_mbedtls_register(void);
+JNET_API const jnet_crypto_provider *jnet_crypto_mbedtls_provider(void);
+#endif
 
 /*
  * Register compiled-in backends. Idempotent. Call once before creating

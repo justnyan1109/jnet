@@ -1,0 +1,10 @@
+# Vendored Ed25519 ref10
+
+Source: https://github.com/orlp/ed25519 (zlib license, see `LICENSE.txt`).
+
+Only the portable `src/` implementation is vendored. Trailing whitespace was
+removed to keep the jnet tree clean; no cryptographic code was changed.
+
+The MCU/mbedTLS provider uses `ed25519_sign`/`ed25519_verify`. X25519 for the
+classic KEM comes from mbedTLS PSA, so this vendored copy is signature-only in
+the current jnet build.
