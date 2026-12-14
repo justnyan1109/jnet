@@ -32,10 +32,10 @@ v0.2.9
 
 Тесты:
 
-- 63 быстрых;
-- 76 полных на Linux;
-- 65 на Windows (с IOCP-вариантами);
-- ASan/UBSan: 63/63;
+- 66 быстрых;
+- 79 полных на Linux;
+- 68 на Windows (с IOCP-вариантами);
+- ASan/UBSan: 66/66;
 - fuzz-цели для wire, route, link, session, JSON, Ironwood, node channel,
   STUN, UDP ACK.
 
@@ -251,7 +251,7 @@ Acceptance:
 
 Сделано: `node.c` ~24 КБ, Linux 3x и Windows 3x зелёные, ABI-документация
 есть. Дополнительно: каналы/batch, authenticated ACK, pair state machine,
-strict CLI, ASan/UBSan 62/62.
+strict CLI, ASan/UBSan 66/66, JATTACH/JEXIT gateway.
 
 ### Этап 0.4 — ESP32-C6 / MCU
 

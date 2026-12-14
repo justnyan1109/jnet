@@ -12,6 +12,7 @@
 | `jnet-mesh` | демонстрационная mesh-сеть |
 | `jnet-node` | минимальный пример узла |
 | `jnet-socks` | SOCKS-путь для совместимости |
+| `jnet-attach` | companion-peer gateway для classic/ESP attachment |
 
 ```sh
 jnet tun --config examples/jnet-tun.json
@@ -39,6 +40,20 @@ jnet route install --tun jnet0
 
 Оба печатают `node=...`, `io=iocp` (или `poll`), `link established,
 peer=...`, `message(...)`.
+
+## jnet-attach: ESP companion gateway
+
+Полноценный jnet-узел плюс отдельный classic attach-listener:
+
+```sh
+jnet-attach --listen 7500 --attach-listen 7610 \
+  --connect 203.0.113.10:7500 --allow-tcp
+```
+
+- ESP подключается к `127.0.0.1:7610`;
+- remote jnet stream с JEXIT-заголовком уходит в JATTACH и на ESP;
+- `--allow-tcp` разрешает ESP просить локальные TCP-targets (lab-only,
+  без ACL).
 
 ## jnet tun / jnet stack: JSON config и API
 

@@ -14,6 +14,7 @@
 #include "jnet/dht.h"
 #include "jnet/dht_msg.h"
 #include "jnet/dht_lookup.h"
+#include "jnet/exit.h"
 #include "jnet/export.h"
 #include "jnet/identity_file.h"
 #include "jnet/io.h"

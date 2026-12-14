@@ -124,6 +124,13 @@ JNET_API jnet_status jnet_attach_grant_sign(jnet_attach_grant *grant,
 JNET_API jnet_status jnet_attach_grant_verify(const jnet_attach_grant *grant,
                                               jnet_time_ms now_ms,
                                               jnet_time_ms max_age_ms);
+/* Wire encoding used inside OPEN frames and JEXIT requests. */
+JNET_API jnet_status jnet_attach_grant_encode(const jnet_attach_grant *grant,
+                                              uint8_t *out, size_t cap,
+                                              size_t *out_len);
+JNET_API jnet_status jnet_attach_grant_decode(jnet_attach_grant *grant,
+                                              const uint8_t *in, size_t len,
+                                              size_t *used);
 
 #ifdef __cplusplus
 }

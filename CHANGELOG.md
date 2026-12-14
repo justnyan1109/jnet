@@ -42,6 +42,9 @@
 - `jnet_attach_bridge` связывает JATTACH-поток с jnet stream; parity-split
   stream id, чтобы обе стороны могли открывать потоки одновременно;
   `test_attach_bridge` проходит ESP→peer→jnet и jnet→peer→ESP;
+- `jnet_exit` header с target и проброшенным signed grant (`test_exit`);
+- `jnet-attach` host daemon: full jnet node + classic attach listener,
+  JEXIT→JATTACH для jnet→LAN и `--allow-tcp` для ESP→LAN→TCP;
 - общий token bucket `node_rate.c`, `node_channel.c`; аудиты
   `test-audit-2026-12-14.md` и `architecture-audit-2026-12-14.md`;
 - `SECURITY.md`, `docs/security-audit.md`, `docs/dependencies.md` и

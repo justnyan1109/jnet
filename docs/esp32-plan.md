@@ -244,8 +244,10 @@ peer'у с target `host:port`. Peer решает:
   **сделано**;
 - `test_attach_bridge` — ESP→peer→jnet stream→echo и обратное направление —
   **сделано**;
-- `jnet-attach` CLI/daemon и ESP-IDF component: link + JATTACH + SOCKS5 +
-  lwIP TCP dial — дальше.
+- `jnet_exit` header + `test_exit` — **сделано**;
+- `jnet-attach` host daemon: full node + classic attach listener, JEXIT →
+  JATTACH, `--allow-tcp` для ESP→LAN→TCP — **сделано**;
+- ESP-IDF component: link + JATTACH + SOCKS5 + lwIP TCP dial — дальше.
 
 ## Режимы
 

@@ -52,7 +52,7 @@ jobs:
         run: >
           cmake --build build -j4 --target
           jnet-tun jnet-cli jnet-stack jnetctl jnet-mesh jnet-node jnet-socks
-          jnet-sim
+          jnet-sim jnet-attach
       - name: Test
         run: ctest --test-dir build --output-on-failure -j4
       - name: Package
@@ -65,7 +65,7 @@ jobs:
           mkdir -p "dist/${NAME}"
           cp build/jnet build/jnet-daemon build/jnet-stack build/jnetctl \
              build/jnet-mesh build/jnet-node build/jnet-socks build/jnet-sim \
-             "dist/${NAME}/"
+             build/jnet-attach "dist/${NAME}/"
           cp /usr/lib/x86_64-linux-gnu/libngtcp2*.so* "dist/${NAME}/" 2>/dev/null || true
           cp /usr/lib/x86_64-linux-gnu/libssl.so* "dist/${NAME}/" 2>/dev/null || true
           cp /usr/lib/x86_64-linux-gnu/libcrypto.so* "dist/${NAME}/" 2>/dev/null || true
@@ -133,7 +133,7 @@ jobs:
         run: >
           cmake --build build -j4 --target
           jnet-tun jnet-cli jnet-stack jnetctl jnet-mesh jnet-node jnet-socks
-          jnet-sim
+          jnet-sim jnet-attach
       - name: Test
         run: >
           ctest --test-dir build --output-on-failure -j4
@@ -148,7 +148,8 @@ jobs:
           mkdir -p "dist/${NAME}"
           cp build/jnet.exe build/jnet-daemon.exe build/jnet-stack.exe \
              build/jnetctl.exe build/jnet-mesh.exe build/jnet-node.exe \
-             build/jnet-socks.exe build/jnet-sim.exe "dist/${NAME}/"
+             build/jnet-socks.exe build/jnet-sim.exe build/jnet-attach.exe \
+             "dist/${NAME}/"
           cp /mingw64/bin/libcrypto-*.dll "dist/${NAME}/" 2>/dev/null || true
           cp /mingw64/bin/libssl-*.dll "dist/${NAME}/" 2>/dev/null || true
           cp /mingw64/bin/libngtcp2*.dll "dist/${NAME}/" 2>/dev/null || true

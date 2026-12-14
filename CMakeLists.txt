@@ -57,6 +57,7 @@ add_library(jnet
     src/app/app.c
     src/attach/attach.c
     src/attach/bridge.c
+    src/exit/exit.c
     src/jnet/abi.c
     src/jnet/status.c
     src/jnet/alloc.c
@@ -454,6 +455,8 @@ if(JNET_BUILD_TESTS)
 
         jnet_add_test(attach_bridge tests/test_attach_bridge.c)
 
+        jnet_add_test(exit tests/test_exit.c)
+
         jnet_add_test(openssl tests/test_openssl.c)
 
         jnet_add_test(address tests/test_address.c)
@@ -663,6 +666,17 @@ if(JNET_BUILD_TOOLS)
         )
         if(JNET_WARNINGS_AS_ERRORS)
             target_compile_options(jnet-mesh PRIVATE -Werror)
+        endif()
+    endif()
+
+    add_executable(jnet-attach EXCLUDE_FROM_ALL tools/jnet-attach.c)
+    target_link_libraries(jnet-attach PRIVATE jnet)
+    if(NOT MSVC)
+        target_compile_options(jnet-attach PRIVATE
+            -Wall -Wextra -Wpedantic -Wshadow
+        )
+        if(JNET_WARNINGS_AS_ERRORS)
+            target_compile_options(jnet-attach PRIVATE -Werror)
         endif()
     endif()
 

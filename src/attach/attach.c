@@ -225,13 +225,45 @@ static int attach_read_grant(const uint8_t *in, size_t len, size_t *used,
     pos += 8u;
     sig_len = in[pos++];
     if (sig_len == 0 || sig_len > JNET_ATTACH_SIG_MAX ||
-        pos + sig_len != len) {
+        pos + sig_len > len) {
         return 0;
     }
     memcpy(grant->signature, in + pos, sig_len);
     grant->signature_len = sig_len;
     *used = pos + sig_len;
     return 1;
+}
+
+jnet_status jnet_attach_grant_encode(const jnet_attach_grant *grant,
+                                     uint8_t *out, size_t cap,
+                                     size_t *out_len)
+{
+    size_t used = 0;
+
+    if (grant == NULL || out == NULL || out_len == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    if (!attach_write_grant(out, cap, &used, grant)) {
+        return JNET_ERR_LIMIT;
+    }
+    *out_len = used;
+    return JNET_OK;
+}
+
+jnet_status jnet_attach_grant_decode(jnet_attach_grant *grant,
+                                     const uint8_t *in, size_t len,
+                                     size_t *used)
+{
+    size_t pos = 0;
+
+    if (grant == NULL || in == NULL || len == 0 || used == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    if (!attach_read_grant(in, len, &pos, grant)) {
+        return JNET_ERR_PROTOCOL;
+    }
+    *used = pos;
+    return JNET_OK;
 }
 
 static size_t attach_strlen(const char *text, size_t max)
