@@ -13,6 +13,7 @@
 #include "jnet_esp_config.h"
 #include "jnet_esp_console.h"
 #include "jnet_esp_led.h"
+#include "jnet_esp_socks.h"
 
 #define ESP_MAX_RELAYS 4
 
@@ -141,6 +142,7 @@ static void attach_close(void *ctx, const jnet_node_id *peer, int error)
         jnet_attach_socket_destroy(st->relays[i]);
         st->relays[i] = NULL;
     }
+    jnet_esp_socks_link_down();
     jnet_attach_destroy(st->attach);
     st->attach = NULL;
     st->conn = NULL;
@@ -163,9 +165,14 @@ static jnet_status attach_connect(esp_attach *st)
         jnet_socket_close(sock);
         return JNET_ERR_IO;
     }
+    if (jnet_socket_set_nonblock(sock, 1) != JNET_OK) {
+        jnet_socket_close(sock);
+        return JNET_ERR_IO;
+    }
     memset(&ccfg, 0, sizeof(ccfg));
     ccfg.reactor = st->reactor;
-    ccfg.io = st->io;
+    ccfg.io = NULL;
+    ccfg.use_readiness = 1;
     ccfg.identity = &st->identity;
     ccfg.initiator = 1;
     ccfg.kem_alg = JNET_ALG_KEM_X25519;
@@ -188,6 +195,7 @@ static void attach_task(void *arg)
     esp_attach *st = (esp_attach *)arg;
     jnet_reactor_config rcfg = jnet_reactor_config_default();
     const jnet_esp_settings *cfg;
+    jnet_time_ms now;
     size_t i;
 
     jnet_esp_led_init();
@@ -201,6 +209,7 @@ static void attach_task(void *arg)
     if (jnet_esp_wifi_start() == 0) {
         ESP_LOGW(TAG, "starting without Wi-Fi, will keep retrying");
     }
+    jnet_esp_socks_start(cfg->socks_port);
     if (jnet_net_init() != JNET_OK || jnet_crypto_init() != JNET_OK ||
         jnet_esp_identity_load(&st->identity) != JNET_OK) {
         ESP_LOGE(TAG, "init/identity failed");
@@ -232,21 +241,21 @@ static void attach_task(void *arg)
             continue;
         }
         (void)jnet_reactor_run_once(st->reactor, 10);
+        now = (jnet_time_ms)(esp_timer_get_time() / 1000);
         if (st->attach != NULL) {
-            jnet_attach_tick(st->attach,
-                             (jnet_time_ms)(esp_timer_get_time() / 1000));
+            jnet_attach_tick(st->attach, now);
         }
         for (i = 0; i < ESP_MAX_RELAYS; ++i) {
             if (st->relays[i] == NULL) {
                 continue;
             }
-            jnet_attach_socket_tick(st->relays[i],
-                                    (jnet_time_ms)(esp_timer_get_time() / 1000));
+            jnet_attach_socket_tick(st->relays[i], now);
             if (jnet_attach_socket_done(st->relays[i])) {
                 jnet_attach_socket_destroy(st->relays[i]);
                 st->relays[i] = NULL;
             }
         }
+        jnet_esp_socks_tick(st->attach, now);
         vTaskDelay(pdMS_TO_TICKS(5));
     }
 }

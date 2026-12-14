@@ -262,7 +262,10 @@ peer'у с target `host:port`. Peer решает:
   `jnet_tcp_conn_send` — **сделано**, есть тест;
 - SNTP после DHCP (`ntp <server>` в консоли), inbound grant'ы требуют
   синхронизированные часы — **сделано**;
-- SOCKS5 listener для `LAN → jnet` — следующий шаг.
+- SOCKS5 listener (`LAN → jnet`) поверх JATTACH, IPv4 CONNECT — **сделано**;
+- проверено на железе: `ssh` через ESP до OrangePi (`192.168.10.1`) и до
+  VPS (`82.146.48.65:1489`) — **работает**;
+- persistent allowlist/grant cache и NVS-шифрование — дальше.
 
 ## Режимы
 

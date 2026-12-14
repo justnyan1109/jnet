@@ -16,6 +16,7 @@ typedef struct jnet_esp_settings {
     char peer_host[JNET_ESP_HOST_MAX];
     char ntp_server[JNET_ESP_HOST_MAX];
     uint16_t peer_port;
+    uint16_t socks_port;
     uint8_t led_brightness;
     uint8_t allow_inbound;
     uint8_t allow_tcp;

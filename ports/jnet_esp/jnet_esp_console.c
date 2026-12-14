@@ -14,6 +14,7 @@
 #include "jnet_esp.h"
 #include "jnet_esp_config.h"
 #include "jnet_esp_led.h"
+#include "jnet_esp_socks.h"
 
 #define CONSOLE_LINE_MAX 160
 
@@ -79,6 +80,10 @@ static void print_settings(void)
         printf("ip:          (none)\r\n");
     }
     printf("ntp:         %s\r\n", s->ntp_server);
+    printf("socks:       %u%s\r\n", (unsigned)s->socks_port,
+           s->socks_port == 0 ? " (disabled)"
+                              : (jnet_esp_socks_active() ? " (listening)"
+                                                         : " (not listening)"));
     printf("brightness:  %u%%\r\n", (unsigned)s->led_brightness);
     {
         time_t now = time(NULL);
@@ -204,6 +209,21 @@ static void cmd_ntp(char *args)
     printf("SNTP restarted (%s)\r\n", s.ntp_server);
 }
 
+static void cmd_socks(char *args)
+{
+    jnet_esp_settings s = *jnet_esp_settings_get();
+    char *end;
+    long port = strtol(args, &end, 10);
+
+    if (end == args || *end != 0 || port < 0 || port > 65535) {
+        printf("usage: socks <port> (0 disables)\r\n");
+        return;
+    }
+    s.socks_port = (uint16_t)port;
+    save_note(&s);
+    printf("reboot to apply the new SOCKS port\r\n");
+}
+
 static int parse_on_off(const char *text, int *value)
 {
     if (strcmp(text, "on") == 0) {
@@ -273,6 +293,7 @@ static void dispatch(char *line)
         printf("  wifi <ssid> [password]     save Wi-Fi credentials\r\n");
         printf("  peer <ipv4> <port>         save the companion peer\r\n");
         printf("  ntp <server>               set the SNTP server\r\n");
+        printf("  socks <port>               SOCKS5 listen port (0 disables)\r\n");
         printf("  brightness <1-100>         set LED brightness now\r\n");
         printf("  allow inbound <on|off>     accept jnet -> LAN streams\r\n");
         printf("  allow tcp <on|off>         let inbound streams dial TCP\r\n");
@@ -286,6 +307,8 @@ static void dispatch(char *line)
         cmd_peer(args);
     } else if (strcmp(line, "ntp") == 0) {
         cmd_ntp(args);
+    } else if (strcmp(line, "socks") == 0) {
+        cmd_socks(args);
     } else if (strcmp(line, "brightness") == 0) {
         cmd_brightness(args);
     } else if (strcmp(line, "allow") == 0) {

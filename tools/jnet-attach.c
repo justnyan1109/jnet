@@ -249,12 +249,14 @@ static int on_esp_open(void *ctx, jnet_attach_stream *stream, const char *host,
     if (relay == NULL) {
         printf("attach open %s:%u rejected (tcp disabled or connect)\n", host,
                (unsigned)port);
+        fflush(stdout);
         return 0;
     }
     for (i = 0; i < AT_MAX_STREAMS; ++i) {
         if (gw->relays[i] == NULL) {
             gw->relays[i] = relay;
             printf("attach open %s:%u -> local tcp\n", host, (unsigned)port);
+            fflush(stdout);
             return 1;
         }
     }

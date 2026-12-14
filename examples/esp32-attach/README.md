@@ -44,6 +44,20 @@ yet), and `CONFIG_JNET_ESP_PEER_PORT` is the peer's `--attach-listen` port.
 Inbound streams are rejected unless both allow flags are on and the JEXIT
 grant verifies.
 
+## SOCKS5
+
+The board listens on port 1080 (`socks <port>` in the console, `0` disables)
+for LAN clients. With `jnet-attach --allow-tcp` running on the peer, SSH and
+other TCP tools can use it directly:
+
+```sh
+ssh -o ProxyCommand='python3 socks5pipe.py %h %p' user@host
+```
+
+The proxy helper speaks SOCKS5 to `192.168.0.95:1080`, opens a JATTACH
+stream to the companion peer and pipes stdin/stdout. Only numeric IPv4
+targets are supported.
+
 The on-board RGB LED reports status:
 
 - yellow blink: Wi-Fi connecting;

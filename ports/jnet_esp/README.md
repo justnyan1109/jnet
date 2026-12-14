@@ -4,7 +4,7 @@ Companion-only port: the ESP is **not** a full jnet node. It speaks classic
 X25519/Ed25519 to one full peer over `jnet_tcp`, multiplexes streams with
 JATTACH, and exposes:
 
-- SOCKS5 on the LAN for `LAN -> jnet` (planned, not implemented yet);
+- SOCKS5 on the LAN for `LAN -> jnet` (no auth, IPv4 CONNECT only);
 - JATTACH incoming streams for `jnet -> LAN`, dialed through lwIP;
 - optional signed JEXIT grants verified before any LAN dial.
 
@@ -21,6 +21,7 @@ ports/jnet_esp/
   jnet_esp_config.c    runtime settings in NVS
   jnet_esp_console.c   USB Serial/JTAG command console
   jnet_esp_attach.c    companion link + JATTACH + relay
+  jnet_esp_socks.c     SOCKS5 listener over JATTACH
   jnet_esp_led.c       WS2812 status LED
 ```
 
@@ -92,6 +93,25 @@ Everything is stored in NVS and survives reflashing; the Kconfig values are
 only the initial defaults. The password is kept in plaintext NVS for now, so
 NVS encryption is still on the hardening list.
 
+## SOCKS5
+
+`jnet_esp_socks.c` listens on `CONFIG_JNET_ESP_SOCKS_PORT` (default 1080,
+`0` disables it). It accepts the no-auth greeting and a CONNECT request for
+a numeric IPv4 target, opens a JATTACH stream to the peer with that target
+and relays bytes both ways. Domain names and IPv6 are rejected (the jnet
+socket layer is IPv4-only).
+
+The peer must allow the dial (`jnet-attach --allow-tcp`) until the ESP
+requests are forwarded to a real jnet exit node. Example from the LAN:
+
+```sh
+ssh -o ProxyCommand='python3 socks5pipe.py %h %p' jnet-opi
+```
+
+The link uses the poll/readiness reactor on the ESP
+(`use_readiness = 1`); the completion `io_poll` path stalled the attach
+task after the handshake.
+
 ## Status
 
 - host-side JATTACH, JEXIT, bridge, TCP relay and signed grants are tested;
@@ -99,8 +119,11 @@ NVS encryption is still on the hardening list.
 - `examples/esp32-attach` builds and runs on the ESP32-C6-DevKit-N8: Wi-Fi
   bring-up, NVS identity, status LED, USB console and the peer retry loop are
   verified on hardware (2026-12-14);
-- the SOCKS5 listener, SNTP-based grant clock and the persistent allowlist
-  are still to be implemented.
+- SOCKS5 over JATTACH relays real SSH sessions from the LAN through the
+  companion peer (verified against an OrangePi and a VPS);
+- SNTP keeps the grant clock in sync after DHCP;
+- the persistent grant allowlist and NVS encryption are still to be
+  implemented.
 
 ## Build
 
