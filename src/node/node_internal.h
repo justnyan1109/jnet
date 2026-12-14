@@ -7,6 +7,11 @@
 
 #include "jnet/node.h"
 
+typedef struct node_rate_bucket {
+    uint32_t tokens;
+    jnet_time_ms last_ms;
+} node_rate_bucket;
+
 typedef struct node_link {
     int used;
     int up;
@@ -35,10 +40,8 @@ typedef struct node_link {
     jnet_time_ms ping_sent_ms;
     uint64_t ping_nonce;
     int ping_pending;
-    uint32_t lookup_tokens;
-    jnet_time_ms lookup_last_ms;
-    uint32_t announce_tokens;
-    jnet_time_ms announce_last_ms;
+    node_rate_bucket lookup_rate;
+    node_rate_bucket announce_rate;
     uint8_t peer_sig_pk[JNET_SIG_MAX_PUBLIC_KEY];
     size_t peer_sig_pk_len;
     uint8_t peer_pq_pk[JNET_SIG_MAX_PUBLIC_KEY];
@@ -397,10 +400,8 @@ struct jnet_node {
     uint64_t next_delivery_id;
     uint64_t route_stats[JNET_ROUTE_STAT_SIGNED_INFO_BAD + 1];
     jnet_node_nat_stats nat_stats;
-    uint32_t candidate_tokens;
-    jnet_time_ms candidate_last_ms;
-    uint32_t key_tokens;
-    jnet_time_ms key_last_ms;
+    node_rate_bucket candidate_rate;
+    node_rate_bucket key_rate;
     uint64_t keys_seen;
     uint64_t keys_dropped;
     uint64_t lookups_seen;
@@ -441,6 +442,7 @@ struct jnet_node {
 };
 
 jnet_time_ms node_now(const jnet_node *node);
+int node_rate_allow(node_rate_bucket *bucket, uint16_t pps, jnet_time_ms now);
 uint8_t node_packet_class(const uint8_t *data, size_t len);
 void node_event_emit(jnet_node *node, uint8_t type, const jnet_node_id *src,
                      const jnet_node_id *dst, uint16_t link, uint16_t status,

@@ -93,6 +93,18 @@ static int test_link(void)
     CHECK(opened_len == 10);
     CHECK(memcmp(opened, "link reply", 10) == 0);
 
+    /* UDP ACK tag is keyed to the link direction. */
+    {
+        uint8_t ack[28];
+        uint8_t tag[8];
+
+        memset(ack, 0x5A, sizeof(ack));
+        CHECK(jnet_link_ack_tag(init, ack, sizeof(ack), tag) == JNET_OK);
+        CHECK(jnet_link_ack_verify(resp, ack, sizeof(ack), tag) == 1);
+        tag[0] ^= 0x01;
+        CHECK(jnet_link_ack_verify(resp, ack, sizeof(ack), tag) == 0);
+    }
+
     /* Replay. */
     frame_len = sizeof(frame);
     CHECK(jnet_link_send(init, (const uint8_t *)"replay", 6,

@@ -12,34 +12,6 @@ static uint32_t node_candidate_rank(const node_candidate *slot)
     return base + slot->priority;
 }
 
-static int node_nat_rate_allow(jnet_node *node, jnet_time_ms now)
-{
-    uint32_t pps = node->cfg.rate_limit_candidate_pps;
-
-    if (pps == 0) {
-        return 1;
-    }
-    if (node->candidate_last_ms == 0) {
-        node->candidate_last_ms = now;
-        node->candidate_tokens = pps;
-    } else if (now > node->candidate_last_ms) {
-        uint64_t elapsed = now - node->candidate_last_ms;
-        uint64_t add = (elapsed * pps) / 1000u;
-
-        if (add != 0) {
-            uint64_t total = (uint64_t)node->candidate_tokens + add;
-
-            node->candidate_tokens = total > pps ? pps : (uint32_t)total;
-            node->candidate_last_ms += (jnet_time_ms)((add * 1000u) / pps);
-        }
-    }
-    if (node->candidate_tokens == 0) {
-        return 0;
-    }
-    --node->candidate_tokens;
-    return 1;
-}
-
 static void node_nat_seen_mark(jnet_node *node, const jnet_node_id *peer,
                                jnet_time_ms now)
 {
@@ -118,7 +90,8 @@ void node_nat_input(jnet_node *node, const jnet_node_id *peer,
         return;
     }
     ++node->nat_stats.candidates_seen;
-    if (!node_nat_rate_allow(node, node_now(node))) {
+    if (!node_rate_allow(&node->candidate_rate,
+                         node->cfg.rate_limit_candidate_pps, node_now(node))) {
         ++node->nat_stats.candidates_dropped;
         return;
     }

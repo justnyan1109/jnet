@@ -83,6 +83,8 @@ add_library(jnet
     src/node/node_policy.c
     src/node/node_map.c
     src/node/node_link.c
+    src/node/node_rate.c
+    src/node/node_channel.c
     src/node/node_control.c
     src/node/node_event.c
     src/sim/sim.c

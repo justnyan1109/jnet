@@ -18,6 +18,8 @@
   UDP peer'ы обновляются вместе);
 - `bench_traffic` и `docs/performance-audit-2026-12-14.md` — замеры трафика;
 - `docs/security-audit-report-2026-12-14.md` — findings и открытые риски;
+- общий token bucket `node_rate.c`, `node_channel.c`; аудиты
+  `test-audit-2026-12-14.md` и `architecture-audit-2026-12-14.md`;
 - `SECURITY.md`, `docs/security-audit.md`, `docs/dependencies.md` и
   `docs/performance.md` — политика раскрытия, scope аудита, зависимости,
   методика замеров и baseline 0.2.9;

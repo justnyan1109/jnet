@@ -278,17 +278,22 @@ static jnet_status udp_send_ack(udp_conn *conn, uint32_t ack, uint32_t sack)
     packet[3] = UDP_MAGIC3;
     packet[4] = UDP_VERSION;
     packet[5] = UDP_TYPE_ACK;
-    packet[6] = UDP_ACK_AUTH_FLAG;
     packet[7] = 0;
     udp_wr64(packet + 8, conn->conn_id);
     udp_wr32(packet + 16, ack);
     udp_wr32(packet + 20, sack);
     udp_wr32(packet + 24, 0);
-    if (jnet_link_ack_tag(conn->link, packet, UDP_HEADER,
-                          packet + UDP_HEADER) != JNET_OK) {
-        return JNET_ERR_INVALID;
+    if (conn->established && conn->link != NULL) {
+        packet[6] = UDP_ACK_AUTH_FLAG;
+        if (jnet_link_ack_tag(conn->link, packet, UDP_HEADER,
+                              packet + UDP_HEADER) == JNET_OK) {
+            return udp_send_datagram(conn, packet, sizeof(packet));
+        }
     }
-    return udp_send_datagram(conn, packet, sizeof(packet));
+    /* Handshake ACKs are not under link keys yet; they are still covered by
+     * the link handshake signatures. Authenticate once established. */
+    packet[6] = 0;
+    return udp_send_datagram(conn, packet, UDP_HEADER);
 }
 
 static void udp_ack_timer_cb(void *ctx, jnet_reactor_handle handle)
@@ -744,12 +749,17 @@ static void udp_handle_fragment(udp_conn *conn, const uint8_t *packet,
 
 static void udp_handle_ack(udp_conn *conn, const uint8_t *packet, size_t len)
 {
-    if (len < UDP_HEADER + UDP_ACK_TAG ||
-        packet[6] != UDP_ACK_AUTH_FLAG ||
-        !jnet_link_ack_verify(conn->link, packet, UDP_HEADER,
-                              packet + UDP_HEADER)) {
-        ++conn->stats.dropped;
+    if (len < UDP_HEADER) {
         return;
+    }
+    if (conn->established) {
+        if (len < UDP_HEADER + UDP_ACK_TAG ||
+            packet[6] != UDP_ACK_AUTH_FLAG ||
+            !jnet_link_ack_verify(conn->link, packet, UDP_HEADER,
+                                  packet + UDP_HEADER)) {
+            ++conn->stats.dropped;
+            return;
+        }
     }
     udp_ack_sent(conn, udp_rd32(packet + 16), udp_rd32(packet + 20));
 }

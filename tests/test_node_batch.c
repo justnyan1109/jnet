@@ -102,6 +102,13 @@ int main(void)
                                   len) == JNET_OK);
     CHECK(got.count == 0);
 
+    /* Too many items is rejected as well. */
+    got.count = 0;
+    wr16(buf + 4, 65);
+    CHECK(jnet_node_channel_input(node, &peer, JNET_NODE_CHANNEL_BATCH, buf,
+                                  len) == JNET_OK);
+    CHECK(got.count == 0);
+
     jnet_node_destroy(node);
     jnet_reactor_destroy(reactor);
     printf("node batch ok\n");

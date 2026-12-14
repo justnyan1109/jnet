@@ -5,6 +5,34 @@
 до предсказуемого состояния. Каждый пункт сопровождается тестом и
 измерением.
 
+## Статус 2026-12-14
+
+Сделано:
+
+- 1.1 route ACK knob и замеры;
+- 1.2 channel batching (72.9 B/msg TCP, 72.9 B/msg UDP batch=8);
+- 1.3 delayed ACK aggregation (2.20/1.12 datagrams/msg);
+- 2.1 authenticated UDP ACK (8-byte HMAC);
+- общий token bucket `node_rate.c`;
+- channel dispatch/batch вынесены в `node_channel.c`.
+
+Аудиты:
+
+- [test-audit-2026-12-14.md](test-audit-2026-12-14.md);
+- [architecture-audit-2026-12-14.md](architecture-audit-2026-12-14.md).
+
+Добавлено в план по итогам аудитов:
+
+- `test_api_security`, `test_app_config`, `test_session_resync`,
+  fuzz ACK;
+- параллелить безопасные node-тесты;
+- `node_ingress.c` из `node_link.c`;
+- `node_config.c`, `node_getters.c`, `node_lifecycle.c`, `node_route.c`,
+  `node_tick.c` из `node.c`;
+- CMake test helper;
+- split `api.c`;
+- `tools/cli_parse.h` (пункт 2.2).
+
 ## Фаза 1 — трафик приложения
 
 ### 1.1 Route ACK policy

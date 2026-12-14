@@ -361,33 +361,6 @@ static void node_tcp_state(void *ctx, const jnet_node_id *peer, int established)
     }
 }
 
-static int node_link_rate_allow(uint32_t *tokens, jnet_time_ms *last,
-                                uint16_t pps, jnet_time_ms now)
-{
-    if (pps == 0) {
-        return 1;
-    }
-    if (*last == 0) {
-        *last = now;
-        *tokens = pps;
-    } else if (now > *last) {
-        uint64_t elapsed = now - *last;
-        uint64_t add = (elapsed * pps) / 1000u;
-
-        if (add != 0) {
-            uint64_t total = (uint64_t)*tokens + add;
-
-            *tokens = total > pps ? pps : (uint32_t)total;
-            *last += (jnet_time_ms)((add * 1000u) / pps);
-        }
-    }
-    if (*tokens == 0) {
-        return 0;
-    }
-    --*tokens;
-    return 1;
-}
-
 static void node_tcp_message(void *ctx, const jnet_node_id *peer,
                              const uint8_t *data, size_t len)
 {
@@ -435,9 +408,8 @@ static void node_tcp_message(void *ctx, const jnet_node_id *peer,
             type == NODE_IW_ROUTER_INFO ||
             type == NODE_IW_ANNOUNCE_SIG) {
             ++node->announces_seen;
-            if (!node_link_rate_allow(&link->announce_tokens,
-                                      &link->announce_last_ms,
-                                      node->cfg.rate_limit_announce_pps, now)) {
+            if (!node_rate_allow(&link->announce_rate,
+                                 node->cfg.rate_limit_announce_pps, now)) {
                 ++node->announces_dropped;
                 return;
             }
@@ -445,9 +417,8 @@ static void node_tcp_message(void *ctx, const jnet_node_id *peer,
                    type == NODE_IW_PROTO_PATH_NOTIFY ||
                    type == NODE_IW_PROTO_PATH_BROKEN) {
             ++node->lookups_seen;
-            if (!node_link_rate_allow(&link->lookup_tokens,
-                                      &link->lookup_last_ms,
-                                      node->cfg.rate_limit_lookup_pps, now)) {
+            if (!node_rate_allow(&link->lookup_rate,
+                                 node->cfg.rate_limit_lookup_pps, now)) {
                 ++node->lookups_dropped;
                 return;
             }
