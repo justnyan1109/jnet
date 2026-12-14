@@ -1,11 +1,13 @@
 #include <jnet/jnet.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <aclapi.h>
 #endif
 
 #define CHECK(cond)                                                           \
@@ -34,6 +36,78 @@ static void remove_unicode_path(void)
     (void)remove(unicode_path);
 #endif
 }
+
+#ifdef _WIN32
+/* The saved identity must be readable only by the current user. */
+static int acl_is_private(const char *path)
+{
+    wchar_t wide[512];
+    HANDLE token = NULL;
+    TOKEN_USER *user = NULL;
+    PSECURITY_DESCRIPTOR sd = NULL;
+    PACL dacl = NULL;
+    ACL_SIZE_INFORMATION size;
+    SECURITY_DESCRIPTOR_CONTROL control = 0;
+    DWORD revision = 0;
+    DWORD len = 0;
+    DWORD i;
+    int ok = 0;
+
+    if (MultiByteToWideChar(CP_UTF8, 0, path, -1, wide,
+                            (int)(sizeof(wide) / sizeof(wide[0]))) <= 0) {
+        return 0;
+    }
+    if (GetNamedSecurityInfoW(wide, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                              NULL, NULL, &dacl, NULL, &sd) != ERROR_SUCCESS) {
+        return 0;
+    }
+    if (dacl == NULL || !GetSecurityDescriptorControl(sd, &control, &revision) ||
+        (control & SE_DACL_PROTECTED) == 0 ||
+        !GetAclInformation(dacl, &size, sizeof(size), AclSizeInformation) ||
+        size.AceCount != 1) {
+        goto done;
+    }
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+        goto done;
+    }
+    (void)GetTokenInformation(token, TokenUser, NULL, 0, &len);
+    if (len == 0) {
+        goto done;
+    }
+    user = (TOKEN_USER *)malloc(len);
+    if (user == NULL ||
+        !GetTokenInformation(token, TokenUser, user, len, &len)) {
+        goto done;
+    }
+    for (i = 0; i < size.AceCount; ++i) {
+        LPVOID entry = NULL;
+        ACE_HEADER *header;
+
+        if (!GetAce(dacl, i, &entry) || entry == NULL) {
+            goto done;
+        }
+        header = (ACE_HEADER *)entry;
+        if (header->AceType != ACCESS_ALLOWED_ACE_TYPE) {
+            goto done;
+        }
+        if (!EqualSid(&((ACCESS_ALLOWED_ACE *)entry)->SidStart,
+                      user->User.Sid)) {
+            goto done;
+        }
+    }
+    ok = 1;
+
+done:
+    free(user);
+    if (token != NULL) {
+        CloseHandle(token);
+    }
+    if (sd != NULL) {
+        LocalFree(sd);
+    }
+    return ok;
+}
+#endif
 
 static int tamper_file(void)
 {
@@ -100,6 +174,9 @@ int main(void)
         }
         CHECK(tmp_file == NULL); /* atomic save renames the temp over the target */
     }
+#ifdef _WIN32
+    CHECK(acl_is_private(test_path));
+#endif
 
     memset(&loaded, 0, sizeof(loaded));
     CHECK(jnet_identity_load(test_path, "correct horse battery", &loaded) == JNET_OK);

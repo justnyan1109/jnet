@@ -52,12 +52,13 @@ roadmap/performance.
 - `test_node_nat_pairs` — direct pair FAILED, relay только после этого,
   состояния и метрики пар;
 - `test_cli_parse` — пустая строка, знак, хвостовой мусор, overflow и
-  границы диапазонов.
+  границы диапазонов;
+- `test_identity_file` (Windows) — DACL защищён и содержит ровно один ACE
+  текущего пользователя.
 
 Осталось добавить:
 
 1. Fuzz ACK: отдельная цель для `udp_handle_ack`/HMAC tag.
-2. Windows DACL: проверить, что чужой SID не имеет доступа.
 
 ## Флейки и сериализация
 

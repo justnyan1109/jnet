@@ -7,15 +7,14 @@
 ## Итог
 
 Найдено и исправлено несколько проблем, включая одну critical в wire-парсере.
-Открытые риски в основном архитектурные: UDP ACK без аутентификации,
-session resync CPU, Windows ACL для identity-файла и известные ограничения
-модели угроз.
+Открытым остаётся только перечень известных ограничений модели угроз
+(O-5); для них нужен внешний аудит и отдельные решения.
 
 ```text
 critical: 1 (fixed)
 high:     1 (fixed)
 medium:   6 (fixed)
-low:      5 (fixed) + 2 open/info
+low:      5 (fixed) + 1 info
 ```
 
 ## Метод
@@ -152,12 +151,16 @@ peer может навязать одним кадром.
 Перед rename на temp-файл ставится explicit DACL только для текущего
 пользователя (`SetNamedSecurityInfoW` с `PROTECTED_DACL_SECURITY_INFORMATION`).
 Ошибка установки ACL теперь отменяет сохранение, не оставляя файл с
-унаследованными правами.
+унаследованными правами. `test_identity_file` на Windows дополнительно
+проверяет, что DACL защищён, содержит ровно один ACE и этот ACE принадлежит
+SID текущего пользователя.
 
-### O-4. CLI tools используют `atoi`/`strtoul` без строгой проверки — low
+### O-4. CLI tools используют `atoi`/`strtoul` без строгой проверки — fixed
 
-`jnet-mesh`, `jnet-node`, `jnet-sim` и др. принимают порты/интервалы через
-`atoi`, возможны усечения. Это локальный CLI, не remote input.
+`jnet-mesh`, `jnet-node`, `jnet-sim`, `jnet-socks`, `jnet-stack` и
+`jnet-tun` переведены на `tools/cli_parse.h`: пустая строка, знак,
+хвостовой мусор, overflow и выход за диапазон отклоняются с кодом 2.
+`test_cli_parse` покрывает границы.
 
 ### O-5. Известные ограничения модели — info
 
@@ -181,9 +184,10 @@ peer может навязать одним кадром.
 
 ## Проверки после фиксов
 
-- fast: **56/56**;
-- Linux full: **69/69**;
-- Windows full: **58/58**, включая запись identity-файла с DACL;
+- fast: **62/62**;
+- Linux full: **75/75**;
+- Windows full: **64/64**, включая проверку DACL identity-файла;
+- ASan/UBSan fast: **62/62**;
 - hardening Linux/Windows: зелёные;
 - live API CORS/token: проверено.
 
@@ -192,6 +196,5 @@ peer может навязать одним кадром.
 1. Сфокусироваться на hybrid KEM combiner, ratchet и replay edge cases.
 2. Проверить все TLV/route парсеры на 32-bit и целочисленные границы.
 3. Проверить UDP ACK spoofing и session resync как DoS.
-4. Проверить Windows DACL для identity-файла.
-5. Проверить API CORS/токен и обработку chunked/Content-Length.
-6. Прогнать fuzzers 24h+ и ASan/UBSan на 32-bit сборке.
+4. Проверить API CORS/токен и обработку chunked/Content-Length.
+5. Прогнать fuzzers 24h+ и ASan/UBSan на 32-bit сборке.
