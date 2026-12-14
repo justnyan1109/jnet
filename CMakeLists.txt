@@ -83,8 +83,14 @@ add_library(jnet
     src/node/node_policy.c
     src/node/node_map.c
     src/node/node_link.c
+    src/node/node_ingress.c
     src/node/node_rate.c
+    src/node/node_config.c
+    src/node/node_getters.c
     src/node/node_channel.c
+    src/node/node_lifecycle.c
+    src/node/node_route.c
+    src/node/node_tick.c
     src/node/node_control.c
     src/node/node_event.c
     src/sim/sim.c
@@ -448,6 +454,17 @@ if(JNET_BUILD_TESTS)
         endif()
         add_test(NAME crypto_errors COMMAND test_crypto_errors)
 
+        add_executable(test_cli_parse tests/test_cli_parse.c)
+        if(NOT MSVC)
+            target_compile_options(test_cli_parse PRIVATE
+                -Wall -Wextra -Wpedantic -Wshadow
+            )
+            if(JNET_WARNINGS_AS_ERRORS)
+                target_compile_options(test_cli_parse PRIVATE -Werror)
+            endif()
+        endif()
+        add_test(NAME cli_parse COMMAND test_cli_parse)
+
         add_executable(test_session tests/test_session.c)
         target_link_libraries(test_session PRIVATE jnet)
         if(NOT MSVC)
@@ -459,6 +476,18 @@ if(JNET_BUILD_TESTS)
             endif()
         endif()
         add_test(NAME session COMMAND test_session)
+
+        add_executable(test_session_resync tests/test_session_resync.c)
+        target_link_libraries(test_session_resync PRIVATE jnet)
+        if(NOT MSVC)
+            target_compile_options(test_session_resync PRIVATE
+                -Wall -Wextra -Wpedantic -Wshadow
+            )
+            if(JNET_WARNINGS_AS_ERRORS)
+                target_compile_options(test_session_resync PRIVATE -Werror)
+            endif()
+        endif()
+        add_test(NAME session_resync COMMAND test_session_resync)
 
         add_executable(test_identity_file tests/test_identity_file.c)
         target_link_libraries(test_identity_file PRIVATE jnet)
@@ -613,6 +642,19 @@ if(JNET_BUILD_TESTS)
         endif()
         add_test(NAME node_nat_limit COMMAND test_node_nat_limit)
 
+        add_executable(test_node_nat_pairs tests/test_node_nat_pairs.c)
+        target_link_libraries(test_node_nat_pairs PRIVATE jnet)
+        if(NOT MSVC)
+            target_compile_options(test_node_nat_pairs PRIVATE
+                -Wall -Wextra -Wpedantic -Wshadow
+            )
+            if(JNET_WARNINGS_AS_ERRORS)
+                target_compile_options(test_node_nat_pairs PRIVATE -Werror)
+            endif()
+        endif()
+        add_test(NAME node_nat_pairs COMMAND test_node_nat_pairs)
+        set_tests_properties(node_nat_pairs PROPERTIES RUN_SERIAL TRUE)
+
         add_executable(test_node_key_limit tests/test_node_key_limit.c)
         target_link_libraries(test_node_key_limit PRIVATE jnet)
         if(NOT MSVC)
@@ -649,6 +691,30 @@ if(JNET_BUILD_TESTS)
             endif()
         endif()
         add_test(NAME node_batch COMMAND test_node_batch)
+
+        add_executable(test_api_security tests/test_api_security.c)
+        target_link_libraries(test_api_security PRIVATE jnet)
+        if(NOT MSVC)
+            target_compile_options(test_api_security PRIVATE
+                -Wall -Wextra -Wpedantic -Wshadow
+            )
+            if(JNET_WARNINGS_AS_ERRORS)
+                target_compile_options(test_api_security PRIVATE -Werror)
+            endif()
+        endif()
+        add_test(NAME api_security COMMAND test_api_security)
+
+        add_executable(test_app_config tests/test_app_config.c)
+        target_link_libraries(test_app_config PRIVATE jnet)
+        if(NOT MSVC)
+            target_compile_options(test_app_config PRIVATE
+                -Wall -Wextra -Wpedantic -Wshadow
+            )
+            if(JNET_WARNINGS_AS_ERRORS)
+                target_compile_options(test_app_config PRIVATE -Werror)
+            endif()
+        endif()
+        add_test(NAME app_config COMMAND test_app_config)
 
         add_executable(test_node_punch tests/test_node_punch.c)
         target_link_libraries(test_node_punch PRIVATE jnet)

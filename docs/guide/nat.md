@@ -58,11 +58,19 @@ external=95.26.100.193:48626
 сокет. Поэтому STUN-mapping относится и к новым прямым подключениям, а не
 только к входящим.
 
-Кандидаты могут иметь тип `HOST`, `SRFLX` или `RELAY` и priority; для
-`auto_punch` хранится лучший (меньший priority) кандидат на соседа. Direct
-кандидаты всегда приоритетнее RELAY, даже если у relay численно меньший
-priority. Если RELAY-кандидат выбран, узел подключается к relay как к обычному
-соседу; дальше трафик идёт через overlay-маршрутизацию.
+Кандидаты могут иметь тип `HOST`, `SRFLX` или `RELAY` и priority. Каждый
+кандидат образует пару (локальный listener, удалённый адрес) со своим
+состоянием: `WAITING` → `CHECKING` → `FAILED`, либо `SUCCEEDED`, когда линк
+поднялся. Direct-пары проверяются параллельно; relay-пара не трогается, пока
+есть активная direct-пара. Direct кандидаты всегда приоритетнее RELAY, даже
+если у relay численно меньший priority.
+
+Пара получает до 3 попыток с интервалом 3 с; после исчерпания или истечения
+per-pair deadline она переходит в `FAILED`. Когда все direct-пары для соседа
+провалились, выбирается relay с лучшим рангом, и узел подключается к нему как
+к обычному соседу; дальше трафик идёт через overlay-маршрутизацию. Это
+детерминированный fallback: relay не используется, пока direct-проверка
+продолжается.
 
 Если включён `auto_punch`, узел сам вызывает `jnet_node_punch_peer()` при
 получении candidate и отсутствии прямого линка. CLI:
@@ -81,23 +89,31 @@ jnet stack --transport udp --listen 7500 \
 входящий. Если оба узла обменялись кандидатами и вызвали функцию, можно
 получить прямой UDP-линк через NAT.
 
-Это не полный ICE: нет pair state machine с таймаутами на пару и TURN. Но
-parallel direct probing, priority/rank, retry/expiry и relay fallback уже
+Это не полный ICE: нет TURN, checklist foundation/pair priority как в RFC 8445
+и нет local candidate table (локальная сторона — listener узла). Но pair state
+machine, таймауты, parallel direct probing, priority/rank и relay fallback уже
 работают.
 
-Для UI и диагностики есть грубое состояние на peer:
+Для UI и диагностики есть состояние на peer и подробный список пар:
 
 ```c
 jnet_node_nat_state state = jnet_node_nat_peer_state(node, &peer);
-/* IDLE, CHECKING, CONNECTED или RELAY */
+/* IDLE, CHECKING, CONNECTED, RELAY или FAILED */
+
+jnet_node_candidate_info pairs[16];
+size_t n = jnet_node_candidate_list(node, pairs, 16);
+/* pairs[i].state, attempts, deadline_ms */
 ```
+
+Метрики: `jnet_node_get_nat_stats()` содержит `pairs_started`,
+`pairs_succeeded`, `pairs_failed` и `relay_fallbacks`.
 
 ## Чего пока нет
 
-- полной ICE pair state machine с таймаутами на пару;
 - TURN;
 - одновременного TCP и UDP listener на одном порту;
-- гарантированного traversal для symmetric NAT.
+- гарантированного traversal для symmetric NAT;
+- полного ICE checklist с foundation и ролями controlling/controlled.
 
 Пока для узлов за симметричным NAT нужен доступный relay или проброс порта.
 Hole punching запланирован отдельным этапом и не входит в текущий транспортный

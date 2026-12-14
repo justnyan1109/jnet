@@ -13,25 +13,26 @@
 - 1.2 channel batching (72.9 B/msg TCP, 72.9 B/msg UDP batch=8);
 - 1.3 delayed ACK aggregation (2.20/1.12 datagrams/msg);
 - 2.1 authenticated UDP ACK (8-byte HMAC);
+- 2.2 strict CLI parsing (`tools/cli_parse.h`);
+- 3.1/3.2 candidate-pair state machine и deterministic relay;
 - общий token bucket `node_rate.c`;
-- channel dispatch/batch вынесены в `node_channel.c`.
+- channel dispatch/batch вынесены в `node_channel.c`;
+- `node.c` разложен на config/getters/ingress/lifecycle/route/tick;
+- `test_api_security`, `test_app_config`, `test_session_resync`,
+  `test_node_nat_pairs`.
 
 Аудиты:
 
 - [test-audit-2026-12-14.md](test-audit-2026-12-14.md);
 - [architecture-audit-2026-12-14.md](architecture-audit-2026-12-14.md).
 
-Добавлено в план по итогам аудитов:
+Осталось из аудитов:
 
-- `test_api_security`, `test_app_config`, `test_session_resync`,
-  fuzz ACK;
+- fuzz ACK-парсера;
 - параллелить безопасные node-тесты;
-- `node_ingress.c` из `node_link.c`;
-- `node_config.c`, `node_getters.c`, `node_lifecycle.c`, `node_route.c`,
-  `node_tick.c` из `node.c`;
 - CMake test helper;
 - split `api.c`;
-- `tools/cli_parse.h` (пункт 2.2).
+- внешний аудит и 0.3.0 release (фаза 4).
 
 ## Фаза 1 — трафик приложения
 
@@ -61,7 +62,7 @@ Acceptance:
 
 Сделано: `jnet_node_send_channel_batch()` / `jnet_app_send_batch()`,
 `JNET_NODE_CHANNEL_BATCH`, `test_node_batch`, batch-замеры: 72.9 B/msg TCP,
-75.0 B/msg UDP (0.47 датаграммы/сообщение).
+72.9 B/msg UDP (0.28 датаграммы/сообщение).
 
 ### 1.3 UDP ACK aggregation
 
@@ -72,8 +73,8 @@ Acceptance:
 Acceptance: small-message UDP идёт не более 2 датаграмм/сообщение в
 устойчивом режиме.
 
-Сделано: delayed ACK 2 мс агрегирует подтверждения. Для 32B: 2.24
-датаграммы/сообщение с route ACK, 1.12 без; batch=8 — 0.23.
+Сделано: delayed ACK 2 мс агрегирует подтверждения. Для 32B: 2.20
+датаграммы/сообщение с route ACK, 1.12 без; batch=8 — 0.28.
 
 ## Фаза 2 — безопасность
 
@@ -95,6 +96,11 @@ UDP peer'ы обновляются вместе.
 - диапазоны портов, интервалов, count;
 - тест на некорректные аргументы.
 
+Сделано: `tools/cli_parse.h` (`cli_u16/u32/u64/int`) с проверкой полного
+разбора, знака и диапазона; обновлены `jnet-mesh`, `jnet-node`, `jnet-sim`,
+`jnet-socks`, `jnet-stack`, `jnet-tun`. Некорректный аргумент печатает
+флаг и завершает процесс с кодом 2.
+
 ### 2.3 32-bit / sanitizers
 
 - собрать и прогнать тесты на 32-bit (или `-m32` в контейнере);
@@ -109,10 +115,22 @@ UDP peer'ы обновляются вместе.
 - GATHERING -> CHECKING -> CONNECTED/RELAY/FAILED;
 - таймауты на пару и общий deadline.
 
+Сделано: каждая пара хранит `state`, `attempts`, `next_try`, `deadline`.
+Direct-пары проверяются параллельно; пара с 3 неудачными попытками или
+истёкшим `NODE_CANDIDATE_PAIR_TIMEOUT_MS` переходит в FAILED. Состояние
+видно в `jnet_node_candidate_info.state` и `deadline_ms`.
+
 ### 3.2 Relay fallback
 
 - детерминированный переход в RELAY после исчерпания direct-пар;
 - метрики и `jnet_node_nat_peer_state()`.
+
+Сделано: relay-пара не трогается, пока есть активная direct-пара. После
+FAILED всех direct-пар выбирается relay с лучшим рангом, dial выполняется
+один раз за попытку. `JNET_NAT_RELAY` возвращается, когда relay-хоп поднят
+или есть маршрут; `JNET_NAT_FAILED` — когда все пары исчерпаны.
+Метрики: `pairs_started`, `pairs_succeeded`, `pairs_failed`,
+`relay_fallbacks`; тест `node_nat_pairs`.
 
 ### 3.3 Real topology
 

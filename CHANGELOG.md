@@ -12,12 +12,22 @@
 - `jnet_app_config.disable_route_ack` для app-каналов;
 - `jnet_node_send_channel_batch()` / `jnet_app_send_batch()` и channel
   `BATCH`: 8 сообщений по 32 байта в одном frame дают 72.9 B/msg на TCP и
-  67.5 B/msg на UDP;
+  UDP (0.28 датаграммы/сообщение);
 - UDP ACK агрегируется с задержкой 2 мс и аутентифицируется 8-байтовым
   HMAC-тегом под link-ключом; ACK без тега отбрасывается (wire-изменение,
   UDP peer'ы обновляются вместе);
 - `bench_traffic` и `docs/performance-audit-2026-12-14.md` — замеры трафика;
 - `docs/security-audit-report-2026-12-14.md` — findings и открытые риски;
+- candidate-pair state machine: `WAITING/CHECKING/FAILED/SUCCEEDED`,
+  per-pair deadline, `JNET_NAT_FAILED` и метрики
+  `pairs_{started,succeeded,failed}`; relay запускается детерминированно
+  только после исчерпания direct-пар;
+- strict CLI parsing через `tools/cli_parse.h` во всех tools: пустая
+  строка, знак, хвостовой мусор и выход за диапазон отклоняются;
+- `node.c` разложен на `node_config`, `node_getters`, `node_ingress`,
+  `node_lifecycle`, `node_route`, `node_tick` (860 строк вместо 1443);
+- новые тесты `api_security`, `app_config`, `session_resync`,
+  `node_nat_pairs`, `cli_parse`;
 - общий token bucket `node_rate.c`, `node_channel.c`; аудиты
   `test-audit-2026-12-14.md` и `architecture-audit-2026-12-14.md`;
 - `SECURITY.md`, `docs/security-audit.md`, `docs/dependencies.md` и

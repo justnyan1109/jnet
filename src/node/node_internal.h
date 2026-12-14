@@ -101,6 +101,10 @@ typedef struct node_link {
 #define NODE_CANDIDATE_TTL_MS 15000u
 #define NODE_CANDIDATE_RETRY_MS 3000u
 #define NODE_CANDIDATE_MAX_ATTEMPTS 3u
+/* One connectivity check (punch + optional connect). A pair that does not
+ * produce a link within this window is marked failed so the next pair, and
+ * eventually the relay, can be tried deterministically. */
+#define NODE_CANDIDATE_PAIR_TIMEOUT_MS 3000u
 #define NODE_MAX_ASSEMBLIES 16u
 #define NODE_MAX_SESSIONS 16u
 #define NODE_MAX_E2E 128u
@@ -337,6 +341,11 @@ typedef struct node_candidate {
     uint16_t priority;
     jnet_time_ms expires;
     jnet_time_ms next_try;
+    /* Pair state machine: WAITING -> CHECKING -> FAILED, or the peer-side
+     * SUCCEEDED shortcut once any direct link exists. Relay pairs use the
+     * same states and only start after every direct pair has failed. */
+    jnet_time_ms deadline;
+    uint8_t state;
     uint8_t attempts;
 } node_candidate;
 
@@ -444,12 +453,28 @@ struct jnet_node {
 jnet_time_ms node_now(const jnet_node *node);
 int node_rate_allow(node_rate_bucket *bucket, uint16_t pps, jnet_time_ms now);
 uint8_t node_packet_class(const uint8_t *data, size_t len);
+void node_deliver_cb(void *ctx, const jnet_node_id *src,
+                     const jnet_node_id *dst, const uint8_t *data, size_t len);
+void node_lookup_cb(void *ctx, const jnet_node_id *dst, uint64_t request_id,
+                    jnet_status status, const jnet_node_id *path,
+                    size_t path_len);
+const jnet_route_algo_ops *node_ironwood_algo(void);
+void node_route_stat(void *ctx, jnet_route_stat stat, uint64_t value);
+jnet_status node_route_sign(void *ctx, const uint8_t *data, size_t len,
+                            uint8_t *sig, size_t *sig_len);
+jnet_status node_route_lookup_key(void *ctx, const jnet_node_id *id,
+                                  uint8_t *sig_pk, size_t *sig_len,
+                                  uint8_t *pq_pk, size_t *pq_len);
 void node_event_emit(jnet_node *node, uint8_t type, const jnet_node_id *src,
                      const jnet_node_id *dst, uint16_t link, uint16_t status,
                      size_t len, uint8_t packet_class);
 jnet_status node_dispatch(jnet_node *node, const jnet_route_event *event);
+node_link *node_link_by_id(jnet_node *node, jnet_link_id id);
+void node_tcp_message(void *ctx, const jnet_node_id *peer,
+                      const uint8_t *data, size_t len);
 void node_link_txq_clear(node_link *link);
 void node_link_txq_drain(node_link *link);
+void node_rawq_flush(jnet_node *node);
 int node_send_ctrl(node_link *link, uint8_t type, uint64_t nonce);
 jnet_status node_send_cb(void *ctx, jnet_link_id link, const uint8_t *data,
                          size_t len);

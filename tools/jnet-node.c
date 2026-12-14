@@ -5,6 +5,8 @@
 #include <string.h>
 #include <time.h>
 
+#include "cli_parse.h"
+
 #ifdef _WIN32
 #include <winsock2.h>
 #include <windows.h>
@@ -240,9 +242,11 @@ int main(int argc, char **argv)
     }
 
     if (strcmp(argv[1], "listen") == 0) {
-        uint16_t port = (uint16_t)atoi(argv[2]);
+        uint16_t port = cli_u16("listen port", argv[2], 0, 65535);
         uint16_t bound = 0;
-        int seconds = argc > 3 ? atoi(argv[3]) : 5;
+        int seconds = argc > 3
+                           ? cli_int("seconds", argv[3], 0, 31536000)
+                           : 5;
 
         if (jnet_node_listen(d.node, port, &bound) != JNET_OK) {
             fprintf(stderr, "listen failed\n");
@@ -268,8 +272,10 @@ int main(int argc, char **argv)
             jnet_net_cleanup();
             return 2;
         }
-        seconds = argc > 4 ? atoi(argv[4]) : 5;
-        if (jnet_node_connect(d.node, argv[2], (uint16_t)atoi(argv[3])) !=
+        seconds = argc > 4
+                      ? cli_int("seconds", argv[4], 0, 31536000)
+                      : 5;
+        if (jnet_node_connect(d.node, argv[2], cli_u16("connect port", argv[3], 1, 65535)) !=
             JNET_OK) {
             fprintf(stderr, "client create failed\n");
             jnet_node_destroy(d.node);

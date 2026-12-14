@@ -178,9 +178,10 @@ IDLE -> GATHERING -> SIGNALING -> CHECKING -> CONNECTED
                                       \-> RELAY
 ```
 
-Сделано: parallel punch по всем direct candidates, priority/rank, retry и
-expiry, relay fallback, `jnet_node_nat_peer_state()` для UI. Полной pair
-state machine с таймаутами на пару пока нет.
+Сделано: pair state machine с per-pair deadline и attempts, parallel punch по
+direct candidates, priority/rank, relay только после исчерпания direct-пар,
+`jnet_node_nat_peer_state()` и `jnet_node_candidate_list()` для UI. Осталось:
+TURN и полный ICE checklist (foundation, controlling/controlled).
 
 ### R4. UDP reliability ограничен
 

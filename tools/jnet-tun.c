@@ -25,6 +25,8 @@
 #include <string.h>
 #include <time.h>
 
+#include "cli_parse.h"
+
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -818,7 +820,7 @@ int main(int argc, char **argv)
 
     for (i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--listen") == 0 && i + 1 < argc) {
-            listen_port = (uint16_t)strtoul(argv[++i], NULL, 10);
+            listen_port = cli_u16("--listen", argv[++i], 0, 65535);
         } else if (strcmp(argv[i], "--connect") == 0 && i + 1 < argc) {
             char *arg = argv[++i];
             char *colon = strrchr(arg, ':');
@@ -829,14 +831,15 @@ int main(int argc, char **argv)
             }
             *colon = '\0';
             peers[peer_count].host = arg;
-            peers[peer_count].port = (uint16_t)strtoul(colon + 1, NULL, 10);
+            peers[peer_count].port =
+                cli_u16("--connect port", colon + 1, 1, 65535);
             ++peer_count;
         } else if (strcmp(argv[i], "--tun") == 0 && i + 1 < argc) {
             tun_name = argv[++i];
         } else if (strcmp(argv[i], "--mtu") == 0 && i + 1 < argc) {
-            mtu = (uint16_t)strtoul(argv[++i], NULL, 10);
+            mtu = cli_u16("--mtu", argv[++i], 1, 65535);
         } else if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc) {
-            seconds = (int)strtol(argv[++i], NULL, 10);
+            seconds = cli_int("--seconds", argv[++i], 0, 31536000);
         } else if (strcmp(argv[i], "--id") == 0 && i + 1 < argc) {
             id_path = argv[++i];
         } else if (strcmp(argv[i], "--install-routes") == 0) {
@@ -921,11 +924,13 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--api-token") == 0 && i + 1 < argc) {
             snprintf(api_token, sizeof(api_token), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--cover-ms") == 0 && i + 1 < argc) {
-            cover_interval_ms = (uint32_t)strtoul(argv[++i], NULL, 10);
+            cover_interval_ms =
+                cli_u32("--cover-ms", argv[++i], 0, UINT32_MAX);
         } else if (strcmp(argv[i], "--cover-size") == 0 && i + 1 < argc) {
-            cover_size = (uint16_t)strtoul(argv[++i], NULL, 10);
+            cover_size = cli_u16("--cover-size", argv[++i], 0, 65535);
         } else if (strcmp(argv[i], "--path-delay-ms") == 0 && i + 1 < argc) {
-            path_delay_max_ms = (uint32_t)strtoul(argv[++i], NULL, 10);
+            path_delay_max_ms =
+                cli_u32("--path-delay-ms", argv[++i], 0, UINT32_MAX);
         } else if (strcmp(argv[i], "--transport") == 0 && i + 1 < argc) {
             const char *value = argv[++i];
 

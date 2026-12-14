@@ -21,6 +21,8 @@
 #include <string.h>
 #include <time.h>
 
+#include "cli_parse.h"
+
 #ifdef _WIN32
 #include <winsock2.h>
 #include <windows.h>
@@ -451,7 +453,7 @@ int main(int argc, char **argv)
 
     for (i = 1; i < (size_t)argc; ++i) {
         if (strcmp(argv[i], "--listen") == 0 && i + 1 < (size_t)argc) {
-            listen_port = (uint16_t)atoi(argv[++i]);
+            listen_port = cli_u16("--listen", argv[++i], 0, 65535);
         } else if (strcmp(argv[i], "--bind-any") == 0) {
             bind_any = 1;
         } else if (strcmp(argv[i], "--connect") == 0 &&
@@ -469,7 +471,8 @@ int main(int argc, char **argv)
             }
             strcpy(peer_hosts[peer_count], arg);
             peers[peer_count].host = peer_hosts[peer_count];
-            peers[peer_count].port = (uint16_t)atoi(colon + 1);
+            peers[peer_count].port =
+                cli_u16("--connect port", colon + 1, 1, 65535);
             ++peer_count;
         } else if (strcmp(argv[i], "--target") == 0 &&
                    i + 1 < (size_t)argc) {
@@ -496,13 +499,13 @@ int main(int argc, char **argv)
             id_path = argv[++i];
         } else if (strcmp(argv[i], "--seconds") == 0 &&
                    i + 1 < (size_t)argc) {
-            seconds = atoi(argv[++i]);
+            seconds = cli_int("--seconds", argv[++i], 0, 31536000);
         } else if (strcmp(argv[i], "--expect") == 0 &&
                    i + 1 < (size_t)argc) {
-            m.expect_recv = atoi(argv[++i]);
+            m.expect_recv = cli_int("--expect", argv[++i], 0, 1000000);
         } else if (strcmp(argv[i], "--expect-peers") == 0 &&
                    i + 1 < (size_t)argc) {
-            m.expect_peers = atoi(argv[++i]);
+            m.expect_peers = cli_int("--expect-peers", argv[++i], 0, 1000000);
         } else if (strcmp(argv[i], "--require-nonpeer") == 0) {
             m.require_nonpeer = 1;
         } else if (strcmp(argv[i], "--key") == 0 &&

@@ -22,6 +22,8 @@
 #include <string.h>
 #include <time.h>
 
+#include "cli_parse.h"
+
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -705,7 +707,7 @@ static int js_parse_hostport(const char *text, char *host, size_t host_cap,
     }
     memcpy(host, text, n);
     host[n] = '\0';
-    *port = (uint16_t)atoi(colon + 1);
+    *port = cli_u16("host:port", colon + 1, 1, 65535);
     return *port != 0;
 }
 
@@ -772,7 +774,7 @@ int main(int argc, char **argv)
             have_listen = 1;
         } else if (strcmp(argv[i], "--seconds") == 0 &&
                    i + 1 < argc) {
-            seconds = atoi(argv[++i]);
+            seconds = cli_int("--seconds", argv[++i], 0, 31536000);
         } else {
             js_usage(argv[0]);
             return 2;

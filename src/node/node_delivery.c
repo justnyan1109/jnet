@@ -464,3 +464,31 @@ jnet_status jnet_node_send_path(jnet_node *node, const jnet_node_id *path,
     return node_path_send(node, path, path_len, &node->self, 0, channel, data,
                           len, 0);
 }
+
+void node_deliver_cb(void *ctx, const jnet_node_id *src,
+                            const jnet_node_id *dst, const uint8_t *data,
+                            size_t len)
+{
+    jnet_node *node = (jnet_node *)ctx;
+
+    if (src != NULL && jnet_node_peer_blocked(node, src)) {
+        return;
+    }
+    node_event_emit(node, JNET_NODE_EVENT_DELIVER, src, dst, 0, 0, len,
+                    node_packet_class(data, len));
+    if (node_channel_dispatch(node, src, data, len)) {
+        return;
+    }
+    if (node_handle_app(node, src, dst, data, len, 0)) {
+        return;
+    }
+    if (!node->cfg.disable_sessions && src != NULL && len >= NODE_FRAG_HEADER &&
+        data[0] == NODE_FRAG_MAGIC0 && data[1] == NODE_FRAG_MAGIC1 &&
+        data[2] == NODE_FRAG_MAGIC2 && data[3] == NODE_FRAG_MAGIC3) {
+        node_handle_payload(node, src, data, len, node_now(node));
+        return;
+    }
+    if (node->cfg.on_message != NULL) {
+        node->cfg.on_message(node->cfg.ctx, src, dst, data, len);
+    }
+}

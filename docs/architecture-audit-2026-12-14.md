@@ -6,19 +6,24 @@
 ## Текущие модули
 
 ```text
-src/node/node.c          1443  lifecycle, route host, config/settings,
-                              getters, tick, app input
 src/node/node_session.c   936  handshake, fragmentation, E2E, session API
 src/node/node_stream.c    937  stream framing, SACK, cwnd, retransmit
+src/node/node.c           860  app ingress, dispatch, raw queue, peers/map/
+                              key/block wrappers
 src/node/node_policy.c    718  keys, revocations, blocklist, gossip
-src/node/node_link.c      656  links, transport callbacks, listen/connect,
-                              route ingress, ping/pong, rate limits
-src/node/node_internal.h  535  shared structs/constants/prototypes
-src/node/node_delivery.c  466  delivery, receipts, explicit paths
-src/node/node_nat.c       309  candidates, punch, NAT state, rate
+src/node/node_link.c      560  links, transport callbacks, listen/connect
+src/node/node_internal.h  560  shared structs/constants/prototypes
+src/node/node_delivery.c  494  delivery, receipts, paths, deliver callback
+src/node/node_nat.c       473  candidate pairs, punch, relay fallback
+src/node/node_lifecycle.c 207  create/destroy
 src/node/node_map.c       146  map snapshots/diff, delayed, cover
+src/node/node_getters.c   117  event/rate/identity/address getters
 src/node/node_channel.c   111  channel dispatch and batch
 src/node/node_control.c   111  JCTL requests
+src/node/node_tick.c      105  tick and poll
+src/node/node_ingress.c    99  control frames and route ingress
+src/node/node_route.c      76  route host callbacks
+src/node/node_config.c     71  config default/settings
 src/node/node_event.c      30  event ring
 src/node/node_rate.c       27  shared token bucket
 ```
@@ -37,38 +42,28 @@ src/link/link.c          1301
 - три копии token bucket (candidate, key, lookup/announce) сведены в
   `node_rate.c`;
 - channel dispatch и batch вынесены в `node_channel.c`;
-- `node.c` уменьшился с ~1.6k до ~1.44k строк.
+- ingress вынесен в `node_ingress.c`, route host — в `node_route.c`;
+- lifecycle, config, getters и tick разложены по отдельным файлам;
+- `node.c` уменьшился с ~1.6k до 860 строк.
 
 ## Что переусложнено / размыто
 
-### A1. `node_link.c` смешивает три роли
+### A1. `node_link.c` — сделано
 
-- link lifecycle и TX queue;
-- transport callbacks и control ping/pong;
-- route ingress, rate limits, `jnet_node_route_input`.
+Ingress вынесен в `node_ingress.c` (`node_tcp_message`,
+`jnet_node_route_input`, control frames и rate checks); `node_link.c` теперь
+560 строк и отвечает за lifecycle/TX queue/callbacks.
 
-Решение: вынести ingress в `node_ingress.c` (`node_tcp_message`,
-`jnet_node_route_input`, rate checks), оставив link lifecycle в
-`node_link.c`. Ожидаемый эффект: два файла ~350–450 строк вместо одного 656.
+### A2. `node.c` — сделано
 
-### A2. `node.c` всё ещё содержит разнородные вещи
+- `node_config.c` — config_default, settings;
+- `node_lifecycle.c` — create/destroy;
+- `node_route.c` — route host callbacks, stats/sign/lookup key;
+- `node_tick.c` — tick/poll;
+- `node_getters.c` — event/rate/identity/address getters.
 
-- `jnet_node_create/destroy/listen/connect` — lifecycle;
-- `jnet_node_config_default/get_settings` — config;
-- route host callbacks и `jnet_node_create` — route wiring;
-- `jnet_node_event_list`, `get_rate_stats`, peers/map/known ids — getters;
-- `jnet_node_tick` — orchestration;
-- `node_handle_app`/app input — app ingress.
-
-Решение (поэтапно):
-
-1. `node_config.c` — config_default, settings.
-2. `node_lifecycle.c` — create/destroy/listen/connect/add/remove peer.
-3. `node_route.c` — route host callbacks, route stats/sign/lookup key.
-4. `node_tick.c` — tick.
-5. `node_getters.c` — peers/stats/map/known ids/rate/event list.
-
-`node.c` после этого — только include/composition или удаляется.
+`node.c` (860 строк) оставляет app ingress, dispatch, raw queue и публичные
+обёртки peers/map/key/block. Дальнейшее дробление возможно, но не срочно.
 
 ### A3. `api.c` — 1.6k строк
 
@@ -83,11 +78,11 @@ HTTP parser, CORS/token, JSON builders и десятки endpoints в одном
 `jnet_add_test(name source [serial] [labels] [env])`, затем списки тестов.
 Это уменьшит `CMakeLists.txt` и упростит добавление.
 
-### A5. CLI parsing в tools
+### A5. CLI parsing в tools — сделано
 
-`atoi`/`strtoul` без проверок в `jnet-mesh`, `jnet-node`, `jnet-sim`,
-`jnet-socks`, `jnet-stack`, `jnet-tun`. Решение: `tools/cli_parse.h` с
-`cli_parse_u16/u32/int` и обновление call sites. Закрывает 2.2 плана.
+`tools/cli_parse.h` (`cli_u16/u32/u64/int`) проверяет пустую строку, знак,
+хвостовой мусор и диапазон. Все шесть tools обновлены; ошибка печатает флаг
+и выходит с кодом 2. Закрывает 2.2 плана.
 
 ### A6. Дубли endian/hex helpers
 
@@ -106,12 +101,12 @@ HTTP parser, CORS/token, JSON builders и десятки endpoints в одном
 
 ## Порядок рефакторинга
 
-1. `node_ingress.c` из `node_link.c`.
-2. `node_config.c` + `node_getters.c` из `node.c`.
-3. `node_lifecycle.c` + `node_route.c` + `node_tick.c`.
-4. CMake test helper.
-5. `api.c` split.
-6. `tools/cli_parse.h`.
+1. `node_ingress.c` из `node_link.c` — сделано.
+2. `node_config.c` + `node_getters.c` из `node.c` — сделано.
+3. `node_lifecycle.c` + `node_route.c` + `node_tick.c` — сделано.
+4. CMake test helper — осталось.
+5. `api.c` split — осталось.
+6. `tools/cli_parse.h` — сделано.
 
 Acceptance для каждого шага: поведение не меняется, fast/full тесты
 зелёные, `node.c` уменьшается, нет новых циклических зависимостей.

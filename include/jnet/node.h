@@ -370,6 +370,13 @@ JNET_API jnet_status jnet_node_send_candidate_ex(
     jnet_node *node, const jnet_node_id *dst, const char *ip, uint16_t port,
     jnet_node_candidate_kind kind, uint16_t priority);
 
+typedef enum jnet_node_pair_state {
+    JNET_NODE_PAIR_WAITING = 0,
+    JNET_NODE_PAIR_CHECKING = 1,
+    JNET_NODE_PAIR_FAILED = 2,
+    JNET_NODE_PAIR_SUCCEEDED = 3
+} jnet_node_pair_state;
+
 typedef struct jnet_node_candidate_info {
     jnet_node_id peer;
     char ip[64];
@@ -378,6 +385,9 @@ typedef struct jnet_node_candidate_info {
     uint16_t priority;
     uint8_t attempts;
     jnet_time_ms expires_ms;
+    /* Candidate-pair state; the local endpoint is this node's listener. */
+    uint8_t state;
+    jnet_time_ms deadline_ms;
 } jnet_node_candidate_info;
 
 /* Copy the pending auto-punch candidate queue. Returns the total count. */
@@ -392,6 +402,10 @@ typedef struct jnet_node_nat_stats {
     uint64_t candidates_sent;
     uint64_t candidates_seen;
     uint64_t candidates_dropped;
+    /* Candidate-pair lifecycle counters. */
+    uint64_t pairs_started;
+    uint64_t pairs_succeeded;
+    uint64_t pairs_failed;
 } jnet_node_nat_stats;
 
 JNET_API jnet_node_nat_stats jnet_node_get_nat_stats(const jnet_node *node);
@@ -400,7 +414,9 @@ typedef enum jnet_node_nat_state {
     JNET_NAT_IDLE = 0,
     JNET_NAT_CHECKING = 1,
     JNET_NAT_CONNECTED = 2,
-    JNET_NAT_RELAY = 3
+    JNET_NAT_RELAY = 3,
+    /* Every direct and relay pair failed; no route to the peer. */
+    JNET_NAT_FAILED = 4
 } jnet_node_nat_state;
 
 /* Coarse per-peer NAT state for UI and diagnostics. CHECKING means a recent

@@ -287,7 +287,11 @@ Parallel direct probing и relay fallback уже есть; полного ICE п
 
 ```c
 jnet_node_nat_state state = jnet_node_nat_peer_state(node, &peer);
-/* JNET_NAT_IDLE / CHECKING / CONNECTED / RELAY */
+/* JNET_NAT_IDLE / CHECKING / CONNECTED / RELAY / FAILED */
+
+jnet_node_candidate_info pairs[16];
+size_t n = jnet_node_candidate_list(node, pairs, 16);
+/* pairs[i].state: WAITING / CHECKING / FAILED / SUCCEEDED */
 ```
 
 `jnet_transport_udp()` — message-oriented UDP-адаптер: шифрует кадры через

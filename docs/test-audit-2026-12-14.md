@@ -6,16 +6,16 @@
 ## Инвентарь
 
 ```text
-всего CTest-тестов: 70
-fast (без slow):    55
+всего CTest-тестов: 75
+fast (без slow):    62
 slow:               sim_star, sim_50, sim_random, sim_ironwood,
                     sim_lookup_scale, sim_coords, node_idle,
                     node_path, node_cover, node_multihop,
                     node_multihop_full, tcp_parity
 RUN_SERIAL:         node, node_app, node_stream, node_udp,
                     node_udp_loss, node_route_limit, node_punch,
-                    node_auto_punch, node_relay, node_path, node_cover,
-                    node_multihop, node_multihop_full
+                    node_auto_punch, node_relay, node_nat_pairs, node_path,
+                    node_cover, node_multihop, node_multihop_full
 ```
 
 ## Что выглядит дублем, но им не является
@@ -43,20 +43,21 @@ roadmap/performance.
 - `node_udp_loss` — 1% потерь;
 - `test_link` — UDP ACK HMAC tag (verify и tamper);
 - `test_wire` — huge TLV length overflow;
-- `test_json` — strict endpoint ports.
+- `test_json` — strict endpoint ports;
+- `test_api_security` — CORS allowlist, 401 без токена, loopback origin;
+- `test_app_config` — `disable_route_ack`/`delivery_timeout_ms` и
+  валидация `jnet_app_send_batch`;
+- `test_session_resync` — gap 200/1024 восстанавливается, 1200
+  отклоняется;
+- `test_node_nat_pairs` — direct pair FAILED, relay только после этого,
+  состояния и метрики пар;
+- `test_cli_parse` — пустая строка, знак, хвостовой мусор, overflow и
+  границы диапазонов.
 
 Осталось добавить:
 
-1. `test_api_security`: CORS allowlist и constant-time token на живом API
-   (сейчас проверено вручную curl).
-2. `test_app_config`: `disable_route_ack` и `delivery_timeout_ms`
-   пробрасываются в `jnet_node_get_settings`.
-3. `test_session_resync`: gap > 1024 отклоняется, gap <= 1024
-   восстанавливается.
-4. Fuzz ACK: отдельная цель для `udp_handle_ack`/HMAC tag.
-5. Windows DACL: проверить, что чужой SID не имеет доступа (нужен Windows
-   API-тест, не только сохранение identity).
-6. `jnet_app_send_batch` oversize/NO_ROUTE поведение.
+1. Fuzz ACK: отдельная цель для `udp_handle_ack`/HMAC tag.
+2. Windows DACL: проверить, что чужой SID не имеет доступа.
 
 ## Флейки и сериализация
 
@@ -71,8 +72,7 @@ roadmap/performance.
 
 ## Рекомендации
 
-1. Добавить `test_api_security` и `test_app_config`.
-2. Ввести CTest-helper в CMake, чтобы убрать 10–15 строк boilerplate на тест.
-3. Параллелить безопасные node-тесты, оставить serial только для timing.
-4. Добавить fuzz ACK tag.
-5. Пересчитывать test counts в docs при изменении набора.
+1. Ввести CTest-helper в CMake, чтобы убрать 10–15 строк boilerplate на тест.
+2. Параллелить безопасные node-тесты, оставить serial только для timing.
+3. Добавить fuzz ACK tag.
+4. Пересчитывать test counts в docs при изменении набора.

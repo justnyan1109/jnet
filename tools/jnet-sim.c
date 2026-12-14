@@ -13,6 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cli_parse.h"
+
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -1197,7 +1199,7 @@ static int parse_listen(const char *text, char *host, size_t host_cap,
     }
     memcpy(host, text, len);
     host[len] = '\0';
-    *port = (uint16_t)strtoul(colon + 1, NULL, 10);
+    *port = cli_u16("host:port", colon + 1, 1, 65535);
     return *port != 0;
 }
 
@@ -1237,21 +1239,23 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--web-root") == 0 && i + 1 < argc) {
             snprintf(st->web_root, sizeof(st->web_root), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--nodes") == 0 && i + 1 < argc) {
-            nodes = atoi(argv[++i]);
+            nodes = cli_int("--nodes", argv[++i], 1, SIM_MAX_NODES);
         } else if (strcmp(argv[i], "--algo") == 0 && i + 1 < argc) {
             st->algo = algo_by_name(argv[++i]);
             snprintf(st->algo_name, sizeof(st->algo_name), "%s", argv[i]);
         } else if (strcmp(argv[i], "--tick") == 0 && i + 1 < argc) {
-            st->tick_ms = (jnet_time_ms)strtoul(argv[++i], NULL, 10);
+            st->tick_ms =
+                (jnet_time_ms)cli_u32("--tick", argv[++i], 1, 60000);
             if (st->tick_ms == 0) {
                 st->tick_ms = 1;
             }
         } else if (strcmp(argv[i], "--latency") == 0 && i + 1 < argc) {
-            st->latency_ms = (jnet_time_ms)strtoul(argv[++i], NULL, 10);
+            st->latency_ms =
+                (jnet_time_ms)cli_u32("--latency", argv[++i], 0, 60000);
         } else if (strcmp(argv[i], "--loss") == 0 && i + 1 < argc) {
-            st->loss_ppm = (uint32_t)strtoul(argv[++i], NULL, 10);
+            st->loss_ppm = cli_u32("--loss", argv[++i], 0, 1000000);
         } else if (strcmp(argv[i], "--speed") == 0 && i + 1 < argc) {
-            st->speed_pct = (unsigned)strtoul(argv[++i], NULL, 10);
+            st->speed_pct = cli_u32("--speed", argv[++i], 1, 1000000);
         } else if (strcmp(argv[i], "--help") == 0) {
             usage(argv[0]);
             return 0;
