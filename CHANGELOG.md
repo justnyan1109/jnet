@@ -39,6 +39,9 @@
   ESP↔полноценный peer, Ed25519 signed grant на вход в LAN, окно на поток;
   `test_attach` проверяет оба направления, отказ по подписи/возрасту и
   bulk-передачу;
+- `jnet_attach_bridge` связывает JATTACH-поток с jnet stream; parity-split
+  stream id, чтобы обе стороны могли открывать потоки одновременно;
+  `test_attach_bridge` проходит ESP→peer→jnet и jnet→peer→ESP;
 - общий token bucket `node_rate.c`, `node_channel.c`; аудиты
   `test-audit-2026-12-14.md` и `architecture-audit-2026-12-14.md`;
 - `SECURITY.md`, `docs/security-audit.md`, `docs/dependencies.md` и

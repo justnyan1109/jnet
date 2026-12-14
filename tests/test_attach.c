@@ -313,6 +313,7 @@ int main(void)
     acfg.ctx = &esp;
     acfg.on_open = on_open_esp;
     acfg.require_grant = 1;
+    acfg.initiator = 1;
     CHECK(jnet_attach_create(&acfg, &esp.attach) == JNET_OK);
 
     acfg = jnet_attach_config_default();

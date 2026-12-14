@@ -240,8 +240,12 @@ peer'у с target `host:port`. Peer решает:
 - Ed25519 signed grant (`jnet_attach_grant_sign/verify`) — **сделано**;
 - `test_attach` — оба направления, отказ по подписи/возрасту/отсутствию
   grant, bulk через окно — **сделано**;
-- `jnet-attach`/интеграция в `jnet-socks` на стороне полноценного peer'а;
-- ESP-IDF component: link + JATTACH + SOCKS5 + lwIP TCP dial.
+- `jnet_attach_bridge` — JATTACH ↔ jnet stream, parity stream id —
+  **сделано**;
+- `test_attach_bridge` — ESP→peer→jnet stream→echo и обратное направление —
+  **сделано**;
+- `jnet-attach` CLI/daemon и ESP-IDF component: link + JATTACH + SOCKS5 +
+  lwIP TCP dial — дальше.
 
 ## Режимы
 

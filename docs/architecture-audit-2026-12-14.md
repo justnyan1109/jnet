@@ -27,6 +27,7 @@ src/node/node_config.c     71  config default/settings
 src/node/node_event.c      30  event ring
 src/node/node_rate.c       27  shared token bucket
 src/attach/attach.c       864  JATTACH mux, flow control, grants
+src/attach/bridge.c       196  JATTACH <-> jnet stream relay
 ```
 
 Крупные соседние слои:

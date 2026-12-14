@@ -5,6 +5,8 @@
 #include "jnet/address.h"
 #include "jnet/api.h"
 #include "jnet/app.h"
+#include "jnet/attach.h"
+#include "jnet/attach_bridge.h"
 #include "jnet/alloc.h"
 #include "jnet/bloom.h"
 #include "jnet/completion.h"

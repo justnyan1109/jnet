@@ -736,14 +736,22 @@ jnet_status jnet_node_stream_open(jnet_node *node, const jnet_node_id *dst,
 {
     jnet_node_stream *stream;
     uint32_t id;
+    uint32_t parity;
 
     if (node == NULL || dst == NULL || out == NULL) {
         return JNET_ERR_INVALID;
     }
-    id = ++node->next_stream_id;
-    if (id == 0) {
-        id = ++node->next_stream_id;
+    /* Both directions may open streams at the same time. Split ids by the
+     * deterministic lower-id role so an incoming OPEN cannot collide with an
+     * outgoing stream that happens to use the same number. */
+    parity = memcmp(node->self.bytes, dst->bytes, JNET_NODE_ID_SIZE) < 0
+                 ? 0u
+                 : 1u;
+    id = node->next_stream_id + 1u;
+    while (id == 0 || (id & 1u) != parity) {
+        ++id;
     }
+    node->next_stream_id = id;
     stream = node_stream_alloc(node, dst, id, JNET_NODE_STREAM_SYN_SENT);
     if (stream == NULL) {
         return JNET_ERR_FULL;

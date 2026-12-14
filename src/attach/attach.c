@@ -546,7 +546,7 @@ jnet_status jnet_attach_create(const jnet_attach_config *config,
         free(attach);
         return JNET_ERR_INVALID;
     }
-    attach->next_id = 1;
+    attach->next_id = attach->cfg.initiator ? 1u : 2u;
     *out = attach;
     return JNET_OK;
 }
@@ -641,9 +641,10 @@ jnet_status jnet_attach_open(jnet_attach *attach, const char *host,
         return JNET_ERR_FULL;
     }
     stream->owner = attach;
-    stream->id = attach->next_id++;
-    if (attach->next_id == 0) {
-        attach->next_id = 1;
+    stream->id = attach->next_id;
+    attach->next_id += 2u;
+    if (attach->next_id < 2u) {
+        attach->next_id = attach->cfg.initiator ? 1u : 2u;
     }
     stream->state = JNET_ATTACH_OPENING;
     stream->port = port;

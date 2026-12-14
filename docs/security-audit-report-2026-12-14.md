@@ -185,10 +185,10 @@ SID текущего пользователя.
 
 ## Проверки после фиксов
 
-- fast: **64/64**;
-- Linux full: **77/77**;
-- Windows full: **66/66**, включая проверку DACL identity-файла;
-- ASan/UBSan fast: **64/64**;
+- fast: **65/65**;
+- Linux full: **78/78**;
+- Windows full: **67/67**, включая проверку DACL identity-файла;
+- ASan/UBSan fast: **65/65**;
 - hardening Linux/Windows: зелёные;
 - live API CORS/token: проверено.
 

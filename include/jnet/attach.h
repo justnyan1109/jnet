@@ -76,6 +76,9 @@ typedef struct jnet_attach_config {
     jnet_attach_open_cb on_open;
     void *ctx;
     uint8_t require_grant;      /* reject incoming streams without a grant */
+    /* Stream ids are split by parity so both sides may open streams:
+     * initiator starts at 1, responder at 2. */
+    uint8_t initiator;
     uint16_t max_frame;         /* 0 selects JNET_ATTACH_MAX_FRAME */
 } jnet_attach_config;
 

@@ -56,6 +56,7 @@ endif()
 add_library(jnet
     src/app/app.c
     src/attach/attach.c
+    src/attach/bridge.c
     src/jnet/abi.c
     src/jnet/status.c
     src/jnet/alloc.c
@@ -450,6 +451,8 @@ if(JNET_BUILD_TESTS)
         endif()
 
         jnet_add_test(attach tests/test_attach.c)
+
+        jnet_add_test(attach_bridge tests/test_attach_bridge.c)
 
         jnet_add_test(openssl tests/test_openssl.c)
 
