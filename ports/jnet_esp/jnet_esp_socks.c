@@ -10,15 +10,24 @@
 
 #include "esp_log.h"
 
+#include "jnet_esp_config.h"
+
 #define SOCKS_CLIENTS 4
 #define SOCKS_RELAYS  4
-#define SOCKS_BUF     300
+#define SOCKS_BUF     520
 #define SOCKS_TIMEOUT_MS 10000u
 
 #define SOCKS_STAGE_GREETING   0
-#define SOCKS_STAGE_REQUEST    1
-#define SOCKS_STAGE_CONNECTING 2
-#define SOCKS_STAGE_REPLY      3
+#define SOCKS_STAGE_AUTH       1
+#define SOCKS_STAGE_REQUEST    2
+#define SOCKS_STAGE_CONNECTING 3
+#define SOCKS_STAGE_REPLY      4
+
+/* What to do once the current reply is fully written. */
+#define SOCKS_NEXT_REQUEST 0
+#define SOCKS_NEXT_AUTH    1
+#define SOCKS_NEXT_ADOPT   2
+
 typedef struct socks_client {
     jnet_socket sock;
     int stage;
@@ -28,7 +37,7 @@ typedef struct socks_client {
     size_t reply_len;
     size_t reply_off;
     int reply_close;
-    int reply_adopt;
+    int reply_next;
     jnet_attach_stream *stream;
     jnet_time_ms deadline;
 } socks_client;
@@ -74,7 +83,7 @@ static void client_fail(socks_client *c, uint8_t code)
     c->reply_len = 10;
     c->reply_off = 0;
     c->reply_close = 1;
-    c->reply_adopt = 0;
+    c->reply_next = SOCKS_NEXT_REQUEST;
     c->stage = SOCKS_STAGE_REPLY;
     c->deadline = 0;
 }
@@ -117,6 +126,9 @@ static void adopt_client(socks_client *c)
 static void process_greeting(socks_client *c)
 {
     size_t methods;
+    const jnet_esp_settings *cfg = jnet_esp_settings_get();
+    int need_auth = cfg->socks_user[0] != 0;
+    uint8_t method = need_auth ? 0x02 : 0x00;
 
     if (c->len < 2) {
         return;
@@ -129,27 +141,88 @@ static void process_greeting(socks_client *c)
     if (c->len < 2 + methods) {
         return;
     }
-    if (methods == 0 || memchr(c->buf + 2, 0x00, methods) == NULL) {
+    if (methods == 0 || memchr(c->buf + 2, method, methods) == NULL) {
         c->buf[0] = 5;
         c->buf[1] = 0xFF;
         memcpy(c->reply, c->buf, 2);
         c->reply_len = 2;
         c->reply_off = 0;
         c->reply_close = 1;
-        c->reply_adopt = 0;
+        c->reply_next = SOCKS_NEXT_REQUEST;
         c->stage = SOCKS_STAGE_REPLY;
         return;
     }
     c->reply[0] = 5;
-    c->reply[1] = 0;
+    c->reply[1] = method;
     c->reply_len = 2;
     c->reply_off = 0;
     c->reply_close = 0;
-    c->reply_adopt = 0;
+    c->reply_next = need_auth ? SOCKS_NEXT_AUTH : SOCKS_NEXT_REQUEST;
     c->stage = SOCKS_STAGE_REPLY;
-    /* The request bytes may already sit after the greeting. */
+    /* The next message may already sit after the greeting. */
     c->len -= 2 + methods;
     memmove(c->buf, c->buf + 2 + methods, c->len);
+}
+
+/* RFC 1929 username/password sub-negotiation. */
+static void process_auth(socks_client *c)
+{
+    const jnet_esp_settings *cfg = jnet_esp_settings_get();
+    size_t ulen;
+    size_t plen;
+    const uint8_t *user;
+    const uint8_t *pass;
+    size_t i;
+    uint8_t diff = 0;
+
+    if (c->len < 2) {
+        return;
+    }
+    if (c->buf[0] != 1) {
+        c->reply[0] = 1;
+        c->reply[1] = 1;
+        c->reply_len = 2;
+        c->reply_off = 0;
+        c->reply_close = 1;
+        c->reply_next = SOCKS_NEXT_REQUEST;
+        c->stage = SOCKS_STAGE_REPLY;
+        return;
+    }
+    ulen = c->buf[1];
+    if (c->len < 2 + ulen + 1u) {
+        return;
+    }
+    plen = c->buf[2 + ulen];
+    if (c->len < 2 + ulen + 1u + plen) {
+        return;
+    }
+    user = c->buf + 2;
+    pass = c->buf + 2 + ulen + 1u;
+    diff = (uint8_t)(ulen ^ strlen(cfg->socks_user));
+    diff |= (uint8_t)(plen ^ strlen(cfg->socks_password));
+    for (i = 0; i < ulen; ++i) {
+        uint8_t expected = i < strlen(cfg->socks_user)
+                               ? (uint8_t)cfg->socks_user[i]
+                               : 0;
+        diff |= (uint8_t)(user[i] ^ expected);
+    }
+    for (i = 0; i < plen; ++i) {
+        uint8_t expected = i < strlen(cfg->socks_password)
+                               ? (uint8_t)cfg->socks_password[i]
+                               : 0;
+        diff |= (uint8_t)(pass[i] ^ expected);
+    }
+    c->reply[0] = 1;
+    c->reply[1] = diff == 0 ? 0 : 1;
+    c->reply_len = 2;
+    c->reply_off = 0;
+    c->reply_close = diff != 0;
+    c->reply_next = SOCKS_NEXT_REQUEST;
+    c->stage = SOCKS_STAGE_REPLY;
+    if (diff == 0) {
+        c->len -= 2 + ulen + 1u + plen;
+        memmove(c->buf, c->buf + 2 + ulen + 1u + plen, c->len);
+    }
 }
 
 static void process_request(socks_client *c, jnet_attach *attach,
@@ -212,8 +285,13 @@ static void pump_reply(socks_client *c, jnet_attach *attach,
     if (c->reply_off >= c->reply_len) {
         if (c->reply_close) {
             client_reset(c);
-        } else if (c->reply_adopt) {
+        } else if (c->reply_next == SOCKS_NEXT_ADOPT) {
             adopt_client(c);
+        } else if (c->reply_next == SOCKS_NEXT_AUTH) {
+            c->stage = SOCKS_STAGE_AUTH;
+            if (c->len >= 2) {
+                process_auth(c);
+            }
         } else {
             c->stage = SOCKS_STAGE_REQUEST;
             /* The CONNECT request may have arrived with the greeting. */
@@ -261,7 +339,7 @@ static void tick_client(socks_client *c, jnet_attach *attach,
             c->reply_len = 10;
             c->reply_off = 0;
             c->reply_close = 0;
-            c->reply_adopt = 1;
+            c->reply_next = SOCKS_NEXT_ADOPT;
             c->stage = SOCKS_STAGE_REPLY;
             return;
         }
@@ -288,6 +366,8 @@ static void tick_client(socks_client *c, jnet_attach *attach,
     c->len += got;
     if (c->stage == SOCKS_STAGE_GREETING) {
         process_greeting(c);
+    } else if (c->stage == SOCKS_STAGE_AUTH) {
+        process_auth(c);
     } else {
         process_request(c, attach, now_ms);
     }

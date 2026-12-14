@@ -263,8 +263,10 @@ peer'у с target `host:port`. Peer решает:
 - SNTP после DHCP (`ntp <server>` в консоли), inbound grant'ы требуют
   синхронизированные часы — **сделано**;
 - SOCKS5 listener (`LAN → jnet`) поверх JATTACH, IPv4 CONNECT — **сделано**;
+- SOCKS5 auth (RFC 1929 username/password, `socks auth ...`) — **сделано**;
 - проверено на железе: `ssh` через ESP до OrangePi (`192.168.10.1`) и до
-  VPS (`82.146.48.65:1489`) — **работает**;
+  VPS (`82.146.48.65:1489`) — **работает**, в том числе с включённой
+  аутентификацией;
 - grant'ы `jnet → LAN`: привязка к target/port, allowlist Ed25519-ключей
   в NVS (`grant add/list/del/clear`), replay-cache на 32 записи — **код
   готов**, проверка на плате после переподключения;

@@ -24,6 +24,10 @@ static void settings_defaults(jnet_esp_settings *s)
              CONFIG_JNET_ESP_PEER_HOST);
     snprintf(s->ntp_server, sizeof(s->ntp_server), "%s",
              CONFIG_JNET_ESP_SNTP_SERVER);
+    snprintf(s->socks_user, sizeof(s->socks_user), "%s",
+             CONFIG_JNET_ESP_SOCKS_USER);
+    snprintf(s->socks_password, sizeof(s->socks_password), "%s",
+             CONFIG_JNET_ESP_SOCKS_PASSWORD);
     s->peer_port = CONFIG_JNET_ESP_PEER_PORT;
     s->socks_port = CONFIG_JNET_ESP_SOCKS_PORT;
     s->led_brightness = CONFIG_JNET_ESP_LED_BRIGHTNESS;
@@ -59,6 +63,8 @@ static void settings_load(jnet_esp_settings *s)
     load_string(nvs, "pass", s->password, sizeof(s->password));
     load_string(nvs, "peer", s->peer_host, sizeof(s->peer_host));
     load_string(nvs, "ntp", s->ntp_server, sizeof(s->ntp_server));
+    load_string(nvs, "suser", s->socks_user, sizeof(s->socks_user));
+    load_string(nvs, "spass", s->socks_password, sizeof(s->socks_password));
     if (nvs_get_u16(nvs, "port", &port) == ESP_OK && port != 0) {
         s->peer_port = port;
     }
@@ -109,6 +115,12 @@ int jnet_esp_settings_save(const jnet_esp_settings *settings)
     }
     if (err == ESP_OK) {
         err = nvs_set_str(nvs, "ntp", settings->ntp_server);
+    }
+    if (err == ESP_OK) {
+        err = nvs_set_str(nvs, "suser", settings->socks_user);
+    }
+    if (err == ESP_OK) {
+        err = nvs_set_str(nvs, "spass", settings->socks_password);
     }
     if (err == ESP_OK) {
         err = nvs_set_u16(nvs, "port", settings->peer_port);

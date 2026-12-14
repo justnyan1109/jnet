@@ -26,6 +26,9 @@ show                       print current settings
 wifi <ssid> [password]     save Wi-Fi credentials
 peer <ipv4> <port>         save the companion peer
 ntp <server>               set the SNTP server
+socks <port>               SOCKS5 listen port (0 disables)
+socks auth <user> <pass>   require SOCKS5 authentication
+socks auth off             disable SOCKS5 authentication
 brightness <1-100>         set LED brightness now
 allow inbound <on|off>     accept jnet -> LAN streams
 allow tcp <on|off>         let inbound streams dial TCP
@@ -53,12 +56,13 @@ for LAN clients. With `jnet-attach --allow-tcp` running on the peer, SSH and
 other TCP tools can use it directly:
 
 ```sh
-ssh -o ProxyCommand='python3 socks5pipe.py %h %p' user@host
+JNET_SOCKS_USER=jnet JNET_SOCKS_PASS=secret \
+    ssh -o ProxyCommand='python3 tools/socks5pipe.py %h %p' user@host
 ```
 
-The proxy helper speaks SOCKS5 to `192.168.0.95:1080`, opens a JATTACH
-stream to the companion peer and pipes stdin/stdout. Only numeric IPv4
-targets are supported.
+`tools/socks5pipe.py` speaks SOCKS5 to `192.168.0.95:1080`, performs the
+optional username/password exchange, opens a JATTACH stream to the companion
+peer and pipes stdin/stdout. Only numeric IPv4 targets are supported.
 
 The on-board RGB LED reports status:
 

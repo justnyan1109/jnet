@@ -9,6 +9,8 @@ pipes stdin/stdout. Intended as an ssh ProxyCommand:
 Environment:
     JNET_SOCKS_HOST  board address (default 192.168.0.95)
     JNET_SOCKS_PORT  board SOCKS port (default 1080)
+    JNET_SOCKS_USER  username for RFC 1929 auth (optional)
+    JNET_SOCKS_PASS  password for RFC 1929 auth
     JNET_SOCKS_BANNER=1  print the first bytes from the target and exit
 """
 
@@ -19,6 +21,8 @@ import threading
 
 PROXY_HOST = os.environ.get("JNET_SOCKS_HOST", "192.168.0.95")
 PROXY_PORT = int(os.environ.get("JNET_SOCKS_PORT", "1080"))
+SOCKS_USER = os.environ.get("JNET_SOCKS_USER", "")
+SOCKS_PASS = os.environ.get("JNET_SOCKS_PASS", "")
 
 
 def set_binary(stream):
@@ -43,10 +47,22 @@ def recv_exact(sock, count):
 def socks_connect(host, port):
     addr = socket.gethostbyname(host)
     sock = socket.create_connection((PROXY_HOST, PROXY_PORT), timeout=15)
-    sock.sendall(b"\x05\x01\x00")
+    if SOCKS_USER:
+        sock.sendall(b"\x05\x02\x00\x02")
+    else:
+        sock.sendall(b"\x05\x01\x00")
     reply = recv_exact(sock, 2)
-    if reply[0] != 5 or reply[1] != 0:
+    if reply[0] != 5 or reply[1] not in (0, 2):
         raise RuntimeError("SOCKS greeting rejected: %r" % (reply,))
+    if reply[1] == 2:
+        user = SOCKS_USER.encode()
+        password = SOCKS_PASS.encode()
+        sock.sendall(
+            b"\x01" + bytes([len(user)]) + user + bytes([len(password)]) + password
+        )
+        auth = recv_exact(sock, 2)
+        if auth[0] != 1 or auth[1] != 0:
+            raise RuntimeError("SOCKS authentication failed: %r" % (auth,))
     sock.sendall(
         b"\x05\x01\x00\x01" + socket.inet_aton(addr) + port.to_bytes(2, "big")
     )

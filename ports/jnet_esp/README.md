@@ -4,7 +4,8 @@ Companion-only port: the ESP is **not** a full jnet node. It speaks classic
 X25519/Ed25519 to one full peer over `jnet_tcp`, multiplexes streams with
 JATTACH, and exposes:
 
-- SOCKS5 on the LAN for `LAN -> jnet` (no auth, IPv4 CONNECT only);
+- SOCKS5 on the LAN for `LAN -> jnet` (optional user/password, IPv4
+  CONNECT only);
 - JATTACH incoming streams for `jnet -> LAN`, dialed through lwIP;
 - optional signed JEXIT grants verified before any LAN dial.
 
@@ -85,6 +86,9 @@ The native USB Serial/JTAG console (115200 8N1) provides:
 | `wifi <ssid> [password]` | save Wi-Fi credentials (reboot to apply) |
 | `peer <ipv4> <port>` | save the companion peer (next reconnect) |
 | `ntp <server>` | set the SNTP server and restart sync |
+| `socks <port>` | set the SOCKS5 listen port (0 disables) |
+| `socks auth <user> <pass>` | require SOCKS5 username/password |
+| `socks auth off` | disable SOCKS5 authentication |
 | `brightness <1-100>` | set LED brightness immediately |
 | `allow inbound <on\|off>` | accept `jnet -> LAN` streams |
 | `allow tcp <on\|off>` | let inbound streams dial TCP |
@@ -99,16 +103,18 @@ NVS encryption is still on the hardening list.
 ## SOCKS5
 
 `jnet_esp_socks.c` listens on `CONFIG_JNET_ESP_SOCKS_PORT` (default 1080,
-`0` disables it). It accepts the no-auth greeting and a CONNECT request for
-a numeric IPv4 target, opens a JATTACH stream to the peer with that target
-and relays bytes both ways. Domain names and IPv6 are rejected (the jnet
-socket layer is IPv4-only).
+`0` disables it). It accepts the greeting (no-auth, or RFC 1929
+username/password when configured with `socks auth`) and a CONNECT request
+for a numeric IPv4 target, opens a JATTACH stream to the peer with that
+target and relays bytes both ways. Domain names and IPv6 are rejected (the
+jnet socket layer is IPv4-only).
 
 The peer must allow the dial (`jnet-attach --allow-tcp`) until the ESP
 requests are forwarded to a real jnet exit node. Example from the LAN:
 
 ```sh
-ssh -o ProxyCommand='python3 socks5pipe.py %h %p' jnet-opi
+JNET_SOCKS_USER=jnet JNET_SOCKS_PASS=secret \
+    ssh -o ProxyCommand='python3 tools/socks5pipe.py %h %p' jnet-opi
 ```
 
 The link uses the poll/readiness reactor on the ESP

@@ -30,6 +30,14 @@ config JNET_ESP_SOCKS_PORT
     range 0 65535
     default 1080
 
+config JNET_ESP_SOCKS_USER
+    string "SOCKS5 username (empty disables auth)"
+    default ""
+
+config JNET_ESP_SOCKS_PASSWORD
+    string "SOCKS5 password"
+    default ""
+
 config JNET_ESP_LED_ENABLED
     bool "Use the on-board RGB status LED"
     default y

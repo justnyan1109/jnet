@@ -81,10 +81,11 @@ static void print_settings(void)
         printf("ip:          (none)\r\n");
     }
     printf("ntp:         %s\r\n", s->ntp_server);
-    printf("socks:       %u%s\r\n", (unsigned)s->socks_port,
+    printf("socks:       %u%s%s\r\n", (unsigned)s->socks_port,
            s->socks_port == 0 ? " (disabled)"
                               : (jnet_esp_socks_active() ? " (listening)"
-                                                         : " (not listening)"));
+                                                         : " (not listening)"),
+           s->socks_user[0] != 0 ? " +auth" : "");
     printf("grants:      %u issuer(s)\r\n",
            (unsigned)jnet_esp_grants_count());
     printf("brightness:  %u%%\r\n", (unsigned)s->led_brightness);
@@ -215,11 +216,50 @@ static void cmd_ntp(char *args)
 static void cmd_socks(char *args)
 {
     jnet_esp_settings s = *jnet_esp_settings_get();
+    char *what = args;
+    char *pass;
     char *end;
-    long port = strtol(args, &end, 10);
+    long port;
 
-    if (end == args || *end != 0 || port < 0 || port > 65535) {
-        printf("usage: socks <port> (0 disables)\r\n");
+    while (*what == ' ') {
+        ++what;
+    }
+    if (strncmp(what, "auth", 4) == 0 && (what[4] == ' ' || what[4] == 0)) {
+        char *user = what + 4;
+
+        while (*user == ' ') {
+            ++user;
+        }
+        if (*user == 0) {
+            printf("usage: socks auth <user> <password> | socks auth off\r\n");
+            return;
+        }
+        if (strcmp(user, "off") == 0) {
+            s.socks_user[0] = 0;
+            s.socks_password[0] = 0;
+            save_note(&s);
+            printf("reboot to apply\r\n");
+            return;
+        }
+        pass = strchr(user, ' ');
+        if (pass == NULL) {
+            printf("usage: socks auth <user> <password> | socks auth off\r\n");
+            return;
+        }
+        *pass++ = 0;
+        while (*pass == ' ') {
+            ++pass;
+        }
+        snprintf(s.socks_user, sizeof(s.socks_user), "%s", user);
+        snprintf(s.socks_password, sizeof(s.socks_password), "%s", pass);
+        save_note(&s);
+        printf("reboot to apply\r\n");
+        return;
+    }
+    port = strtol(what, &end, 10);
+    if (end == what || *end != 0 || port < 0 || port > 65535) {
+        printf("usage: socks <port> | socks auth <user> <password> | "
+               "socks auth off\r\n");
         return;
     }
     s.socks_port = (uint16_t)port;
@@ -385,6 +425,8 @@ static void dispatch(char *line)
         printf("  peer <ipv4> <port>         save the companion peer\r\n");
         printf("  ntp <server>               set the SNTP server\r\n");
         printf("  socks <port>               SOCKS5 listen port (0 disables)\r\n");
+        printf("  socks auth <user> <pass>   require SOCKS5 user/password\r\n");
+        printf("  socks auth off             disable SOCKS5 authentication\r\n");
         printf("  grant add|del <hex>        allowlist an Ed25519 issuer\r\n");
         printf("  grant list|clear           show or clear issuers\r\n");
         printf("  brightness <1-100>         set LED brightness now\r\n");

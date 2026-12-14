@@ -6,6 +6,7 @@
 #define JNET_ESP_SSID_MAX     33
 #define JNET_ESP_PASSWORD_MAX 65
 #define JNET_ESP_HOST_MAX     64
+#define JNET_ESP_SOCKS_AUTH_MAX 64
 
 /* Runtime settings. The compile-time Kconfig values are the defaults; the
  * console writes an override into NVS, so a board can be re-pointed without
@@ -15,6 +16,8 @@ typedef struct jnet_esp_settings {
     char password[JNET_ESP_PASSWORD_MAX];
     char peer_host[JNET_ESP_HOST_MAX];
     char ntp_server[JNET_ESP_HOST_MAX];
+    char socks_user[JNET_ESP_SOCKS_AUTH_MAX];
+    char socks_password[JNET_ESP_SOCKS_AUTH_MAX];
     uint16_t peer_port;
     uint16_t socks_port;
     uint8_t led_brightness;
