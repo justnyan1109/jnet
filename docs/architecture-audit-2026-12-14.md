@@ -28,6 +28,7 @@ src/node/node_event.c      30  event ring
 src/node/node_rate.c       27  shared token bucket
 src/attach/attach.c       864  JATTACH mux, flow control, grants
 src/attach/bridge.c       196  JATTACH <-> jnet stream relay
+src/attach/socket.c       211  JATTACH <-> TCP relay
 src/exit/exit.c           117  JEXIT target/grant header
 ```
 

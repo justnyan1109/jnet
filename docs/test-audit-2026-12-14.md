@@ -6,8 +6,8 @@
 ## Инвентарь
 
 ```text
-всего CTest-тестов: 79
-fast (без slow):    66
+всего CTest-тестов: 80
+fast (без slow):    67
 slow:               sim_star, sim_50, sim_random, sim_ironwood,
                     sim_lookup_scale, sim_coords, node_idle,
                     node_path, node_cover, node_multihop,
@@ -61,6 +61,8 @@ roadmap/performance.
 - `test_attach_bridge` — ESP→peer→jnet stream→echo и обратное направление
   через настоящие jnet-стримы;
 - `test_exit` — JEXIT header с target/grant, roundtrip и malformed;
+- `test_attach_socket` — JATTACH ↔ реальный loopback TCP echo, dial и
+  двусторонняя передача;
 - `fuzz_ack` — ACK-поля, SACK-битмап и cumulative/out-of-order bookkeeping;
   HMAC-проверка отдельно покрыта `test_link`.
 

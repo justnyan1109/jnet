@@ -32,10 +32,10 @@ v0.2.9
 
 Тесты:
 
-- 66 быстрых;
-- 79 полных на Linux;
-- 68 на Windows (с IOCP-вариантами);
-- ASan/UBSan: 66/66;
+- 67 быстрых;
+- 80 полных на Linux;
+- 69 на Windows (с IOCP-вариантами);
+- ASan/UBSan: 67/67;
 - fuzz-цели для wire, route, link, session, JSON, Ironwood, node channel,
   STUN, UDP ACK.
 

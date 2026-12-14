@@ -7,6 +7,7 @@
 #include "jnet/app.h"
 #include "jnet/attach.h"
 #include "jnet/attach_bridge.h"
+#include "jnet/attach_socket.h"
 #include "jnet/alloc.h"
 #include "jnet/bloom.h"
 #include "jnet/completion.h"

@@ -45,6 +45,8 @@
 - `jnet_exit` header с target и проброшенным signed grant (`test_exit`);
 - `jnet-attach` host daemon: full jnet node + classic attach listener,
   JEXIT→JATTACH для jnet→LAN и `--allow-tcp` для ESP→LAN→TCP;
+- `jnet_attach_socket`: JATTACH ↔ TCP relay (dial/adopt), пригодный для
+  ESP lwIP и SOCKS; `test_attach_socket` проходит через loopback echo;
 - общий token bucket `node_rate.c`, `node_channel.c`; аудиты
   `test-audit-2026-12-14.md` и `architecture-audit-2026-12-14.md`;
 - `SECURITY.md`, `docs/security-audit.md`, `docs/dependencies.md` и

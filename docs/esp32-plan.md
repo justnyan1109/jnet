@@ -247,6 +247,8 @@ peer'у с target `host:port`. Peer решает:
 - `jnet_exit` header + `test_exit` — **сделано**;
 - `jnet-attach` host daemon: full node + classic attach listener, JEXIT →
   JATTACH, `--allow-tcp` для ESP→LAN→TCP — **сделано**;
+- `jnet_attach_socket` (JATTACH ↔ TCP dial/adopt) + host loopback test —
+  **сделано**;
 - ESP-IDF component: link + JATTACH + SOCKS5 + lwIP TCP dial — дальше.
 
 ## Режимы
