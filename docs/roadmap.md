@@ -253,7 +253,20 @@ Acceptance:
 есть. Дополнительно: каналы/batch, authenticated ACK, pair state machine,
 strict CLI, ASan/UBSan 62/62.
 
-### Этап 0.4 — транспорт и NAT
+### Этап 0.4 — ESP32-C6 / MCU
+
+Цель: jnet-нода и exit/proxy на ESP32-C6 без TUN.
+
+- `JNET_MCU`/`JNET_CLASSIC_ONLY`: урезанные статические массивы, classic
+  crypto, без QUIC/TUN/API/full Ironwood;
+- ESP-IDF component, Wi-Fi STA + lwIP, identity в NVS;
+- 1–4 TCP-линка, compact Ironwood, sessions, channels;
+- exit JPRX и SOCKS5 для LAN;
+- карта памяти, питание и трафик.
+
+Детали и оценки: [esp32-plan.md](esp32-plan.md).
+
+### Этап 0.5 — транспорт и NAT
 
 Цель: сделать транспорт предсказуемым.
 

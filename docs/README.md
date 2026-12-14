@@ -36,6 +36,7 @@
   дубли, дыры и флейки.
 - [architecture-audit-2026-12-14.md](architecture-audit-2026-12-14.md) —
   модульность и очередь рефакторинга.
+- [esp32-plan.md](esp32-plan.md) — ESP32-C6 как нода и exit/proxy без TUN.
 
 ## Правила
 

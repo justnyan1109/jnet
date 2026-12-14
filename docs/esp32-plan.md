@@ -1,0 +1,170 @@
+# ESP32-C6: node + exit/proxy
+
+Черновик трека для `ESP32-C6-DevKit-N8` (RISC-V, 320 КБ SRAM, 8 МБ flash,
+Wi-Fi 6, USB Serial/JTAG). Цель — полноценная jnet-нода **без TUN**, которая
+умеет:
+
+- держать TCP-линки с обычными узлами и участвовать в маршрутизации;
+- работать exit-нодой: принимать jnet-стримы и ходить в LAN/интернет через
+  lwIP;
+- работать прокси в обе стороны: LAN-клиент → ESP32 (SOCKS5) → jnet exit,
+  либо удалённый клиент → jnet → ESP32 → локальная сеть.
+
+## Почему текущая сборка не влезает
+
+Замер на x86_64 с текущими дефолтами:
+
+```text
+sizeof(jnet_node)      2 040 648   ~1.95 МиБ
+links (64)               362 496   node_link 5 664 Б
+sessions (16)            526 208   node_session 32 888 Б
+e2e (128)                  8 192
+deliveries (32)            2 304
+```
+
+Причины:
+
+- `node_session` хранит два handshake-буфера по
+  `JNET_SESSION_MAX_HANDSHAKE` (16 КБ) — 32 КБ на слот;
+- `node_link` хранит `peer_sig_pk` и `peer_pq_pk` по
+  `JNET_SIG_MAX_PUBLIC_KEY` (2 592 Б) — больше 5 КБ на линк;
+- `jnet_session` внутри тоже содержит PQ-ключи и replay window;
+- stream-буферы по 128 КБ TX + 128 КБ RX на поток;
+- массивы `links[64]`, `sessions[16]`, `e2e[128]` статические.
+
+Для 320 КБ SRAM нужен отдельный compile-time профиль, а не runtime-настройка.
+
+## Профиль `JNET_MCU`
+
+Предлагаемые границы (числа стартовые, дальше подбираем по карте памяти):
+
+| Параметр | Сейчас | MCU |
+|---|---:|---:|
+| `JNET_NODE_MAX_LINKS` | 64 | 8 |
+| `NODE_MAX_SESSIONS` | 16 | 4 |
+| `JNET_SESSION_MAX_HANDSHAKE` | 16 КБ | 4 КБ |
+| `JNET_SIG_MAX_PUBLIC_KEY` | 2 592 | 32 (Ed25519) |
+| `JNET_SIG_MAX_SECRET_KEY` | 4 896 | 64 |
+| `JNET_KEM_MAX_*` | 1568/3168 | 32/64 (X25519) |
+| stream TX/RX | 128 КБ | 8–16 КБ |
+| stream segments | 32 | 8 |
+| `NODE_MAX_E2E` | 128 | 16 |
+| `NODE_MAX_DELIVERIES` | 32 | 8 |
+| `NODE_MAX_CANDIDATES` | 8 | 4 |
+| `NODE_MAX_KEYS` | 64 | 16 |
+
+Ожидаемая оценка:
+
+```text
+jnet_node (classic, 8 links, 4 sessions)   ~60–90 КБ
+lwIP + Wi-Fi + FreeRTOS                   ~100–140 КБ
+crypto (mbedTLS) + app buffers             ~30–50 КБ
+stream buffers (1–2 потока)                ~16–32 КБ
+```
+
+Итого ~220–300 КБ — впритык, поэтому нужен реальный замер на железе и
+отдельный режим с одним потоком/двумя сессиями.
+
+## Что добавить в core
+
+1. `JNET_MCU` (CMake option / define) — уменьшает статические массивы,
+   отключает QUIC, TUN, netstack, CLI, HTTP API, full Ironwood, cover и
+   лишние метрики.
+2. `JNET_CLASSIC_ONLY` — фиксирует X25519 + Ed25519 + ChaCha20-Poly1305 и
+   уменьшает `*_MAX_*` ключи до классических размеров. PQ-профиль остаётся
+   для обычных сборок.
+3. Вынести размеры буферов и лимиты в `#ifndef`, чтобы ESP-IDF component
+   мог их переопределить до включения заголовков.
+4. Порт crypto: mbedTLS backend (`X25519`, `Ed25519`, `ChaCha20-Poly1305`,
+   `SHA-256`, `HKDF-SHA256`). Проверить наличие Ed25519 в текущем ESP-IDF;
+   если нет — libsodium/ed25519-donna как fallback.
+5. Порт identity: хранение в NVS, без Argon2-файла. Нужен API
+   `jnet_identity_export/import` или platform storage callback.
+6. Порт времени/энтропии: `esp_timer`, `esp_random`/mbedTLS CTR_DRBG.
+7. Оставить `jnet_app` фасадом: `jnet_app_create`, `jnet_app_poll`,
+   `jnet_app_send`, каналы, стримы. Для MCU полезен `jnet_app_poll` из
+   отдельной FreeRTOS-задачи.
+8. Вынести exit-логику из `tools/jnet-socks.c` в переиспользуемый
+   `src/exit/exit.c`:
+   - парсинг JPRX-заголовка;
+   - connect к target через platform callback;
+   - двусторонний relay с ограниченными буферами;
+   - опциональный SOCKS5 listener для LAN.
+
+## Режимы
+
+### Нода
+
+- Wi-Fi STA;
+- 1–4 TCP-линка к известным peer'ам;
+- compact Ironwood, sessions, channels;
+- map/lookup по возможности, но без тяжёлых DHT-операций;
+- статус через `jnet_node_get_settings`/`jnet_node_transport_summary`.
+
+### Exit
+
+- то же плюс приём JPRX-стримов;
+- dial в LAN/интернет через lwIP;
+- allowlist/denylist портов и адресов;
+- без TUN и без системного routing.
+
+### Прокси в обе стороны
+
+- LAN-клиент → SOCKS5 на ESP32 → jnet → удалённый exit;
+- удалённый клиент → jnet → ESP32 exit → локальный target;
+- TUN не нужен: TCP-трафик терминируется в lwIP.
+
+## План работ
+
+### M1. Host-профиль
+
+- добавить `JNET_MCU`/`JNET_CLASSIC_ONLY` и переопределяемые лимиты;
+- собрать и прогнать fast-тесты на Linux с MCU-лимитами;
+- замерить `sizeof(jnet_node)`, `node_link`, `node_session`, `jnet_session`.
+
+### M2. ESP-IDF component
+
+- `ports/esp32/` с `CMakeLists.txt`, `idf_component.yml`, Kconfig;
+- Wi-Fi STA + lwIP;
+- identity в NVS;
+- один TCP-линк до VPS и ping/channel.
+
+### M3. Полная нода
+
+- 2–4 линка, map, compact Ironwood;
+- sessions и каналы;
+- устойчивость к переподключению и нехватке памяти.
+
+### M4. Exit/proxy
+
+- JPRX exit на lwIP;
+- SOCKS5 listener;
+- PC → ESP32 → VPS и VPS → ESP32 → LAN.
+
+### M5. Тюнинг
+
+- карта памяти, фрагментация heap, размеры буферов;
+- трафик/idle и питание;
+- документация и пример прошивки.
+
+## Железо и окружение
+
+Плата уже видна в Windows:
+
+```text
+USB VID/PID 303A:1001
+USB Serial/JTAG: COM6
+```
+
+Это нативный USB ESP32-C6. Для прошивки обычно достаточно COM6; BOOT
+нужен только если auto-reset не сработает. Сборку удобно делать в WSL с
+ESP-IDF, прошивку — из Windows (`esptool`) или через `usbipd` в WSL.
+
+## Риски
+
+- Ed25519 в mbedTLS/ESP-IDF может требовать дополнительной конфигурации;
+- 320 КБ SRAM и фрагментация heap;
+- handshake-буферы и stream-буферы — главные пожиратели памяти;
+- lwIP TCP-буферы и число сокетов;
+- flash wear при хранении identity/состояния;
+- Wi-Fi power-save влияет на RTT и таймауты.
