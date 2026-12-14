@@ -144,6 +144,104 @@ stream buffers (1–2 потока)                ~16–32 КБ
    - двусторонний relay с ограниченными буферами;
    - опциональный SOCKS5 listener для LAN.
 
+## Companion attachment: ESP + полноценный peer
+
+Более простой и безопасный вариант, чем ESP как полноценная нода:
+
+```text
+LAN client --SOCKS5--> ESP --JATTACH(link)--> full jnet peer --jnet--> exit/peers
+remote jnet peer --jnet stream--> full jnet peer --JATTACH--> ESP --TCP--> LAN
+```
+
+ESP не входит в map/DHT и не имеет PQ identity. Он подключается к
+полноценному peer'у отдельным **attachment-линком**:
+
+- link handshake classic X25519/Ed25519, отдельная identity только для
+  attachment (не identity mesh-ноды);
+- поверх link — мультиплексированный протокол `JATTACH`:
+  `OPEN/DATA/ACK/CLOSE/RESET`, stream_id, адрес назначения, окно;
+- обе стороны могут открывать stream'ы, поэтому один протокол покрывает
+  оба сценария.
+
+### LAN → jnet
+
+ESP принимает SOCKS5 от локальных клиентов, открывает JATTACH-stream к
+peer'у с target `host:port`. Peer решает:
+
+- target — jnet overlay/node id → открывает jnet stream напрямую;
+- target — интернет → открывает jnet stream к настроенному exit-узлу и
+  отправляет JPRX-заголовок;
+- дальше байты идут между SOCKS5-клиентом и jnet-стримом.
+
+### jnet → LAN
+
+Удалённый jnet-клиент открывает stream к peer'у на его exit-сервис и
+передаёт target. Peer открывает JATTACH-stream к ESP, ESP dial'ит
+`host:port` через lwIP и ретранслирует байты. Доступ к этому exit-сервису
+ограничивается allowlist'ом peer'ов.
+
+### Аутентификация и доступ
+
+По умолчанию — **deny all**. Открытого exit в LAN быть не должно.
+
+1. **Attachment-линк.** ESP и полноценный peer используют отдельные
+   classic-identity, привязанные друг к другу (pinned public keys в NVS).
+   После провижининга смена ключа требует явного re-pair, TOFU нет.
+
+2. **LAN → jnet (SOCKS5 на ESP).** SOCKS5 username/password или token,
+   проверка на ESP; опционально bind только на нужный интерфейс и
+   allowlist клиентов. Без успешной аутентификации — `407`.
+
+3. **jnet → LAN (вход во внутреннюю сеть).** Недостаточно доверять
+   полноценному peer'у: ESP проверяет авторизацию сам.
+
+   Удалённый jnet-клиент подписывает запрос своим Ed25519-ключом:
+
+   ```text
+   subject   = jnet node id / Ed25519 public key
+   exit_id   = идентификатор LAN- exit на ESP
+   target    = host:port
+   nonce     = случайный
+   timestamp = unix ms
+   signature = Ed25519(subject || exit_id || target || nonce || timestamp)
+   ```
+
+   Peer передаёт этот grant в JATTACH `OPEN`. ESP проверяет:
+
+   - `subject` есть в allowlist (или подпись admin-ключа на grant);
+   - подпись Ed25519;
+   - timestamp в окне, nonce не повторялся (небольшой replay-cache);
+   - target проходит ACL: разрешённые CIDR/порты, запрет loopback/
+     link-local/metadata-адресов;
+   - лимиты: max streams на subject, байты/секунду, idle timeout.
+
+   Только после этого ESP делает TCP dial в LAN. Даже скомпрометированный
+   peer не может открыть произвольный доступ без валидного grant.
+
+4. **Провижининг.** Ключи и allowlist загружаются через USB serial/NVS
+   (или защищённый setup-AP). Дефолтных паролей/токенов нет; пустой
+   allowlist означает полный запрет.
+
+5. **Аудит.** ESP пишет в serial/syslog: subject, target, решение
+   allow/deny, причину. Peer логирует тот же grant id.
+
+### Что это даёт
+
+- оригинальная PQ-сеть не меняется: peer остаётся обычной нодой;
+- ESP не нужны routing, map, DHT, session с произвольными peer'ами;
+- не нужен ML-DSA verify и PQ-фоллбэк;
+- attachment identity и mesh identity разделены;
+- ESP можно оставить на classic link и малых буферах.
+
+### Состав
+
+- `src/attach/attach.c` + `include/jnet/attach.h` — JATTACH mux,
+  flow control, stream lifecycle;
+- `jnet-attach`/интеграция в `jnet-socks` на стороне полноценного peer'а;
+- ESP-IDF component: link + JATTACH + SOCKS5 + lwIP TCP dial;
+- тест на host: два attach-endpoint'а, stream'ы в обе стороны, окно,
+  закрытие и ошибки.
+
 ## Режимы
 
 ### Нода
