@@ -32,6 +32,19 @@ typedef struct jnet_tool_config {
     int discovery;
     int have_discovery;
 
+    char crypto_mode[16];
+    int have_crypto_mode;
+    char crypto_provider[32];
+    int have_crypto_provider;
+    char crypto_kem[32];
+    int have_crypto_kem;
+    char crypto_aead[32];
+    int have_crypto_aead;
+    char crypto_hash[32];
+    int have_crypto_hash;
+    char crypto_kdf[32];
+    int have_crypto_kdf;
+
     char tun_name[64];
     uint16_t mtu;
     int have_tun_name;
@@ -144,6 +157,9 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
 /* Apply supported settings to a node config. */
 void jnet_tool_config_apply_node(const jnet_tool_config *cfg,
                                  jnet_node_config *node_cfg);
+/* Apply process-wide crypto selector settings (JNET_CRYPTO and
+ * JNET_CRYPTO_PROVIDER) when they are not already set in the environment. */
+void jnet_tool_config_apply_env(const jnet_tool_config *cfg);
 /* Write a complete JSON configuration with every supported option set to
  * its default (in the spirit of `yggdrasil -genconf`). */
 void jnet_tool_config_write_default(FILE *out);

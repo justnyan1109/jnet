@@ -382,6 +382,7 @@ int main(int argc, char **argv)
         return 2;
     }
 
+    jnet_tool_config_apply_env(&file_cfg);
     if (jnet_net_init() != JNET_OK || jnet_crypto_init() != JNET_OK) {
         fprintf(stderr, "init failed\n");
         return 1;

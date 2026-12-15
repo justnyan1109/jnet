@@ -21,6 +21,15 @@ jnet stack --config /etc/jnet/jnet.json
   ],
   "seconds": 0,
 
+  "crypto": {
+    "mode": "default",
+    "provider": "auto",
+    "kem": "auto",
+    "aead": "chacha20-poly1305",
+    "hash": "sha256",
+    "kdf": "hkdf-sha256"
+  },
+
   "tun": {
     "name": "jnet0",
     "mtu": 65000,
@@ -312,6 +321,23 @@ LAN discovery (UDP-маячок, порт 7602) включён в шаблоне
 `--no-discover` (он переопределяет конфиг). Без `--discover`/`"discovery":
 true` маячки не отправляются и не слушаются; `jnet-attach` также не
 включает broadcast без `--discover`.
+
+Маршрутизация и криптография тоже задаются в конфиге:
+- `routing`: `ironwood` (по умолчанию), `tree_dht`, `tree_flood`;
+- `transport`: `tcp` (по умолчанию), `udp`, `quic`;
+- `crypto.mode`: `default` (PQ-first), `classic`, `composed`;
+- `crypto.provider`: `auto` (по умолчанию), `openssl`, `liboqs`, `libsodium`,
+  `compose`;
+- `crypto.kem`: `auto` (гибрид X25519+ML-KEM-768 с fallback на composed),
+  `x25519`, `mlkem768`, `mlkem1024`, `hybrid_x25519_mlkem768`,
+  `composed_x25519_mlkem768`;
+- `crypto.aead`: `chacha20-poly1305` (по умолчанию), `aes256-gcm`;
+- `crypto.hash`: `sha256` (по умолчанию), `sha512`, `sha3-256`;
+- `crypto.kdf`: `hkdf-sha256` (по умолчанию), `hkdf-sha512`.
+
+`crypto.mode`/`crypto.provider` транслируются в `JNET_CRYPTO` и
+`JNET_CRYPTO_PROVIDER` перед инициализацией, поэтому явно выставленные
+переменные окружения имеют приоритет над конфигом.
 
 ## Проверка конфига
 

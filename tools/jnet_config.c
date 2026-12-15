@@ -15,6 +15,110 @@ static void config_error(char *err, size_t cap, const char *what)
     }
 }
 
+static int crypto_mode_valid(const char *name)
+{
+    return strcmp(name, "default") == 0 || strcmp(name, "classic") == 0 ||
+           strcmp(name, "composed") == 0;
+}
+
+static int crypto_provider_valid(const char *name)
+{
+    return strcmp(name, "auto") == 0 || strcmp(name, "openssl") == 0 ||
+           strcmp(name, "liboqs") == 0 || strcmp(name, "libsodium") == 0 ||
+           strcmp(name, "compose") == 0;
+}
+
+static jnet_alg parse_kem_name(const char *name)
+{
+    if (strcmp(name, "auto") == 0) {
+        return JNET_ALG_NONE;
+    }
+    if (strcmp(name, "x25519") == 0) {
+        return JNET_ALG_KEM_X25519;
+    }
+    if (strcmp(name, "mlkem768") == 0) {
+        return JNET_ALG_KEM_MLKEM768;
+    }
+    if (strcmp(name, "mlkem1024") == 0) {
+        return JNET_ALG_KEM_MLKEM1024;
+    }
+    if (strcmp(name, "hybrid_x25519_mlkem768") == 0 ||
+        strcmp(name, "hybrid-x25519-mlkem768") == 0) {
+        return JNET_ALG_KEM_HYBRID_X25519_MLKEM768;
+    }
+    if (strcmp(name, "composed_x25519_mlkem768") == 0 ||
+        strcmp(name, "composed-x25519-mlkem768") == 0 ||
+        strcmp(name, "x25519_mlkem768_composed") == 0) {
+        return JNET_ALG_KEM_X25519_MLKEM768_COMPOSED;
+    }
+    return (jnet_alg)-1;
+}
+
+static jnet_alg parse_aead_name(const char *name)
+{
+    if (strcmp(name, "auto") == 0) {
+        return JNET_ALG_NONE;
+    }
+    if (strcmp(name, "chacha20-poly1305") == 0 ||
+        strcmp(name, "chacha20_poly1305") == 0) {
+        return JNET_ALG_AEAD_CHACHA20_POLY1305;
+    }
+    if (strcmp(name, "aes256-gcm") == 0 ||
+        strcmp(name, "aes256_gcm") == 0) {
+        return JNET_ALG_AEAD_AES256_GCM;
+    }
+    return (jnet_alg)-1;
+}
+
+static jnet_alg parse_hash_name(const char *name)
+{
+    if (strcmp(name, "auto") == 0) {
+        return JNET_ALG_NONE;
+    }
+    if (strcmp(name, "sha256") == 0) {
+        return JNET_ALG_HASH_SHA256;
+    }
+    if (strcmp(name, "sha512") == 0) {
+        return JNET_ALG_HASH_SHA512;
+    }
+    if (strcmp(name, "sha3-256") == 0 || strcmp(name, "sha3_256") == 0) {
+        return JNET_ALG_HASH_SHA3_256;
+    }
+    return (jnet_alg)-1;
+}
+
+static jnet_alg parse_kdf_name(const char *name)
+{
+    if (strcmp(name, "auto") == 0) {
+        return JNET_ALG_NONE;
+    }
+    if (strcmp(name, "hkdf-sha256") == 0 ||
+        strcmp(name, "hkdf_sha256") == 0) {
+        return JNET_ALG_KDF_HKDF_SHA256;
+    }
+    if (strcmp(name, "hkdf-sha512") == 0 ||
+        strcmp(name, "hkdf_sha512") == 0) {
+        return JNET_ALG_KDF_HKDF_SHA512;
+    }
+    return (jnet_alg)-1;
+}
+
+#if defined(_WIN32)
+static void set_env_if_unset(const char *name, const char *value)
+{
+    if (getenv(name) == NULL) {
+        (void)_putenv_s(name, value);
+    }
+}
+#else
+static void set_env_if_unset(const char *name, const char *value)
+{
+    if (getenv(name) == NULL) {
+        (void)setenv(name, value, 0);
+    }
+}
+#endif
+
 void jnet_tool_config_init(jnet_tool_config *cfg)
 {
     if (cfg == NULL) {
@@ -208,6 +312,60 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
             cfg->discovery = discovery != 0;
             cfg->have_discovery = 1;
         }
+    }
+    if (jnet_json_get_string(json, "crypto.mode", cfg->crypto_mode,
+                             sizeof(cfg->crypto_mode))) {
+        if (!crypto_mode_valid(cfg->crypto_mode)) {
+            config_error(err, err_cap, "bad crypto.mode");
+            free(json);
+            return 0;
+        }
+        cfg->have_crypto_mode = 1;
+    }
+    if (jnet_json_get_string(json, "crypto.provider", cfg->crypto_provider,
+                             sizeof(cfg->crypto_provider))) {
+        if (!crypto_provider_valid(cfg->crypto_provider)) {
+            config_error(err, err_cap, "bad crypto.provider");
+            free(json);
+            return 0;
+        }
+        cfg->have_crypto_provider = 1;
+    }
+    if (jnet_json_get_string(json, "crypto.kem", cfg->crypto_kem,
+                             sizeof(cfg->crypto_kem))) {
+        if ((int)parse_kem_name(cfg->crypto_kem) < 0) {
+            config_error(err, err_cap, "bad crypto.kem");
+            free(json);
+            return 0;
+        }
+        cfg->have_crypto_kem = 1;
+    }
+    if (jnet_json_get_string(json, "crypto.aead", cfg->crypto_aead,
+                             sizeof(cfg->crypto_aead))) {
+        if ((int)parse_aead_name(cfg->crypto_aead) < 0) {
+            config_error(err, err_cap, "bad crypto.aead");
+            free(json);
+            return 0;
+        }
+        cfg->have_crypto_aead = 1;
+    }
+    if (jnet_json_get_string(json, "crypto.hash", cfg->crypto_hash,
+                             sizeof(cfg->crypto_hash))) {
+        if ((int)parse_hash_name(cfg->crypto_hash) < 0) {
+            config_error(err, err_cap, "bad crypto.hash");
+            free(json);
+            return 0;
+        }
+        cfg->have_crypto_hash = 1;
+    }
+    if (jnet_json_get_string(json, "crypto.kdf", cfg->crypto_kdf,
+                             sizeof(cfg->crypto_kdf))) {
+        if ((int)parse_kdf_name(cfg->crypto_kdf) < 0) {
+            config_error(err, err_cap, "bad crypto.kdf");
+            free(json);
+            return 0;
+        }
+        cfg->have_crypto_kdf = 1;
     }
     if (!load_peers(json, cfg, err, err_cap)) {
         free(json);
@@ -669,6 +827,33 @@ void jnet_tool_config_apply_node(const jnet_tool_config *cfg,
                sizeof(node_cfg->address_prefix));
         node_cfg->address_prefix_bits = cfg->address_prefix_bits;
     }
+    if (cfg->have_crypto_kem) {
+        node_cfg->kem_alg = parse_kem_name(cfg->crypto_kem);
+    }
+    if (cfg->have_crypto_aead) {
+        node_cfg->aead_alg = parse_aead_name(cfg->crypto_aead);
+    }
+    if (cfg->have_crypto_hash) {
+        node_cfg->hash_alg = parse_hash_name(cfg->crypto_hash);
+    }
+    if (cfg->have_crypto_kdf) {
+        node_cfg->kdf_alg = parse_kdf_name(cfg->crypto_kdf);
+    }
+}
+
+void jnet_tool_config_apply_env(const jnet_tool_config *cfg)
+{
+    if (cfg == NULL) {
+        return;
+    }
+    if (cfg->have_crypto_mode &&
+        strcmp(cfg->crypto_mode, "default") != 0) {
+        set_env_if_unset("JNET_CRYPTO", cfg->crypto_mode);
+    }
+    if (cfg->have_crypto_provider &&
+        strcmp(cfg->crypto_provider, "auto") != 0) {
+        set_env_if_unset("JNET_CRYPTO_PROVIDER", cfg->crypto_provider);
+    }
 }
 
 static const char *routing_name(int routing)
@@ -732,6 +917,15 @@ void jnet_tool_config_write_default(FILE *out)
             "  \"peers\": [],\n"
             "  \"discovery\": true,\n"
             "  \"seconds\": 0,\n"
+            "\n"
+            "  \"crypto\": {\n"
+            "    \"mode\": \"default\",\n"
+            "    \"provider\": \"auto\",\n"
+            "    \"kem\": \"auto\",\n"
+            "    \"aead\": \"chacha20-poly1305\",\n"
+            "    \"hash\": \"sha256\",\n"
+            "    \"kdf\": \"hkdf-sha256\"\n"
+            "  },\n"
             "\n"
             "  \"tun\": {\n"
             "    \"name\": \"jnet0\",\n"

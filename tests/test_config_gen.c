@@ -40,6 +40,13 @@ int main(void)
     CHECK(cfg.have_listen && cfg.listen_port == 7500);
     CHECK(cfg.have_seconds && cfg.seconds == 0);
     CHECK(cfg.have_discovery && cfg.discovery == 1);
+    CHECK(cfg.have_crypto_mode && strcmp(cfg.crypto_mode, "default") == 0);
+    CHECK(cfg.have_crypto_provider && strcmp(cfg.crypto_provider, "auto") == 0);
+    CHECK(cfg.have_crypto_kem && strcmp(cfg.crypto_kem, "auto") == 0);
+    CHECK(cfg.have_crypto_aead &&
+          strcmp(cfg.crypto_aead, "chacha20-poly1305") == 0);
+    CHECK(cfg.have_crypto_hash && strcmp(cfg.crypto_hash, "sha256") == 0);
+    CHECK(cfg.have_crypto_kdf && strcmp(cfg.crypto_kdf, "hkdf-sha256") == 0);
     CHECK(cfg.peer_count == 0);
     CHECK(cfg.have_tun_name && strcmp(cfg.tun_name, "jnet0") == 0);
     CHECK(cfg.have_mtu && cfg.mtu == 1280);
@@ -73,6 +80,38 @@ int main(void)
         CHECK(jnet_tool_config_load(off_path, &cfg, err, sizeof(err)));
         remove(off_path);
         CHECK(cfg.have_discovery && cfg.discovery == 0);
+    }
+
+    {
+        const char *crypto_path = "test_config_gen_crypto.tmp";
+        jnet_identity identity;
+        jnet_node_config node_cfg;
+
+        fp = fopen(crypto_path, "wb");
+        CHECK(fp != NULL);
+        fputs("{\"crypto\":{\"mode\":\"classic\",\"provider\":\"liboqs\","
+              "\"kem\":\"x25519\",\"aead\":\"aes256-gcm\","
+              "\"hash\":\"sha3-256\",\"kdf\":\"hkdf-sha512\"}}\n",
+              fp);
+        CHECK(fclose(fp) == 0);
+        jnet_tool_config_init(&cfg);
+        CHECK(jnet_tool_config_load(crypto_path, &cfg, err, sizeof(err)));
+        remove(crypto_path);
+        memset(&identity, 0, sizeof(identity));
+        node_cfg = jnet_node_config_default(&identity);
+        jnet_tool_config_apply_node(&cfg, &node_cfg);
+        CHECK(node_cfg.kem_alg == JNET_ALG_KEM_X25519);
+        CHECK(node_cfg.aead_alg == JNET_ALG_AEAD_AES256_GCM);
+        CHECK(node_cfg.hash_alg == JNET_ALG_HASH_SHA3_256);
+        CHECK(node_cfg.kdf_alg == JNET_ALG_KDF_HKDF_SHA512);
+
+        fp = fopen(crypto_path, "wb");
+        CHECK(fp != NULL);
+        fputs("{\"crypto\":{\"kem\":\"bogus\"}}\n", fp);
+        CHECK(fclose(fp) == 0);
+        jnet_tool_config_init(&cfg);
+        CHECK(!jnet_tool_config_load(crypto_path, &cfg, err, sizeof(err)));
+        remove(crypto_path);
     }
     printf("config gen tests passed\n");
     return 0;

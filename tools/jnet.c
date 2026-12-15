@@ -436,7 +436,15 @@ static int cmd_config(int argc, char **argv)
         printf("%s\"%s:%u\"", i == 0 ? "" : ",",
                cfg.peers[i].host, (unsigned)cfg.peers[i].port);
     }
-    printf("],\"tun\":{\"name\":");
+    printf("],\"crypto\":{\"mode\":\"%s\",\"provider\":\"%s\","
+           "\"kem\":\"%s\",\"aead\":\"%s\",\"hash\":\"%s\","
+           "\"kdf\":\"%s\"},\"tun\":{\"name\":",
+           cfg.have_crypto_mode ? cfg.crypto_mode : "default",
+           cfg.have_crypto_provider ? cfg.crypto_provider : "auto",
+           cfg.have_crypto_kem ? cfg.crypto_kem : "auto",
+           cfg.have_crypto_aead ? cfg.crypto_aead : "chacha20-poly1305",
+           cfg.have_crypto_hash ? cfg.crypto_hash : "sha256",
+           cfg.have_crypto_kdf ? cfg.crypto_kdf : "hkdf-sha256");
     if (cfg.have_tun_name) {
         printf("\"%s\"", cfg.tun_name);
     } else {
