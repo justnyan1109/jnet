@@ -674,9 +674,14 @@ static void on_discovered_peer(void *ctx, const jnet_discovery_peer *peer)
         }
     }
     if (jnet_node_connect(gw->node, peer->ip, peer->port) == JNET_OK) {
-        printf("discovered peer %s:%u\n", peer->ip, (unsigned)peer->port);
-        fflush(stdout);
+        printf("discovered peer %s:%u (attached=%s)\n", peer->ip,
+               (unsigned)peer->port,
+               peer->attach_port != 0 ? "yes" : "no");
+    } else {
+        fprintf(stderr, "connect to discovered peer %s:%u failed\n", peer->ip,
+                (unsigned)peer->port);
     }
+    fflush(stdout);
 }
 
 int main(int argc, char **argv)
