@@ -85,7 +85,8 @@ jnet не является готовым мессенджером, VPN или �
 - SACK, congestion control, RTT/RTO и pacing для потоков;
 - TCP, reliable UDP и QUIC через общий `jnet_transport_ops`;
 - подтверждения доставки;
-- JSON-конфиг и локальный HTTP/Unix API;
+- JSON-конфиг, `jnet config gen` / `jnet -genconf` и локальный HTTP/Unix API;
+- локальный поиск пиров в LAN по UDP-маячку (`--discover`);
 - `/v1/routes`, `/v1/streams`, транспортные и потоковые метрики;
 - панель `jnet Access`;
 - интерактивная карта `jnet-sim` с пакетами и live-параметрами;

@@ -822,7 +822,9 @@ int main(int argc, char **argv)
         id_hex(jnet_node_local_id(gw.node), node_hex);
         printf("node=%s listen=%u\n", node_hex, (unsigned)listen_port);
     }
-    printf("attach=127.0.0.1:%u classic\n", (unsigned)attach_port);
+    printf("attach=%s:%u classic\n",
+           attach_bind_any ? "0.0.0.0" : "127.0.0.1",
+           (unsigned)attach_port);
     fflush(stdout);
     if (gw.allow_tcp) {
         printf("warning: --allow-tcp enabled, ESP can request local TCP "
