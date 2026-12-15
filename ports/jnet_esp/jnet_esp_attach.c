@@ -29,9 +29,64 @@ typedef struct esp_attach {
     jnet_attach_socket *relays[ESP_MAX_RELAYS];
     uint32_t tx_frames;
     uint32_t rx_frames;
+    uint32_t connects;
+    uint32_t loops;
+    jnet_time_ms last_loop_ms;
 } esp_attach;
 
 static esp_attach g_esp;
+/* Monotonic ms timestamp of the last attach loop iteration; watched by the
+ * LED task which reboots the board if the task stops beating. */
+volatile uint32_t g_jnet_attach_heartbeat_ms;
+
+static jnet_status attach_conn_open(esp_attach *st, jnet_socket sock);
+
+static int attach_connect_step(esp_attach *st, jnet_socket *pending,
+                               jnet_time_ms *deadline, jnet_time_ms now)
+{
+    const jnet_esp_settings *cfg = jnet_esp_settings_get();
+
+    if (*pending == JNET_SOCKET_INVALID) {
+        jnet_socket sock = jnet_socket_create_tcp();
+        jnet_status status;
+
+        if (sock == JNET_SOCKET_INVALID) {
+            return -1;
+        }
+        if (jnet_socket_set_nonblock(sock, 1) != JNET_OK) {
+            jnet_socket_close(sock);
+            return -1;
+        }
+        status = jnet_socket_connect_start(sock, cfg->peer_host,
+                                           cfg->peer_port);
+        if (status == JNET_OK) {
+            return attach_conn_open(st, sock) == JNET_OK ? 1 : -1;
+        }
+        if (status == JNET_ERR_AGAIN) {
+            *pending = sock;
+            *deadline = now + 5000;
+            return 0;
+        }
+        jnet_socket_close(sock);
+        return -1;
+    }
+    {
+        jnet_status status = jnet_socket_connect_finish(*pending);
+
+        if (status == JNET_OK) {
+            jnet_socket sock = *pending;
+
+            *pending = JNET_SOCKET_INVALID;
+            return attach_conn_open(st, sock) == JNET_OK ? 1 : -1;
+        }
+        if (status == JNET_ERR_AGAIN && now < *deadline) {
+            return 0;
+        }
+        jnet_socket_close(*pending);
+        *pending = JNET_SOCKET_INVALID;
+        return -1;
+    }
+}
 
 static jnet_status attach_send(void *ctx, const uint8_t *data, size_t len)
 {
@@ -169,21 +224,12 @@ static void attach_close(void *ctx, const jnet_node_id *peer, int error)
     ESP_LOGW(TAG, "attachment closed (error=%d)", error);
 }
 
-static jnet_status attach_connect(esp_attach *st)
+static jnet_status attach_conn_open(esp_attach *st, jnet_socket sock)
 {
     jnet_tcp_conn_config ccfg;
     jnet_tcp_conn *conn = NULL;
     const jnet_esp_settings *cfg = jnet_esp_settings_get();
-    jnet_socket sock;
 
-    sock = jnet_socket_create_tcp();
-    if (sock == JNET_SOCKET_INVALID) {
-        return JNET_ERR_IO;
-    }
-    if (jnet_socket_connect(sock, cfg->peer_host, cfg->peer_port) != JNET_OK) {
-        jnet_socket_close(sock);
-        return JNET_ERR_IO;
-    }
     if (jnet_socket_set_nonblock(sock, 1) != JNET_OK) {
         jnet_socket_close(sock);
         return JNET_ERR_IO;
@@ -205,6 +251,7 @@ static jnet_status attach_connect(esp_attach *st)
         return JNET_ERR_IO;
     }
     st->conn = conn;
+    st->connects++;
     ESP_LOGI(TAG, "connecting to %s:%u", cfg->peer_host,
              (unsigned)cfg->peer_port);
     return JNET_OK;
@@ -250,34 +297,79 @@ static void attach_task(void *arg)
         vTaskDelete(NULL);
         return;
     }
-    for (;;) {
-        if (st->conn == NULL && attach_connect(st) != JNET_OK) {
-            ESP_LOGW(TAG, "peer %s:%u unreachable, retrying", cfg->peer_host,
-                     (unsigned)cfg->peer_port);
-            jnet_esp_led_set(jnet_esp_wifi_connected()
-                                 ? JNET_ESP_LED_WIFI_CONNECTING
-                                 : JNET_ESP_LED_ERROR);
-            vTaskDelay(pdMS_TO_TICKS(2000));
-            continue;
-        }
-        (void)jnet_reactor_run_once(st->reactor, 2);
-        now = (jnet_time_ms)(esp_timer_get_time() / 1000);
-        if (st->attach != NULL) {
-            jnet_attach_tick(st->attach, now);
-        }
-        for (i = 0; i < ESP_MAX_RELAYS; ++i) {
-            if (st->relays[i] == NULL) {
-                continue;
+    {
+        jnet_socket pending = JNET_SOCKET_INVALID;
+        jnet_time_ms connect_deadline = 0;
+        jnet_time_ms retry_at = 0;
+        jnet_time_ms next_keepalive = 0;
+
+        for (;;) {
+            int step;
+
+            now = (jnet_time_ms)(esp_timer_get_time() / 1000);
+            g_jnet_attach_heartbeat_ms = (uint32_t)now;
+            st->loops++;
+            st->last_loop_ms = now;
+
+            if (st->conn == NULL && now >= retry_at) {
+                step = attach_connect_step(st, &pending, &connect_deadline,
+                                           now);
+                if (step < 0) {
+                    retry_at = now + 2000;
+                    ESP_LOGW(TAG, "peer %s:%u unreachable, retrying",
+                             cfg->peer_host, (unsigned)cfg->peer_port);
+                    jnet_esp_led_set(jnet_esp_wifi_connected()
+                                         ? JNET_ESP_LED_WIFI_CONNECTING
+                                         : JNET_ESP_LED_ERROR);
+                } else if (step > 0) {
+                    retry_at = 0;
+                    next_keepalive = now + 30000;
+                }
             }
-            jnet_attach_socket_tick(st->relays[i], now);
-            if (jnet_attach_socket_done(st->relays[i])) {
-                jnet_attach_socket_destroy(st->relays[i]);
-                st->relays[i] = NULL;
+            (void)jnet_reactor_run_once(st->reactor, 2);
+            now = (jnet_time_ms)(esp_timer_get_time() / 1000);
+            if (st->attach != NULL) {
+                jnet_attach_tick(st->attach, now);
             }
+            for (i = 0; i < ESP_MAX_RELAYS; ++i) {
+                if (st->relays[i] == NULL) {
+                    continue;
+                }
+                jnet_attach_socket_tick(st->relays[i], now);
+                if (jnet_attach_socket_done(st->relays[i])) {
+                    jnet_attach_socket_destroy(st->relays[i]);
+                    st->relays[i] = NULL;
+                }
+            }
+            jnet_esp_socks_tick(st->attach, now);
+            if (st->conn != NULL && now >= next_keepalive) {
+                (void)jnet_tcp_conn_keepalive(st->conn);
+                next_keepalive = now + 30000;
+            }
+            vTaskDelay(pdMS_TO_TICKS(1));
         }
-        jnet_esp_socks_tick(st->attach, now);
-        vTaskDelay(pdMS_TO_TICKS(1));
     }
+}
+
+void jnet_esp_attach_stats(jnet_esp_stats *out)
+{
+    jnet_time_ms age = 0;
+
+    if (out == NULL) {
+        return;
+    }
+    memset(out, 0, sizeof(*out));
+    if (g_esp.last_loop_ms != 0) {
+        jnet_time_ms now = (jnet_time_ms)(esp_timer_get_time() / 1000);
+        age = now > g_esp.last_loop_ms ? (jnet_time_ms)(now - g_esp.last_loop_ms)
+                                       : 0;
+    }
+    out->tx_frames = g_esp.tx_frames;
+    out->rx_frames = g_esp.rx_frames;
+    out->connects = g_esp.connects;
+    out->loops = g_esp.loops;
+    out->last_loop_age_ms = (uint32_t)age;
+    out->attached = g_esp.attach != NULL ? 1u : 0u;
 }
 
 void jnet_esp_attach_start(void)

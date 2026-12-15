@@ -102,6 +102,16 @@ static void print_settings(void)
     printf("allow tcp:   %s\r\n", s->allow_tcp ? "on" : "off");
     printf("free heap:   %u bytes\r\n",
            (unsigned)esp_get_free_heap_size());
+    {
+        jnet_esp_stats st;
+
+        jnet_esp_attach_stats(&st);
+        printf("link:        %s, connects=%lu, loops=%lu, loop_age=%lums\r\n",
+               st.attached ? "up" : "down", (unsigned long)st.connects,
+               (unsigned long)st.loops, (unsigned long)st.last_loop_age_ms);
+        printf("frames:      tx=%lu rx=%lu\r\n", (unsigned long)st.tx_frames,
+               (unsigned long)st.rx_frames);
+    }
 }
 
 static void save_note(const jnet_esp_settings *s)

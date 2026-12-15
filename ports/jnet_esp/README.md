@@ -126,6 +126,15 @@ The link uses the poll/readiness reactor on the ESP
 (`use_readiness = 1`); the completion `io_poll` path stalled the attach
 task after the handshake.
 
+## Resilience
+
+The attach task beats a heartbeat every loop; the LED task reboots the
+board if it stalls for more than 60 seconds. Peer connects are
+non-blocking with a 5 s deadline and a 2 s retry, so an unreachable peer
+never blocks SOCKS or the console. A link keepalive is sent every 30 s
+and `show` reports link state, connect count, loop count/age and frame
+counters.
+
 ## Grants for jnet -> LAN
 
 `jnet_attach_grant_verify()` only checks that a grant is correctly signed

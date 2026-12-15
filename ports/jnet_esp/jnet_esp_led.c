@@ -5,6 +5,7 @@
 
 #include "driver/rmt_tx.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -61,6 +62,18 @@ static void led_task(void *arg)
         uint8_t r = 0;
         uint8_t g = 0;
         uint8_t b = 0;
+        /* If the attach task ever stops beating (a deadlock in the stack,
+         * a stuck socket call) reboot instead of becoming a brick until the
+         * next USB flash. Grace period covers boot and the first connect. */
+        if (now > 30000000LL) {
+            extern volatile uint32_t g_jnet_attach_heartbeat_ms;
+            uint32_t hb = g_jnet_attach_heartbeat_ms;
+
+            if (hb != 0 && (uint32_t)(now / 1000) - hb > 60000u) {
+                ESP_LOGE(TAG, "attach task stalled for >60s, restarting");
+                esp_restart();
+            }
+        }
 
         if (now < g_pulse_until_us) {
             if (g_pulse_tx) {
