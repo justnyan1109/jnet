@@ -632,6 +632,30 @@ static int identity_file_exists(const char *path)
     return 1;
 }
 
+static void tun_on_discovered(void *ctx, const jnet_discovery_peer *peer)
+{
+    tun_state *st = (tun_state *)ctx;
+    size_t count;
+    size_t i;
+
+    if (peer->type != JNET_DISCOVERY_TYPE_FULL || peer->port == 0) {
+        return;
+    }
+    count = jnet_node_peer_stats_count(st->node);
+    for (i = 0; i < count; ++i) {
+        jnet_node_peer_stats stats;
+
+        if (jnet_node_peer_stats_get(st->node, i, &stats) == JNET_OK &&
+            memcmp(stats.id.bytes, peer->id.bytes, JNET_NODE_ID_SIZE) == 0) {
+            return;
+        }
+    }
+    if (jnet_node_connect(st->node, peer->ip, peer->port) == JNET_OK) {
+        printf("discovered peer %s:%u\n", peer->ip, (unsigned)peer->port);
+        fflush(stdout);
+    }
+}
+
 static void usage(const char *prog)
 {
     fprintf(stderr,
@@ -646,7 +670,7 @@ static void usage(const char *prog)
         "          [--cover-ms N] [--cover-size N]\n"
         "          [--path-delay-ms N]\n"
         "          [--transport tcp|udp|quic] [--routing ironwood|tree_dht|tree_flood]\n"
-        "          [--blocklist PATH] [--auto-punch]\n"
+        "          [--blocklist PATH] [--auto-punch] [--discover]\n"
         "          [--stun-server HOST:PORT]\n"
         "  Example:\n"
         "    %s --listen 7500 --tun jnet0\n"
@@ -700,6 +724,10 @@ int main(int argc, char **argv)
     int have_stun = 0;
     int install_routes = 0;
     jnet_api *api = NULL;
+    jnet_discovery_config dcfg;
+    jnet_discovery *disc = NULL;
+    uint16_t listen_bound = 0;
+    int discover = 0;
     jnet_time_ms start;
     jnet_time_ms now;
     int i;
@@ -964,6 +992,8 @@ int main(int argc, char **argv)
             have_blocklist = 1;
         } else if (strcmp(argv[i], "--auto-punch") == 0) {
             auto_punch_flag = 1;
+        } else if (strcmp(argv[i], "--discover") == 0) {
+            discover = 1;
         } else if (strcmp(argv[i], "--stun-server") == 0 && i + 1 < argc) {
             if (!jnet_json_parse_endpoint(argv[++i], stun_host,
                                           sizeof(stun_host), &stun_port)) {
@@ -976,7 +1006,7 @@ int main(int argc, char **argv)
             return 2;
         }
     }
-    if (listen_port == 0 && peer_count == 0) {
+    if (listen_port == 0 && peer_count == 0 && !discover) {
         usage(argv[0]);
         return 2;
     }
@@ -1081,7 +1111,20 @@ int main(int argc, char **argv)
             fprintf(stderr, "listen failed\n");
             return 1;
         }
+        listen_bound = bound;
         printf("listen=%u\n", (unsigned)bound);
+    }
+    if (discover) {
+        dcfg = jnet_discovery_config_default(jnet_node_local_id(st.node),
+                                             listen_bound);
+        dcfg.type = JNET_DISCOVERY_TYPE_FULL;
+        dcfg.on_peer = tun_on_discovered;
+        dcfg.ctx = &st;
+        if (jnet_discovery_create(&dcfg, &disc) != JNET_OK) {
+            fprintf(stderr, "discovery init failed\n");
+            return 1;
+        }
+        printf("discovery=on udp=%u\n", (unsigned)JNET_DISCOVERY_PORT);
     }
     if (have_stun) {
         char external[64];
@@ -1181,6 +1224,9 @@ int main(int argc, char **argv)
         }
         JNET_PROF_ADD(JNET_PROF_LOOP, 1, 0);
         (void)jnet_node_tick(st.node, now);
+        if (disc != NULL) {
+            jnet_discovery_tick(disc, now);
+        }
         rc = jnet_reactor_run_once(st.reactor, 5);
         JNET_PROF_TIME(JNET_PROF_REACTOR, tr0);
         (void)rc;
@@ -1221,6 +1267,7 @@ int main(int argc, char **argv)
 #endif
     jnet_api_destroy(api);
     jnet_tun_destroy(st.tun);
+    jnet_discovery_destroy(disc);
     jnet_node_destroy(st.node);
     jnet_io_destroy(st.io);
     jnet_reactor_destroy(st.reactor);

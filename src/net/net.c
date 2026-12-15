@@ -245,6 +245,28 @@ jnet_status jnet_socket_set_nodelay(jnet_socket socket_fd, int enabled)
 #endif
 }
 
+jnet_status jnet_socket_set_broadcast(jnet_socket socket_fd, int enabled)
+{
+    int on = enabled ? 1 : 0;
+
+    if (setsockopt(JNET_OS_SOCKET(socket_fd), SOL_SOCKET, SO_BROADCAST,
+                   (const char *)&on, sizeof(on)) != 0) {
+        return JNET_ERR_IO;
+    }
+    return JNET_OK;
+}
+
+jnet_status jnet_socket_set_reuseaddr(jnet_socket socket_fd, int enabled)
+{
+    int on = enabled ? 1 : 0;
+
+    if (setsockopt(JNET_OS_SOCKET(socket_fd), SOL_SOCKET, SO_REUSEADDR,
+                   (const char *)&on, sizeof(on)) != 0) {
+        return JNET_ERR_IO;
+    }
+    return JNET_OK;
+}
+
 jnet_status jnet_socket_sendto(jnet_socket socket_fd, const void *data,
                                size_t len, const char *ip, uint16_t port)
 {

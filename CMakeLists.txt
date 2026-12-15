@@ -60,6 +60,7 @@ add_library(jnet
     src/attach/attach.c
     src/attach/bridge.c
     src/attach/socket.c
+    src/discovery/discovery.c
     src/exit/exit.c
     src/jnet/abi.c
     src/jnet/status.c
@@ -503,6 +504,8 @@ if(JNET_BUILD_TESTS)
         jnet_add_test(attach_bridge tests/test_attach_bridge.c)
 
         jnet_add_test(attach_socket tests/test_attach_socket.c)
+
+        jnet_add_test(discovery tests/test_discovery.c)
 
         jnet_add_test(exit tests/test_exit.c)
 

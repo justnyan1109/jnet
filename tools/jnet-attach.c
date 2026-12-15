@@ -96,7 +96,8 @@ static void usage(const char *argv0)
 {
     fprintf(stderr,
             "usage: %s [--listen PORT] [--attach-listen PORT] [--connect H:P]\n"
-            "          [--allow-tcp] [--attach-bind-any] [--seconds N]\n",
+            "          [--allow-tcp] [--attach-bind-any] [--discover]\n"
+            "          [--seconds N]\n",
             argv0);
     fprintf(stderr,
             "  --listen PORT         jnet node listen port (0 = ephemeral)\n");
@@ -104,6 +105,9 @@ static void usage(const char *argv0)
             "  --attach-listen PORT  classic attachment TCP port (default 7610)\n");
     fprintf(stderr,
             "  --attach-bind-any     bind the attachment listener on all interfaces\n");
+    fprintf(stderr,
+            "  --discover            announce and discover LAN peers (UDP %u)\n",
+            (unsigned)JNET_DISCOVERY_PORT);
     fprintf(stderr,
             "  --connect HOST:PORT   bootstrap mesh peer (repeatable)\n");
     fprintf(stderr,
@@ -651,6 +655,30 @@ static void tick_bridges(attach_gateway *gw)
     }
 }
 
+static void on_discovered_peer(void *ctx, const jnet_discovery_peer *peer)
+{
+    attach_gateway *gw = (attach_gateway *)ctx;
+    size_t i;
+    size_t count;
+
+    if (peer->type != JNET_DISCOVERY_TYPE_FULL || peer->port == 0) {
+        return;
+    }
+    count = jnet_node_peer_stats_count(gw->node);
+    for (i = 0; i < count; ++i) {
+        jnet_node_peer_stats stats;
+
+        if (jnet_node_peer_stats_get(gw->node, i, &stats) == JNET_OK &&
+            memcmp(stats.id.bytes, peer->id.bytes, JNET_NODE_ID_SIZE) == 0) {
+            return;
+        }
+    }
+    if (jnet_node_connect(gw->node, peer->ip, peer->port) == JNET_OK) {
+        printf("discovered peer %s:%u\n", peer->ip, (unsigned)peer->port);
+        fflush(stdout);
+    }
+}
+
 int main(int argc, char **argv)
 {
     jnet_identity_config idcfg = jnet_identity_config_default();
@@ -659,10 +687,13 @@ int main(int argc, char **argv)
     jnet_reactor_config rcfg = jnet_reactor_config_default();
     jnet_node_config ncfg;
     jnet_tcp_listener_config lcfg;
+    jnet_discovery_config dcfg;
+    jnet_discovery *disc = NULL;
     attach_gateway gw;
     uint16_t listen_port = 0;
     uint16_t attach_port = 7610;
     int attach_bind_any = 0;
+    int discover = 0;
     int seconds = 0;
     char *peer_hosts[16];
     uint16_t peer_ports[16];
@@ -682,6 +713,8 @@ int main(int argc, char **argv)
             attach_port = cli_u16("--attach-listen", argv[++i], 1, 65535);
         } else if (strcmp(argv[i], "--attach-bind-any") == 0) {
             attach_bind_any = 1;
+        } else if (strcmp(argv[i], "--discover") == 0) {
+            discover = 1;
         } else if (strcmp(argv[i], "--connect") == 0 &&
                    i + 1 < (size_t)argc) {
             char host[256];
@@ -754,6 +787,20 @@ int main(int argc, char **argv)
     if (jnet_tcp_listen_config(&lcfg, &gw.listener, &attach_port) != JNET_OK) {
         goto done;
     }
+    if (discover) {
+        dcfg = jnet_discovery_config_default(jnet_node_local_id(gw.node),
+                                             listen_port);
+        dcfg.attach_port = attach_bind_any ? attach_port : 0;
+        dcfg.type = JNET_DISCOVERY_TYPE_FULL;
+        dcfg.on_peer = on_discovered_peer;
+        dcfg.ctx = &gw;
+        if (jnet_discovery_create(&dcfg, &disc) != JNET_OK) {
+            fprintf(stderr, "discovery init failed\n");
+            goto done;
+        }
+        printf("discovery=on udp=%u\n", (unsigned)JNET_DISCOVERY_PORT);
+        fflush(stdout);
+    }
 
     {
         char node_hex[65];
@@ -777,6 +824,9 @@ int main(int argc, char **argv)
         jnet_time_ms now = at_now();
 
         (void)jnet_node_tick(gw.node, now);
+        if (disc != NULL) {
+            jnet_discovery_tick(disc, now);
+        }
         (void)jnet_reactor_run_once(gw.reactor, 5);
         if (gw.attach != NULL) {
             jnet_attach_tick(gw.attach, now);
@@ -795,6 +845,7 @@ done:
 #ifdef _WIN32
     (void)timeEndPeriod(1);
 #endif
+    jnet_discovery_destroy(disc);
     for (i = 0; i < AT_MAX_STREAMS; ++i) {
         if (gw.relays[i] != NULL) {
             jnet_socket_close(gw.relays[i]->sock);
