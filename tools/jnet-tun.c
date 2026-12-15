@@ -760,6 +760,9 @@ int main(int argc, char **argv)
         if (file_cfg.have_seconds) {
             seconds = file_cfg.seconds;
         }
+        if (file_cfg.have_discovery) {
+            discover = file_cfg.discovery;
+        }
         if (file_cfg.have_identity) {
             id_path = file_cfg.identity;
         }

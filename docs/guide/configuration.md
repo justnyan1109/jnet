@@ -293,6 +293,20 @@ jnet stack --listen 7500 --transport udp \
 и `--stun-server HOST:PORT`. STUN печатает `external=IP:PORT` для
 UDP-listener'а.
 
+## Генерация конфига
+
+```sh
+jnet -genconf > /etc/jnet/jnet.json
+jnet config gen /etc/jnet/jnet.json        # refuses to overwrite an existing file
+jnet config gen /etc/jnet/jnet.json --force
+```
+
+`config gen` (как `yggdrasil -genconf`) записывает полный JSON-конфиг со всеми
+поддерживаемыми параметрами и их значениями по умолчанию. `jnet -genconf` и
+`jnet config gen -` печатают тот же конфиг в stdout. `identity` в шаблоне
+указывает на `node.id` — при необходимости поправьте путь, `identity` и
+`peers`.
+
 ## Проверка конфига
 
 ```sh

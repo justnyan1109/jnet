@@ -186,7 +186,7 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
 
     if (jnet_json_get_string(json, "identity", cfg->identity,
                              sizeof(cfg->identity))) {
-        cfg->have_identity = 1;
+        cfg->have_identity = cfg->identity[0] != '\0';
     }
     if (jnet_json_get_uint64(json, "listen", &value)) {
         if (value > 65535u) {
@@ -201,13 +201,21 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
         }
         cfg->have_seconds = 1;
     }
+    {
+        int discovery = 0;
+
+        if (jnet_json_get_bool(json, "discovery", &discovery)) {
+            cfg->discovery = discovery != 0;
+            cfg->have_discovery = 1;
+        }
+    }
     if (!load_peers(json, cfg, err, err_cap)) {
         free(json);
         return 0;
     }
     if (jnet_json_get_string(json, "tun.name", cfg->tun_name,
                              sizeof(cfg->tun_name))) {
-        cfg->have_tun_name = 1;
+        cfg->have_tun_name = cfg->tun_name[0] != '\0';
     }
     {
         int install_routes = 0;
@@ -228,12 +236,15 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
     }
     if (jnet_json_get_string(json, "tun.exit", cfg->exit_id,
                              sizeof(cfg->exit_id))) {
-        if (strlen(cfg->exit_id) != 64u) {
+        if (cfg->exit_id[0] == '\0') {
+            cfg->have_exit = 0;
+        } else if (strlen(cfg->exit_id) != 64u) {
             config_error(err, err_cap, "tun.exit must be 64 hex chars");
             free(json);
             return 0;
+        } else {
+            cfg->have_exit = 1;
         }
-        cfg->have_exit = 1;
     }
     if (jnet_json_get_string(json, "tun.exit_secret", cfg->exit_secret,
                              sizeof(cfg->exit_secret))) {
@@ -250,40 +261,49 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
     }
     if (jnet_json_get_string(json, "socks", cfg->socks_host,
                              sizeof(cfg->socks_host))) {
-        char *colon = strrchr(cfg->socks_host, ':');
+        if (cfg->socks_host[0] == '\0') {
+            cfg->have_socks = 0;
+        } else {
+            char *colon = strrchr(cfg->socks_host, ':');
 
-        if (colon == NULL) {
-            config_error(err, err_cap, "bad socks endpoint");
-            free(json);
-            return 0;
+            if (colon == NULL) {
+                config_error(err, err_cap, "bad socks endpoint");
+                free(json);
+                return 0;
+            }
+            *colon = '\0';
+            cfg->socks_port = (uint16_t)strtoul(colon + 1, NULL, 10);
+            if (cfg->socks_port == 0 && colon[1] != '0') {
+                config_error(err, err_cap, "bad socks port");
+                free(json);
+                return 0;
+            }
+            cfg->have_socks = 1;
         }
-        *colon = '\0';
-        cfg->socks_port = (uint16_t)strtoul(colon + 1, NULL, 10);
-        if (cfg->socks_port == 0 && colon[1] != '0') {
-            config_error(err, err_cap, "bad socks port");
-            free(json);
-            return 0;
-        }
-        cfg->have_socks = 1;
     }
     if (jnet_json_get_string(json, "api.http", cfg->api_http_host,
                              sizeof(cfg->api_http_host))) {
-        char host[256];
-        uint16_t port;
+        if (cfg->api_http_host[0] == '\0') {
+            cfg->have_api_http = 0;
+        } else {
+            char host[256];
+            uint16_t port;
 
-        if (!jnet_json_parse_endpoint(cfg->api_http_host, host, sizeof(host),
-                                      &port)) {
-            config_error(err, err_cap, "bad api.http endpoint");
-            free(json);
-            return 0;
+            if (!jnet_json_parse_endpoint(cfg->api_http_host, host,
+                                          sizeof(host), &port)) {
+                config_error(err, err_cap, "bad api.http endpoint");
+                free(json);
+                return 0;
+            }
+            snprintf(cfg->api_http_host, sizeof(cfg->api_http_host), "%s",
+                     host);
+            cfg->api_http_port = port;
+            cfg->have_api_http = 1;
         }
-        snprintf(cfg->api_http_host, sizeof(cfg->api_http_host), "%s", host);
-        cfg->api_http_port = port;
-        cfg->have_api_http = 1;
     }
     if (jnet_json_get_string(json, "api.unix", cfg->api_unix,
                              sizeof(cfg->api_unix))) {
-        cfg->have_api_unix = 1;
+        cfg->have_api_unix = cfg->api_unix[0] != '\0';
     }
     if (jnet_json_get_string(json, "api.token", cfg->api_token,
                              sizeof(cfg->api_token))) {
@@ -512,13 +532,16 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
 
         if (jnet_json_get_string(json, "address.prefix", prefix,
                                  sizeof(prefix))) {
-            if (!parse_prefix(prefix, cfg->address_prefix,
-                              &cfg->address_prefix_bits)) {
+            if (prefix[0] == '\0') {
+                cfg->have_address_prefix = 0;
+            } else if (!parse_prefix(prefix, cfg->address_prefix,
+                                     &cfg->address_prefix_bits)) {
                 config_error(err, err_cap, "bad address.prefix");
                 free(json);
                 return 0;
+            } else {
+                cfg->have_address_prefix = 1;
             }
-            cfg->have_address_prefix = 1;
         }
     }
     if (!load_string_array(json, "map", cfg->maps, &cfg->map_count,
@@ -646,4 +669,157 @@ void jnet_tool_config_apply_node(const jnet_tool_config *cfg,
                sizeof(node_cfg->address_prefix));
         node_cfg->address_prefix_bits = cfg->address_prefix_bits;
     }
+}
+
+static const char *routing_name(int routing)
+{
+    switch (routing) {
+    case JNET_NODE_ROUTING_TREE_DHT:
+        return "tree_dht";
+    case JNET_NODE_ROUTING_TREE_FLOOD:
+        return "tree_flood";
+    case JNET_NODE_ROUTING_IRONWOOD:
+    default:
+        return "ironwood";
+    }
+}
+
+static const char *transport_name(int transport)
+{
+    switch (transport) {
+    case JNET_TRANSPORT_UDP:
+        return "udp";
+    case JNET_TRANSPORT_QUIC:
+        return "quic";
+    case JNET_TRANSPORT_TCP:
+    default:
+        return "tcp";
+    }
+}
+
+static const char *json_bool(int v)
+{
+    return v ? "true" : "false";
+}
+
+void jnet_tool_config_write_default(FILE *out)
+{
+    jnet_identity identity;
+    jnet_node_config n;
+    uint32_t max_links;
+    uint32_t max_streams;
+    uint32_t max_keys;
+    uint32_t lookup_ttl;
+    uint32_t max_hops;
+    uint32_t cover_size;
+
+    if (out == NULL) {
+        return;
+    }
+    memset(&identity, 0, sizeof(identity));
+    n = jnet_node_config_default(&identity);
+    max_links = n.max_links != 0 ? n.max_links : JNET_NODE_MAX_LINKS;
+    max_streams = n.max_streams != 0 ? n.max_streams : 16u;
+    max_keys = n.max_keys != 0 ? n.max_keys : 16u;
+    lookup_ttl = n.lookup_ttl != 0 ? n.lookup_ttl : 16u;
+    max_hops = n.max_hops != 0 ? n.max_hops : 32u;
+    cover_size = n.cover_size != 0 ? n.cover_size : 512u;
+
+    fprintf(out,
+            "{\n"
+            "  \"identity\": \"node.id\",\n"
+            "  \"listen\": 7500,\n"
+            "  \"peers\": [],\n"
+            "  \"discovery\": true,\n"
+            "  \"seconds\": 0,\n"
+            "\n"
+            "  \"tun\": {\n"
+            "    \"name\": \"jnet0\",\n"
+            "    \"mtu\": 1280,\n"
+            "    \"install_routes\": false,\n"
+            "    \"exit\": \"\",\n"
+            "    \"exit_secret\": \"\",\n"
+            "    \"exit_allow\": [],\n"
+            "    \"exit_deny\": []\n"
+            "  },\n"
+            "\n"
+            "  \"socks\": \"127.0.0.1:1080\",\n"
+            "  \"api\": {\n"
+            "    \"http\": \"\",\n"
+            "    \"unix\": \"\",\n"
+            "    \"token\": \"\"\n"
+            "  },\n"
+            "\n"
+            "  \"cover\": {\n"
+            "    \"interval_ms\": %llu,\n"
+            "    \"size\": %u\n"
+            "  },\n"
+            "  \"path_delay_max_ms\": %llu,\n"
+            "\n"
+            "  \"keepalive_ms\": %llu,\n"
+            "  \"rtt_interval_ms\": %llu,\n"
+            "  \"announce_interval_ms\": %llu,\n"
+            "  \"heartbeat_interval_ms\": %llu,\n"
+            "  \"parent_timeout_ms\": %llu,\n"
+            "  \"stream_idle_ms\": %llu,\n"
+            "  \"lookup_timeout_ms\": %llu,\n"
+            "  \"delivery_timeout_ms\": %llu,\n"
+            "  \"idle_timeout_ms\": %llu,\n"
+            "  \"handshake_timeout_ms\": %llu,\n"
+            "  \"rekey_interval_ms\": %llu,\n"
+            "\n"
+            "  \"rate_limit\": {\n"
+            "    \"candidate_pps\": %u,\n"
+            "    \"key_pps\": %u,\n"
+            "    \"lookup_pps\": %u,\n"
+            "    \"announce_pps\": %u\n"
+            "  },\n"
+            "\n"
+            "  \"max_links\": %lu,\n"
+            "  \"max_streams\": %lu,\n"
+            "  \"max_keys\": %lu,\n"
+            "  \"key_ttl_ms\": %llu,\n"
+            "  \"lookup_ttl\": %lu,\n"
+            "  \"max_hops\": %lu,\n"
+            "\n"
+            "  \"disable_bloom_data\": %s,\n"
+            "  \"disable_route_ack\": %s,\n"
+            "  \"auto_punch\": %s,\n"
+            "  \"disable_e2e\": %s,\n"
+            "  \"disable_sessions\": %s,\n"
+            "\n"
+            "  \"routing\": \"%s\",\n"
+            "  \"transport\": \"%s\",\n"
+            "\n"
+            "  \"control_token\": \"\",\n"
+            "  \"blocklist_file\": \"\",\n"
+            "  \"address\": {\n"
+            "    \"prefix\": \"\"\n"
+            "  },\n"
+            "  \"map\": [],\n"
+            "  \"map4\": []\n"
+            "}\n",
+            (unsigned long long)n.cover_interval_ms, (unsigned)cover_size,
+            (unsigned long long)n.path_delay_max_ms,
+            (unsigned long long)n.keepalive_ms,
+            (unsigned long long)n.rtt_interval_ms,
+            (unsigned long long)n.announce_interval_ms,
+            (unsigned long long)n.heartbeat_interval_ms,
+            (unsigned long long)n.parent_timeout_ms,
+            (unsigned long long)n.stream_idle_ms,
+            (unsigned long long)n.lookup_timeout_ms,
+            (unsigned long long)n.delivery_timeout_ms,
+            (unsigned long long)n.idle_timeout_ms,
+            (unsigned long long)n.handshake_timeout_ms,
+            (unsigned long long)n.rekey_interval_ms,
+            (unsigned)n.rate_limit_candidate_pps,
+            (unsigned)n.rate_limit_key_pps,
+            (unsigned)n.rate_limit_lookup_pps,
+            (unsigned)n.rate_limit_announce_pps, (unsigned long)max_links,
+            (unsigned long)max_streams, (unsigned long)max_keys,
+            (unsigned long long)n.key_ttl_ms, (unsigned long)lookup_ttl,
+            (unsigned long)max_hops, json_bool(n.disable_bloom_data),
+            json_bool(n.disable_route_ack), json_bool(n.auto_punch),
+            json_bool(n.disable_e2e), json_bool(n.disable_sessions),
+            routing_name(n.routing), transport_name(n.transport));
 }

@@ -1,0 +1,66 @@
+#include "jnet_config.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#define CHECK(cond)                                                           \
+    do {                                                                      \
+        if (!(cond)) {                                                        \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);   \
+            return 1;                                                         \
+        }                                                                     \
+    } while (0)
+
+int main(void)
+{
+    const char *path = "test_config_gen.tmp";
+    jnet_tool_config cfg;
+    char err[160];
+    FILE *fp;
+
+    fp = fopen(path, "wb");
+    if (fp == NULL) {
+        fprintf(stderr, "cannot create %s\n", path);
+        return 1;
+    }
+    jnet_tool_config_write_default(fp);
+    if (fclose(fp) != 0) {
+        remove(path);
+        return 1;
+    }
+    jnet_tool_config_init(&cfg);
+    if (!jnet_tool_config_load(path, &cfg, err, sizeof(err))) {
+        fprintf(stderr, "load failed: %s\n", err);
+        remove(path);
+        return 1;
+    }
+    remove(path);
+
+    CHECK(cfg.have_identity && strcmp(cfg.identity, "node.id") == 0);
+    CHECK(cfg.have_listen && cfg.listen_port == 7500);
+    CHECK(cfg.have_seconds && cfg.seconds == 0);
+    CHECK(cfg.have_discovery && cfg.discovery == 1);
+    CHECK(cfg.peer_count == 0);
+    CHECK(cfg.have_tun_name && strcmp(cfg.tun_name, "jnet0") == 0);
+    CHECK(cfg.have_mtu && cfg.mtu == 1280);
+    CHECK(!cfg.have_exit);
+    CHECK(cfg.have_socks && strcmp(cfg.socks_host, "127.0.0.1") == 0);
+    CHECK(cfg.socks_port == 1080);
+    CHECK(!cfg.have_api_http && !cfg.have_api_unix);
+    CHECK(cfg.have_cover && cfg.cover_interval_ms == 0);
+    CHECK(cfg.cover_size == 512);
+    CHECK(cfg.have_routing && cfg.routing == JNET_NODE_ROUTING_IRONWOOD);
+    CHECK(cfg.have_transport && cfg.transport == JNET_TRANSPORT_TCP);
+    CHECK(cfg.have_max_links && cfg.max_links > 0);
+    CHECK(cfg.have_max_streams && cfg.max_streams == 16);
+    CHECK(cfg.have_max_keys && cfg.max_keys > 0);
+    CHECK(cfg.have_lookup_ttl && cfg.lookup_ttl == 16);
+    CHECK(cfg.have_max_hops && cfg.max_hops == 32);
+    CHECK(cfg.have_keepalive && cfg.keepalive_ms == 5000);
+    CHECK(cfg.have_handshake_timeout && cfg.handshake_timeout_ms > 0);
+    CHECK(cfg.have_rekey_interval && cfg.rekey_interval_ms > 0);
+    CHECK(cfg.have_auto_punch && cfg.auto_punch == 0);
+    CHECK(cfg.have_disable_e2e && cfg.disable_e2e == 0);
+    printf("config gen tests passed\n");
+    return 0;
+}

@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include <jnet/node.h>
 
@@ -27,6 +28,9 @@ typedef struct jnet_tool_config {
 
     int seconds;
     int have_seconds;
+
+    int discovery;
+    int have_discovery;
 
     char tun_name[64];
     uint16_t mtu;
@@ -140,5 +144,8 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
 /* Apply supported settings to a node config. */
 void jnet_tool_config_apply_node(const jnet_tool_config *cfg,
                                  jnet_node_config *node_cfg);
+/* Write a complete JSON configuration with every supported option set to
+ * its default (in the spirit of `yggdrasil -genconf`). */
+void jnet_tool_config_write_default(FILE *out);
 
 #endif /* JNET_TOOL_CONFIG_H */

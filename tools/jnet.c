@@ -50,15 +50,17 @@ static void usage(const char *prog)
         "  route          install/remove the overlay route\n"
         "  crypto         run crypto provider self-tests\n"
         "  stun           discover the external IP:PORT via STUN\n"
-        "  config         check or show a JSON config\n"
+        "  config         check, show or generate a JSON config\n"
+        "  -genconf       print a default config to stdout\n"
         "  version        print version\n"
         "\n"
         "examples:\n"
         "  %s tun --config /etc/jnet/jnet.json --install-routes\n"
+        "  %s config gen /etc/jnet/jnet.json   # write default config\n"
         "  %s identity --id /var/lib/jnet/node.id\n"
         "  %s route install --tun jnet0\n"
         "  %s ctl --http 127.0.0.1:7601 map\n",
-        prog, prog, prog, prog, prog);
+        prog, prog, prog, prog, prog, prog);
 }
 
 static void sibling_path(const char *argv0, const char *name, char *out,
@@ -349,25 +351,68 @@ static int cmd_config(int argc, char **argv)
 {
     const char *action = NULL;
     const char *path = NULL;
+    int force = 0;
     jnet_tool_config cfg;
     char err[160];
     int i;
 
     for (i = 0; i < argc; ++i) {
-        if (strcmp(argv[i], "--config") == 0 && i + 1 < argc) {
+        if ((strcmp(argv[i], "--config") == 0 ||
+             strcmp(argv[i], "--out") == 0) &&
+            i + 1 < argc) {
             path = argv[++i];
+        } else if (strcmp(argv[i], "--force") == 0) {
+            force = 1;
         } else if (action == NULL &&
                    (strcmp(argv[i], "check") == 0 ||
-                    strcmp(argv[i], "show") == 0)) {
+                    strcmp(argv[i], "show") == 0 ||
+                    strcmp(argv[i], "gen") == 0 ||
+                    strcmp(argv[i], "generate") == 0)) {
             action = argv[i];
+        } else if (path == NULL && action != NULL &&
+                   (strcmp(action, "gen") == 0 ||
+                    strcmp(action, "generate") == 0)) {
+            path = argv[i];
         } else {
             fprintf(stderr, "config: unknown argument %s\n", argv[i]);
             return 2;
         }
     }
+    if (action != NULL &&
+        (strcmp(action, "gen") == 0 || strcmp(action, "generate") == 0)) {
+        FILE *fp;
+
+        if (path == NULL || strcmp(path, "-") == 0) {
+            jnet_tool_config_write_default(stdout);
+            return 0;
+        }
+        if (!force) {
+            fp = fopen(path, "rb");
+            if (fp != NULL) {
+                fclose(fp);
+                fprintf(stderr,
+                        "config: %s exists (use --force to overwrite)\n",
+                        path);
+                return 1;
+            }
+        }
+        fp = fopen(path, "wb");
+        if (fp == NULL) {
+            fprintf(stderr, "config: cannot write %s\n", path);
+            return 1;
+        }
+        jnet_tool_config_write_default(fp);
+        if (fclose(fp) != 0) {
+            fprintf(stderr, "config: cannot write %s\n", path);
+            return 1;
+        }
+        fprintf(stderr, "wrote %s\n", path);
+        return 0;
+    }
     if (action == NULL || path == NULL) {
         fprintf(stderr,
-                "usage: jnet config check|show --config PATH\n");
+                "usage: jnet config check|show --config PATH\n"
+                "       jnet config gen [PATH] [--force]\n");
         return 2;
     }
     jnet_tool_config_init(&cfg);
@@ -452,6 +497,11 @@ int main(int argc, char **argv)
     }
     if (strcmp(command, "config") == 0) {
         return cmd_config(argc - 2, &argv[2]);
+    }
+    if (strcmp(command, "-genconf") == 0 ||
+        strcmp(command, "--genconf") == 0) {
+        jnet_tool_config_write_default(stdout);
+        return 0;
     }
     if (strcmp(command, "tun") == 0 || strcmp(command, "daemon") == 0 ||
         strcmp(command, "run") == 0) {
