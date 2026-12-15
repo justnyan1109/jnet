@@ -1,3 +1,7 @@
+#if !defined(_WIN32) && !defined(JNET_ESP32) && !defined(_DEFAULT_SOURCE)
+#define _DEFAULT_SOURCE
+#endif
+
 #include <jnet/discovery.h>
 
 #include <jnet/crypto.h>
@@ -7,7 +11,19 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(_WIN32)
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
+#elif !defined(JNET_ESP32)
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#endif
+
 #define DISC_MAX_PEERS            16u
+#define DISC_MAX_DEST             12u
 #define DISC_DEFAULT_INTERVAL_MS  3000u
 #define DISC_DEFAULT_TTL_MS       15000u
 #define DISC_REPLY_MIN_MS         500u
@@ -21,7 +37,8 @@ struct jnet_discovery {
     jnet_discovery_config cfg;
     jnet_socket sock;
     jnet_node_id self;
-    char dest_ip[46];
+    char dest[DISC_MAX_DEST][46];
+    size_t dest_count;
     uint16_t dest_port;
     jnet_time_ms interval_ms;
     jnet_time_ms ttl_ms;
@@ -31,6 +48,94 @@ struct jnet_discovery {
     disc_entry peers[DISC_MAX_PEERS];
     size_t count;
 };
+
+/* Subnet-directed broadcast addresses of the up IPv4 interfaces. Sending
+ * only to 255.255.255.255 is unreliable on hosts with several adapters
+ * (for example a WSL vEthernet next to the real LAN NIC). */
+static size_t collect_broadcasts(char out[][46], size_t max)
+{
+    size_t n = 0;
+
+#if defined(_WIN32)
+    ULONG size = 0;
+    IP_ADAPTER_ADDRESSES *addrs;
+    IP_ADAPTER_ADDRESSES *a;
+    ULONG rc;
+
+    rc = GetAdaptersAddresses(AF_INET,
+                              GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST |
+                                  GAA_FLAG_SKIP_DNS_SERVER,
+                              NULL, NULL, &size);
+    if (rc != ERROR_BUFFER_OVERFLOW || size == 0) {
+        return 0;
+    }
+    addrs = (IP_ADAPTER_ADDRESSES *)malloc(size);
+    if (addrs == NULL) {
+        return 0;
+    }
+    rc = GetAdaptersAddresses(AF_INET,
+                              GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST |
+                                  GAA_FLAG_SKIP_DNS_SERVER,
+                              NULL, addrs, &size);
+    if (rc == NO_ERROR) {
+        for (a = addrs; a != NULL && n < max; a = a->Next) {
+            IP_ADAPTER_UNICAST_ADDRESS *u;
+
+            if (a->OperStatus != IfOperStatusUp) {
+                continue;
+            }
+            for (u = a->FirstUnicastAddress; u != NULL && n < max;
+                 u = u->Next) {
+                struct sockaddr_in *sa;
+                uint32_t ip;
+                uint32_t mask;
+                uint32_t bcast;
+                struct in_addr ba;
+
+                if (u->Address.lpSockaddr == NULL ||
+                    u->Address.lpSockaddr->sa_family != AF_INET) {
+                    continue;
+                }
+                sa = (struct sockaddr_in *)u->Address.lpSockaddr;
+                ip = ntohl(sa->sin_addr.s_addr);
+                if (u->OnLinkPrefixLength == 0 || u->OnLinkPrefixLength >= 31) {
+                    continue;
+                }
+                mask = ~0u << (32u - u->OnLinkPrefixLength);
+                bcast = ip | ~mask;
+                ba.s_addr = htonl(bcast);
+                if (inet_ntop(AF_INET, &ba, out[n], 46) != NULL) {
+                    ++n;
+                }
+            }
+        }
+    }
+    free(addrs);
+#elif !defined(JNET_ESP32)
+    struct ifaddrs *ifa = NULL;
+    struct ifaddrs *p;
+
+    if (getifaddrs(&ifa) != 0) {
+        return 0;
+    }
+    for (p = ifa; p != NULL && n < max; p = p->ifa_next) {
+        struct sockaddr_in *b;
+
+        if (p->ifa_addr == NULL || p->ifa_addr->sa_family != AF_INET ||
+            p->ifa_broadaddr == NULL ||
+            (p->ifa_flags & (IFF_UP | IFF_BROADCAST)) !=
+                (IFF_UP | IFF_BROADCAST)) {
+            continue;
+        }
+        b = (struct sockaddr_in *)p->ifa_broadaddr;
+        if (inet_ntop(AF_INET, &b->sin_addr, out[n], 46) != NULL) {
+            ++n;
+        }
+    }
+    freeifaddrs(ifa);
+#endif
+    return n;
+}
 
 static void put_u16(uint8_t *p, uint16_t v)
 {
@@ -132,7 +237,9 @@ static jnet_status send_beacon(jnet_discovery *d, jnet_time_ms now_ms)
     jnet_discovery_peer self;
     uint8_t pkt[64];
     size_t len = 0;
+    size_t i;
     jnet_status status;
+    jnet_status result = JNET_ERR_IO;
 
     if (d->cfg.port == 0) {
         return JNET_OK;
@@ -147,12 +254,18 @@ static jnet_status send_beacon(jnet_discovery *d, jnet_time_ms now_ms)
     if (status != JNET_OK) {
         return status;
     }
-    status = jnet_socket_sendto(d->sock, pkt, len, d->dest_ip, d->dest_port);
-    if (status == JNET_OK) {
+    for (i = 0; i < d->dest_count; ++i) {
+        status = jnet_socket_sendto(d->sock, pkt, len, d->dest[i],
+                                    d->dest_port);
+        if (status == JNET_OK) {
+            result = JNET_OK;
+        }
+    }
+    if (result == JNET_OK) {
         d->last_beacon = now_ms;
         d->ever_beaconed = 1;
     }
-    return status;
+    return result;
 }
 
 jnet_status jnet_discovery_announce(jnet_discovery *d, jnet_time_ms now_ms)
@@ -261,8 +374,15 @@ jnet_status jnet_discovery_create(const jnet_discovery_config *config,
     }
     d->cfg = cfg;
     d->self = *config->node_id;
-    snprintf(d->dest_ip, sizeof(d->dest_ip), "%s",
-             cfg.dest_ip != NULL ? cfg.dest_ip : "255.255.255.255");
+    if (cfg.dest_ip != NULL) {
+        snprintf(d->dest[0], sizeof(d->dest[0]), "%s", cfg.dest_ip);
+        d->dest_count = 1;
+    } else {
+        d->dest_count = collect_broadcasts(d->dest, DISC_MAX_DEST - 1u);
+        snprintf(d->dest[d->dest_count], sizeof(d->dest[0]), "%s",
+                 "255.255.255.255");
+        ++d->dest_count;
+    }
     d->dest_port = cfg.dest_port;
     d->interval_ms = cfg.interval_ms != 0 ? cfg.interval_ms
                                           : DISC_DEFAULT_INTERVAL_MS;
