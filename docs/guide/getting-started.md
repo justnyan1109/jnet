@@ -83,7 +83,7 @@ TUN нужен, если вы хотите ходить в сеть как в о
 На Linux нужен root или `CAP_NET_ADMIN`.
 
 ```sh
-sudo ./build-linux/jnet tun --config examples/jnet-access.json
+sudo ./build-linux/jnet tun --config examples/jnet-access.lua
 ```
 
 В конфиге задаются идентичность, порт, соседи и параметры TUN.
@@ -115,9 +115,9 @@ jnetctl --http 127.0.0.1:7601 peers
 ## 5. Если нужен файл конфигурации
 
 ```sh
-jnet tun --config examples/jnet-tun.json
-jnet stack --config examples/jnet-stack.json
-jnet tun --config examples/jnet-access.json
+jnet tun --config examples/jnet-tun.lua
+jnet stack --config examples/jnet-stack.lua
+jnet tun --config examples/jnet-access.lua
 ```
 
 Подробно: [configuration.md](configuration.md).

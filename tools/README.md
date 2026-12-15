@@ -15,8 +15,8 @@
 | `jnet-attach` | companion-peer gateway для classic/ESP attachment |
 
 ```sh
-jnet tun --config examples/jnet-tun.json
-jnet stack --config examples/jnet-stack.json
+jnet tun --config examples/jnet-tun.lua
+jnet stack --config examples/jnet-stack.lua
 jnet ctl status
 jnet identity --id /var/lib/jnet/node.id
 jnet route install --tun jnet0
@@ -61,8 +61,8 @@ jnet-attach --listen 7500 --attach-listen 7610 \
 `docs/guide/configuration.md`) и умеют поднять локальный HTTP/Unix JSON API:
 
 ```sh
-jnet tun --config examples/jnet-tun.json
-jnet stack --config examples/jnet-stack.json
+jnet tun --config examples/jnet-tun.lua
+jnet stack --config examples/jnet-stack.lua
 ```
 
 Или без файла:

@@ -2,16 +2,29 @@
 
 #include <jnet/jnet.h>
 
-#include <jnet/json.h>
+#include <lauxlib.h>
+#include <lua.h>
+#include <lualib.h>
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#define CONFIG_MAX_FILE_SIZE   (1024u * 1024u)
+#define CONFIG_MAX_INSTRUCTIONS 5000000u
+#define CONFIG_HOOK_STEP       100000u
+
 static void config_error(char *err, size_t cap, const char *what)
 {
     if (err != NULL && cap != 0) {
         snprintf(err, cap, "%s", what);
+    }
+}
+
+static void config_error_path(char *err, size_t cap, const char *path)
+{
+    if (err != NULL && cap != 0) {
+        snprintf(err, cap, "bad %s", path);
     }
 }
 
@@ -126,6 +139,302 @@ void jnet_tool_config_init(jnet_tool_config *cfg)
     }
     memset(cfg, 0, sizeof(*cfg));
     cfg->seconds = 60;
+    snprintf(cfg->crypto_mode, sizeof(cfg->crypto_mode), "default");
+    cfg->have_crypto_mode = 1;
+}
+
+static void config_hook(lua_State *L, lua_Debug *ar)
+{
+    size_t *steps = (size_t *)lua_getextraspace(L);
+
+    (void)ar;
+    *steps += CONFIG_HOOK_STEP;
+    if (*steps > CONFIG_MAX_INSTRUCTIONS) {
+        lua_sethook(L, NULL, 0, 0);
+        luaL_error(L, "config execution limit exceeded");
+    }
+}
+
+static int lua_jnet_env(lua_State *L)
+{
+    const char *name = luaL_checkstring(L, 1);
+    const char *value = getenv(name);
+
+    if (value == NULL) {
+        lua_pushnil(L);
+    } else {
+        lua_pushstring(L, value);
+    }
+    return 1;
+}
+
+static void open_sandbox(lua_State *L)
+{
+    static const char *const blocked[] = {
+        "os", "io", "package", "debug", "coroutine", "require",
+        "dofile", "loadfile", "load", "print", "warn", "collectgarbage"
+    };
+    size_t i;
+
+    luaL_openlibs(L);
+    for (i = 0; i < sizeof(blocked) / sizeof(blocked[0]); ++i) {
+        lua_pushnil(L);
+        lua_setglobal(L, blocked[i]);
+    }
+    lua_newtable(L);
+    lua_pushcfunction(L, lua_jnet_env);
+    lua_setfield(L, -2, "env");
+    lua_setglobal(L, "jnet");
+}
+
+static int push_path(lua_State *L, int root, const char *path)
+{
+    const char *dot = strchr(path, '.');
+    char key[64];
+    size_t key_len;
+    int idx;
+
+    if (!lua_istable(L, root)) {
+        return 0;
+    }
+    if (dot == NULL) {
+        lua_getfield(L, root, path);
+        if (lua_isnil(L, -1)) {
+            lua_pop(L, 1);
+            return 0;
+        }
+        return 1;
+    }
+    key_len = (size_t)(dot - path);
+    if (key_len == 0 || key_len >= sizeof(key)) {
+        return 0;
+    }
+    memcpy(key, path, key_len);
+    key[key_len] = '\0';
+    lua_getfield(L, root, key);
+    if (!lua_istable(L, -1)) {
+        lua_pop(L, 1);
+        return 0;
+    }
+    idx = lua_gettop(L);
+    if (push_path(L, idx, dot + 1)) {
+        lua_remove(L, idx);
+        return 1;
+    }
+    lua_pop(L, 1);
+    return 0;
+}
+
+static int lua_cfg_string(lua_State *L, int root, const char *path, char *out,
+                          size_t cap, char *err, size_t err_cap)
+{
+    size_t len;
+    const char *s;
+
+    if (!push_path(L, root, path)) {
+        return 0;
+    }
+    if (lua_type(L, -1) != LUA_TSTRING) {
+        lua_pop(L, 1);
+        config_error_path(err, err_cap, path);
+        return -1;
+    }
+    s = lua_tolstring(L, -1, &len);
+    if (len >= cap) {
+        lua_pop(L, 1);
+        config_error_path(err, err_cap, path);
+        return -1;
+    }
+    memcpy(out, s, len + 1u);
+    lua_pop(L, 1);
+    return 1;
+}
+
+static int lua_cfg_bool(lua_State *L, int root, const char *path, int *out,
+                        char *err, size_t err_cap)
+{
+    if (!push_path(L, root, path)) {
+        return 0;
+    }
+    if (lua_type(L, -1) != LUA_TBOOLEAN) {
+        lua_pop(L, 1);
+        config_error_path(err, err_cap, path);
+        return -1;
+    }
+    *out = lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
+    return 1;
+}
+
+static int lua_cfg_int(lua_State *L, int root, const char *path,
+                       lua_Integer min, lua_Integer max, lua_Integer *out,
+                       char *err, size_t err_cap)
+{
+    lua_Integer value;
+
+    if (!push_path(L, root, path)) {
+        return 0;
+    }
+    if (!lua_isinteger(L, -1)) {
+        lua_pop(L, 1);
+        config_error_path(err, err_cap, path);
+        return -1;
+    }
+    value = lua_tointeger(L, -1);
+    lua_pop(L, 1);
+    if (value < min || value > max) {
+        if (err != NULL && err_cap != 0) {
+            snprintf(err, err_cap, "%s out of range", path);
+        }
+        return -1;
+    }
+    *out = value;
+    return 1;
+}
+
+static int load_string_array_lua(lua_State *L, int root, const char *path,
+                                 char out[][128], size_t *count, size_t max,
+                                 char *err, size_t err_cap)
+{
+    size_t n;
+    size_t i;
+    int table;
+    int rc = 0;
+
+    if (!push_path(L, root, path)) {
+        return 1;
+    }
+    if (!lua_istable(L, -1)) {
+        lua_pop(L, 1);
+        config_error_path(err, err_cap, path);
+        return 0;
+    }
+    table = lua_gettop(L);
+    n = lua_rawlen(L, table);
+    if (n > max) {
+        config_error(err, err_cap, "too many map entries");
+        goto done;
+    }
+    for (i = 0; i < n; ++i) {
+        size_t len;
+        const char *s;
+
+        lua_rawgeti(L, table, (lua_Integer)(i + 1u));
+        if (lua_type(L, -1) != LUA_TSTRING) {
+            lua_pop(L, 1);
+            config_error(err, err_cap, "bad map entry");
+            goto done;
+        }
+        s = lua_tolstring(L, -1, &len);
+        if (len >= 128u) {
+            lua_pop(L, 1);
+            config_error(err, err_cap, "bad map entry");
+            goto done;
+        }
+        memcpy(out[*count], s, len + 1u);
+        ++*count;
+        lua_pop(L, 1);
+    }
+    rc = 1;
+done:
+    lua_pop(L, 1);
+    return rc;
+}
+
+static int load_peers_lua(lua_State *L, int root, jnet_tool_config *cfg,
+                          char *err, size_t err_cap)
+{
+    size_t n;
+    size_t i;
+    int table;
+    int rc = 0;
+
+    if (!push_path(L, root, "peers")) {
+        return 1;
+    }
+    if (!lua_istable(L, -1)) {
+        lua_pop(L, 1);
+        config_error_path(err, err_cap, "peers");
+        return 0;
+    }
+    table = lua_gettop(L);
+    n = lua_rawlen(L, table);
+    if (n > JNET_TOOL_MAX_PEERS) {
+        config_error(err, err_cap, "too many peers");
+        goto done;
+    }
+    for (i = 0; i < n; ++i) {
+        char host[256];
+        uint16_t port = 0;
+
+        lua_rawgeti(L, table, (lua_Integer)(i + 1u));
+        if (lua_type(L, -1) == LUA_TSTRING) {
+            char text[320];
+            size_t len;
+            const char *s = lua_tolstring(L, -1, &len);
+
+            if (len >= sizeof(text)) {
+                lua_pop(L, 1);
+                config_error(err, err_cap, "bad peers entry");
+                goto done;
+            }
+            memcpy(text, s, len + 1u);
+            if (!jnet_json_parse_endpoint(text, host, sizeof(host), &port)) {
+                lua_pop(L, 1);
+                config_error(err, err_cap, "bad peers entry");
+                goto done;
+            }
+        } else if (lua_istable(L, -1)) {
+            int entry = lua_gettop(L);
+            lua_Integer p = 0;
+            size_t len;
+
+            lua_getfield(L, entry, "host");
+            if (lua_type(L, -1) != LUA_TSTRING) {
+                lua_pop(L, 2);
+                config_error(err, err_cap, "bad peers entry");
+                goto done;
+            }
+            {
+                const char *s = lua_tolstring(L, -1, &len);
+
+                if (len == 0 || len >= sizeof(host)) {
+                    lua_pop(L, 2);
+                    config_error(err, err_cap, "bad peers entry");
+                    goto done;
+                }
+                memcpy(host, s, len + 1u);
+            }
+            lua_pop(L, 1);
+            lua_getfield(L, entry, "port");
+            if (!lua_isinteger(L, -1)) {
+                lua_pop(L, 2);
+                config_error(err, err_cap, "bad peers entry");
+                goto done;
+            }
+            p = lua_tointeger(L, -1);
+            if (p <= 0 || p > 65535) {
+                lua_pop(L, 2);
+                config_error(err, err_cap, "bad peers entry");
+                goto done;
+            }
+            port = (uint16_t)p;
+            lua_pop(L, 1);
+            lua_pop(L, 1);
+        } else {
+            lua_pop(L, 1);
+            config_error(err, err_cap, "bad peers entry");
+            goto done;
+        }
+        snprintf(cfg->peers[cfg->peer_count].host,
+                 sizeof(cfg->peers[cfg->peer_count].host), "%s", host);
+        cfg->peers[cfg->peer_count].port = port;
+        ++cfg->peer_count;
+    }
+    rc = 1;
+done:
+    lua_pop(L, 1);
+    return rc;
 }
 
 static int read_file(const char *path, char **out, size_t *out_len, char *err,
@@ -147,7 +456,7 @@ static int read_file(const char *path, char **out, size_t *out_len, char *err,
         return 0;
     }
     size = ftell(fp);
-    if (size < 0 || size > 1024 * 1024) {
+    if (size < 0 || (unsigned long)size > CONFIG_MAX_FILE_SIZE) {
         fclose(fp);
         config_error(err, err_cap, "config too large");
         return 0;
@@ -169,69 +478,6 @@ static int read_file(const char *path, char **out, size_t *out_len, char *err,
     buf[got] = '\0';
     *out = buf;
     *out_len = got;
-    return 1;
-}
-
-static int load_peers(const char *json, jnet_tool_config *cfg, char *err,
-                      size_t err_cap)
-{
-    size_t count = jnet_json_array_count(json, "peers");
-    size_t i;
-
-    if (count > JNET_TOOL_MAX_PEERS) {
-        config_error(err, err_cap, "too many peers");
-        return 0;
-    }
-    for (i = 0; i < count; ++i) {
-        char text[320];
-        char host[256];
-        uint16_t port;
-
-        if (!jnet_json_array_string(json, "peers", i, text, sizeof(text)) ||
-            !jnet_json_parse_endpoint(text, host, sizeof(host), &port)) {
-            config_error(err, err_cap, "bad peers entry");
-            return 0;
-        }
-        snprintf(cfg->peers[cfg->peer_count].host,
-                 sizeof(cfg->peers[cfg->peer_count].host), "%s", host);
-        cfg->peers[cfg->peer_count].port = port;
-        ++cfg->peer_count;
-    }
-    return 1;
-}
-
-static int load_string_array(const char *json, const char *path,
-                             char out[][128], size_t *count, size_t max,
-                             char *err, size_t err_cap)
-{
-    size_t n = jnet_json_array_count(json, path);
-    size_t i;
-
-    if (n > max) {
-        config_error(err, err_cap, "too many map entries");
-        return 0;
-    }
-    for (i = 0; i < n; ++i) {
-        if (!jnet_json_array_string(json, path, i, out[*count], 128)) {
-            config_error(err, err_cap, "bad map entry");
-            return 0;
-        }
-        ++*count;
-    }
-    return 1;
-}
-
-static int read_u32(const char *json, const char *path, uint32_t *out)
-{
-    uint64_t value;
-
-    if (!jnet_json_get_uint64(json, path, &value)) {
-        return 0;
-    }
-    if (value > 0xffffffffu) {
-        return -1;
-    }
-    *out = (uint32_t)value;
     return 1;
 }
 
@@ -275,172 +521,261 @@ static int parse_routing(const char *text, int *out)
 int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
                           size_t err_cap)
 {
-    char *json = NULL;
-    size_t json_len = 0;
-    uint64_t value;
+    char *src = NULL;
+    size_t src_len = 0;
+    lua_State *L = NULL;
+    int root;
+    int ok = 0;
+    int rc;
+    lua_Integer value = 0;
 
     if (path == NULL || cfg == NULL) {
         config_error(err, err_cap, "no config path");
         return 0;
     }
-    if (!read_file(path, &json, &json_len, err, err_cap)) {
+    if (!read_file(path, &src, &src_len, err, err_cap)) {
         return 0;
     }
-    (void)json_len;
+    L = luaL_newstate();
+    if (L == NULL) {
+        free(src);
+        config_error(err, err_cap, "out of memory");
+        return 0;
+    }
+    *(size_t *)lua_getextraspace(L) = 0;
+    open_sandbox(L);
+    lua_sethook(L, config_hook, LUA_MASKCOUNT, (int)CONFIG_HOOK_STEP);
+    {
+        size_t off = 0;
 
-    if (jnet_json_get_string(json, "identity", cfg->identity,
-                             sizeof(cfg->identity))) {
+        if (src_len >= 3u && (unsigned char)src[0] == 0xefu &&
+            (unsigned char)src[1] == 0xbbu &&
+            (unsigned char)src[2] == 0xbfu) {
+            off = 3u;
+        }
+        if (luaL_loadbufferx(L, src + off, src_len - off, path, "t") !=
+            LUA_OK) {
+            config_error(err, err_cap, lua_tostring(L, -1));
+            goto done;
+        }
+    }
+    if (lua_pcall(L, 0, 1, 0) != LUA_OK) {
+        config_error(err, err_cap, lua_tostring(L, -1));
+        goto done;
+    }
+    lua_sethook(L, NULL, 0, 0);
+    if (!lua_istable(L, -1)) {
+        config_error(err, err_cap, "config must return a table");
+        goto done;
+    }
+    root = lua_absindex(L, -1);
+
+    rc = lua_cfg_string(L, root, "identity", cfg->identity,
+                        sizeof(cfg->identity), err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->have_identity = cfg->identity[0] != '\0';
     }
-    if (jnet_json_get_uint64(json, "listen", &value)) {
-        if (value > 65535u) {
-            goto bad_listen;
-        }
+    rc = lua_cfg_int(L, root, "listen", 0, 65535, &value, err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->listen_port = (uint16_t)value;
         cfg->have_listen = 1;
     }
-    if (jnet_json_get_int(json, "seconds", &cfg->seconds)) {
-        if (cfg->seconds < 0) {
-            goto bad_seconds;
-        }
+    rc = lua_cfg_int(L, root, "seconds", 0, 31536000, &value, err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
+        cfg->seconds = (int)value;
         cfg->have_seconds = 1;
     }
     {
         int discovery = 0;
 
-        if (jnet_json_get_bool(json, "discovery", &discovery)) {
-            cfg->discovery = discovery != 0;
+        rc = lua_cfg_bool(L, root, "discovery", &discovery, err, err_cap);
+        if (rc < 0) {
+            goto done;
+        }
+        if (rc > 0) {
+            cfg->discovery = discovery;
             cfg->have_discovery = 1;
         }
     }
-    if (jnet_json_get_string(json, "crypto.mode", cfg->crypto_mode,
-                             sizeof(cfg->crypto_mode))) {
+    rc = lua_cfg_string(L, root, "crypto.mode", cfg->crypto_mode,
+                        sizeof(cfg->crypto_mode), err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         if (!crypto_mode_valid(cfg->crypto_mode)) {
             config_error(err, err_cap, "bad crypto.mode");
-            free(json);
-            return 0;
+            goto done;
         }
         cfg->have_crypto_mode = 1;
     }
-    if (jnet_json_get_string(json, "crypto.provider", cfg->crypto_provider,
-                             sizeof(cfg->crypto_provider))) {
+    rc = lua_cfg_string(L, root, "crypto.provider", cfg->crypto_provider,
+                        sizeof(cfg->crypto_provider), err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         if (!crypto_provider_valid(cfg->crypto_provider)) {
             config_error(err, err_cap, "bad crypto.provider");
-            free(json);
-            return 0;
+            goto done;
         }
         cfg->have_crypto_provider = 1;
     }
-    if (jnet_json_get_string(json, "crypto.kem", cfg->crypto_kem,
-                             sizeof(cfg->crypto_kem))) {
+    rc = lua_cfg_string(L, root, "crypto.kem", cfg->crypto_kem,
+                        sizeof(cfg->crypto_kem), err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         if ((int)parse_kem_name(cfg->crypto_kem) < 0) {
             config_error(err, err_cap, "bad crypto.kem");
-            free(json);
-            return 0;
+            goto done;
         }
         cfg->have_crypto_kem = 1;
     }
-    if (jnet_json_get_string(json, "crypto.aead", cfg->crypto_aead,
-                             sizeof(cfg->crypto_aead))) {
+    rc = lua_cfg_string(L, root, "crypto.aead", cfg->crypto_aead,
+                        sizeof(cfg->crypto_aead), err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         if ((int)parse_aead_name(cfg->crypto_aead) < 0) {
             config_error(err, err_cap, "bad crypto.aead");
-            free(json);
-            return 0;
+            goto done;
         }
         cfg->have_crypto_aead = 1;
     }
-    if (jnet_json_get_string(json, "crypto.hash", cfg->crypto_hash,
-                             sizeof(cfg->crypto_hash))) {
+    rc = lua_cfg_string(L, root, "crypto.hash", cfg->crypto_hash,
+                        sizeof(cfg->crypto_hash), err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         if ((int)parse_hash_name(cfg->crypto_hash) < 0) {
             config_error(err, err_cap, "bad crypto.hash");
-            free(json);
-            return 0;
+            goto done;
         }
         cfg->have_crypto_hash = 1;
     }
-    if (jnet_json_get_string(json, "crypto.kdf", cfg->crypto_kdf,
-                             sizeof(cfg->crypto_kdf))) {
+    rc = lua_cfg_string(L, root, "crypto.kdf", cfg->crypto_kdf,
+                        sizeof(cfg->crypto_kdf), err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         if ((int)parse_kdf_name(cfg->crypto_kdf) < 0) {
             config_error(err, err_cap, "bad crypto.kdf");
-            free(json);
-            return 0;
+            goto done;
         }
         cfg->have_crypto_kdf = 1;
     }
-    if (!load_peers(json, cfg, err, err_cap)) {
-        free(json);
-        return 0;
+    if (!load_peers_lua(L, root, cfg, err, err_cap)) {
+        goto done;
     }
-    if (jnet_json_get_string(json, "tun.name", cfg->tun_name,
-                             sizeof(cfg->tun_name))) {
+    rc = lua_cfg_string(L, root, "tun.name", cfg->tun_name,
+                        sizeof(cfg->tun_name), err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->have_tun_name = cfg->tun_name[0] != '\0';
     }
     {
         int install_routes = 0;
 
-        if (jnet_json_get_bool(json, "tun.install_routes", &install_routes)) {
-            cfg->install_routes = install_routes != 0;
+        rc = lua_cfg_bool(L, root, "tun.install_routes", &install_routes, err,
+                          err_cap);
+        if (rc < 0) {
+            goto done;
+        }
+        if (rc > 0) {
+            cfg->install_routes = install_routes;
             cfg->have_install_routes = 1;
         }
     }
-    if (jnet_json_get_uint64(json, "tun.mtu", &value)) {
-        if (value < 1280u || value > JNET_SESSION_MAX_PAYLOAD) {
-            config_error(err, err_cap, "tun.mtu out of range");
-            free(json);
-            return 0;
-        }
+    rc = lua_cfg_int(L, root, "tun.mtu", 1280, JNET_SESSION_MAX_PAYLOAD,
+                     &value, err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->mtu = (uint16_t)value;
         cfg->have_mtu = 1;
     }
-    if (jnet_json_get_string(json, "tun.exit", cfg->exit_id,
-                             sizeof(cfg->exit_id))) {
+    rc = lua_cfg_string(L, root, "tun.exit", cfg->exit_id,
+                        sizeof(cfg->exit_id), err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         if (cfg->exit_id[0] == '\0') {
             cfg->have_exit = 0;
         } else if (strlen(cfg->exit_id) != 64u) {
             config_error(err, err_cap, "tun.exit must be 64 hex chars");
-            free(json);
-            return 0;
+            goto done;
         } else {
             cfg->have_exit = 1;
         }
     }
-    if (jnet_json_get_string(json, "tun.exit_secret", cfg->exit_secret,
-                             sizeof(cfg->exit_secret))) {
+    rc = lua_cfg_string(L, root, "tun.exit_secret", cfg->exit_secret,
+                        sizeof(cfg->exit_secret), err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->have_exit_secret = 1;
     }
-    if (!load_string_array(json, "tun.exit_allow", cfg->exit_allow,
-                           &cfg->exit_allow_count, JNET_TOOL_MAX_MAPS, err,
-                           err_cap) ||
-        !load_string_array(json, "tun.exit_deny", cfg->exit_deny,
-                           &cfg->exit_deny_count, JNET_TOOL_MAX_MAPS, err,
-                           err_cap)) {
-        free(json);
-        return 0;
+    if (!load_string_array_lua(L, root, "tun.exit_allow", cfg->exit_allow,
+                               &cfg->exit_allow_count, JNET_TOOL_MAX_MAPS, err,
+                               err_cap) ||
+        !load_string_array_lua(L, root, "tun.exit_deny", cfg->exit_deny,
+                               &cfg->exit_deny_count, JNET_TOOL_MAX_MAPS, err,
+                               err_cap)) {
+        goto done;
     }
-    if (jnet_json_get_string(json, "socks", cfg->socks_host,
-                             sizeof(cfg->socks_host))) {
+    rc = lua_cfg_string(L, root, "socks", cfg->socks_host,
+                        sizeof(cfg->socks_host), err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         if (cfg->socks_host[0] == '\0') {
             cfg->have_socks = 0;
         } else {
             char *colon = strrchr(cfg->socks_host, ':');
+            char *end = NULL;
+            unsigned long port;
 
             if (colon == NULL) {
                 config_error(err, err_cap, "bad socks endpoint");
-                free(json);
-                return 0;
+                goto done;
             }
             *colon = '\0';
-            cfg->socks_port = (uint16_t)strtoul(colon + 1, NULL, 10);
-            if (cfg->socks_port == 0 && colon[1] != '0') {
+            port = strtoul(colon + 1, &end, 10);
+            if (end == colon + 1 || *end != '\0' || port == 0 ||
+                port > 65535) {
                 config_error(err, err_cap, "bad socks port");
-                free(json);
-                return 0;
+                goto done;
             }
+            cfg->socks_port = (uint16_t)port;
             cfg->have_socks = 1;
         }
     }
-    if (jnet_json_get_string(json, "api.http", cfg->api_http_host,
-                             sizeof(cfg->api_http_host))) {
+    rc = lua_cfg_string(L, root, "api.http", cfg->api_http_host,
+                        sizeof(cfg->api_http_host), err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         if (cfg->api_http_host[0] == '\0') {
             cfg->have_api_http = 0;
         } else {
@@ -450,8 +785,7 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
             if (!jnet_json_parse_endpoint(cfg->api_http_host, host,
                                           sizeof(host), &port)) {
                 config_error(err, err_cap, "bad api.http endpoint");
-                free(json);
-                return 0;
+                goto done;
             }
             snprintf(cfg->api_http_host, sizeof(cfg->api_http_host), "%s",
                      host);
@@ -459,74 +793,78 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
             cfg->have_api_http = 1;
         }
     }
-    if (jnet_json_get_string(json, "api.unix", cfg->api_unix,
-                             sizeof(cfg->api_unix))) {
+    rc = lua_cfg_string(L, root, "api.unix", cfg->api_unix,
+                        sizeof(cfg->api_unix), err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->have_api_unix = cfg->api_unix[0] != '\0';
     }
-    if (jnet_json_get_string(json, "api.token", cfg->api_token,
-                             sizeof(cfg->api_token))) {
-        /* stored for the API server */
+    rc = lua_cfg_string(L, root, "api.token", cfg->api_token,
+                        sizeof(cfg->api_token), err, err_cap);
+    if (rc < 0) {
+        goto done;
     }
-    if (jnet_json_get_uint64(json, "cover.interval_ms", &value)) {
-        if (value > 0xffffffffu) {
-            config_error(err, err_cap, "cover.interval_ms out of range");
-            free(json);
-            return 0;
-        }
+    rc = lua_cfg_int(L, root, "cover.interval_ms", 0, 0xffffffffLL, &value,
+                     err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->cover_interval_ms = (uint32_t)value;
         cfg->have_cover = 1;
     }
-    if (jnet_json_get_uint64(json, "cover.size", &value)) {
-        if (value == 0 || value > 4096u) {
-            config_error(err, err_cap, "cover.size out of range");
-            free(json);
-            return 0;
-        }
+    rc = lua_cfg_int(L, root, "cover.size", 1, 4096, &value, err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->cover_size = (uint16_t)value;
         cfg->have_cover = 1;
     }
-    if (jnet_json_get_uint64(json, "rate_limit.candidate_pps", &value)) {
-        if (value > 65535u) {
-            config_error(err, err_cap, "rate_limit.candidate_pps out of range");
-            free(json);
-            return 0;
-        }
+    rc = lua_cfg_int(L, root, "rate_limit.candidate_pps", 0, 65535, &value,
+                     err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->rate_limit_candidate_pps = (uint32_t)value;
         cfg->have_rate_limit_candidate = 1;
     }
-    if (jnet_json_get_uint64(json, "rate_limit.key_pps", &value)) {
-        if (value > 65535u) {
-            config_error(err, err_cap, "rate_limit.key_pps out of range");
-            free(json);
-            return 0;
-        }
+    rc = lua_cfg_int(L, root, "rate_limit.key_pps", 0, 65535, &value, err,
+                     err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->rate_limit_key_pps = (uint32_t)value;
         cfg->have_rate_limit_key = 1;
     }
-    if (jnet_json_get_uint64(json, "rate_limit.lookup_pps", &value)) {
-        if (value > 65535u) {
-            config_error(err, err_cap, "rate_limit.lookup_pps out of range");
-            free(json);
-            return 0;
-        }
+    rc = lua_cfg_int(L, root, "rate_limit.lookup_pps", 0, 65535, &value, err,
+                     err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->rate_limit_lookup_pps = (uint32_t)value;
         cfg->have_rate_limit_lookup = 1;
     }
-    if (jnet_json_get_uint64(json, "rate_limit.announce_pps", &value)) {
-        if (value > 65535u) {
-            config_error(err, err_cap, "rate_limit.announce_pps out of range");
-            free(json);
-            return 0;
-        }
+    rc = lua_cfg_int(L, root, "rate_limit.announce_pps", 0, 65535, &value,
+                     err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->rate_limit_announce_pps = (uint32_t)value;
         cfg->have_rate_limit_announce = 1;
     }
-    if (jnet_json_get_uint64(json, "path_delay_max_ms", &value)) {
-        if (value > 0xffffffffu) {
-            config_error(err, err_cap, "path_delay_max_ms out of range");
-            free(json);
-            return 0;
-        }
+    rc = lua_cfg_int(L, root, "path_delay_max_ms", 0, 0xffffffffLL, &value,
+                     err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->path_delay_max_ms = (uint32_t)value;
         cfg->have_path_delay = 1;
     }
@@ -562,60 +900,55 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
         size_t i;
 
         for (i = 0; i < sizeof(timers) / sizeof(timers[0]); ++i) {
-            int rc = read_u32(json, timers[i].name, timers[i].value);
-
+            rc = lua_cfg_int(L, root, timers[i].name, 0, 0xffffffffLL,
+                             &value, err, err_cap);
             if (rc < 0) {
-                config_error(err, err_cap, "timer value out of range");
-                free(json);
-                return 0;
+                goto done;
             }
             if (rc > 0) {
+                *timers[i].value = (uint32_t)value;
                 *timers[i].have = 1;
             }
         }
     }
-    if (jnet_json_get_uint64(json, "max_links", &value)) {
-        if (value == 0 || value > JNET_NODE_MAX_LINKS) {
-            config_error(err, err_cap, "max_links out of range");
-            free(json);
-            return 0;
-        }
+    rc = lua_cfg_int(L, root, "max_links", 1, JNET_NODE_MAX_LINKS, &value,
+                     err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->max_links = (uint16_t)value;
         cfg->have_max_links = 1;
     }
-    if (jnet_json_get_uint64(json, "max_streams", &value)) {
-        if (value == 0 || value > 64u) {
-            config_error(err, err_cap, "max_streams out of range");
-            free(json);
-            return 0;
-        }
+    rc = lua_cfg_int(L, root, "max_streams", 1, 64, &value, err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->max_streams = (uint16_t)value;
         cfg->have_max_streams = 1;
     }
-    if (jnet_json_get_uint64(json, "max_keys", &value)) {
-        if (value == 0 || value > 64u) {
-            config_error(err, err_cap, "max_keys out of range");
-            free(json);
-            return 0;
-        }
+    rc = lua_cfg_int(L, root, "max_keys", 1, 64, &value, err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->max_keys = (uint16_t)value;
         cfg->have_max_keys = 1;
     }
-    if (jnet_json_get_uint64(json, "lookup_ttl", &value)) {
-        if (value == 0 || value > 255u) {
-            config_error(err, err_cap, "lookup_ttl out of range");
-            free(json);
-            return 0;
-        }
+    rc = lua_cfg_int(L, root, "lookup_ttl", 1, 255, &value, err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->lookup_ttl = (uint8_t)value;
         cfg->have_lookup_ttl = 1;
     }
-    if (jnet_json_get_uint64(json, "max_hops", &value)) {
-        if (value == 0 || value > 255u) {
-            config_error(err, err_cap, "max_hops out of range");
-            free(json);
-            return 0;
-        }
+    rc = lua_cfg_int(L, root, "max_hops", 1, 255, &value, err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->max_hops = (uint8_t)value;
         cfg->have_max_hops = 1;
     }
@@ -639,8 +972,12 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
         for (i = 0; i < sizeof(flags) / sizeof(flags[0]); ++i) {
             int flag = 0;
 
-            if (jnet_json_get_bool(json, flags[i].name, &flag)) {
-                *flags[i].value = flag != 0 ? 1u : 0u;
+            rc = lua_cfg_bool(L, root, flags[i].name, &flag, err, err_cap);
+            if (rc < 0) {
+                goto done;
+            }
+            if (rc > 0) {
+                *flags[i].value = flag ? 1u : 0u;
                 *flags[i].have = 1;
             }
         }
@@ -648,11 +985,15 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
     {
         char routing[32];
 
-        if (jnet_json_get_string(json, "routing", routing, sizeof(routing))) {
+        rc = lua_cfg_string(L, root, "routing", routing, sizeof(routing), err,
+                            err_cap);
+        if (rc < 0) {
+            goto done;
+        }
+        if (rc > 0) {
             if (!parse_routing(routing, &cfg->routing)) {
                 config_error(err, err_cap, "unknown routing backend");
-                free(json);
-                return 0;
+                goto done;
             }
             cfg->have_routing = 1;
         }
@@ -660,8 +1001,12 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
     {
         char transport[16];
 
-        if (jnet_json_get_string(json, "transport", transport,
-                                 sizeof(transport))) {
+        rc = lua_cfg_string(L, root, "transport", transport, sizeof(transport),
+                            err, err_cap);
+        if (rc < 0) {
+            goto done;
+        }
+        if (rc > 0) {
             if (strcmp(transport, "tcp") == 0) {
                 cfg->transport = JNET_TRANSPORT_TCP;
             } else if (strcmp(transport, "udp") == 0) {
@@ -671,55 +1016,59 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
                 cfg->transport = JNET_TRANSPORT_QUIC;
             } else {
                 config_error(err, err_cap, "unknown transport");
-                free(json);
-                return 0;
+                goto done;
             }
             cfg->have_transport = 1;
         }
     }
-    if (jnet_json_get_string(json, "control_token", cfg->control_token,
-                             sizeof(cfg->control_token))) {
+    rc = lua_cfg_string(L, root, "control_token", cfg->control_token,
+                        sizeof(cfg->control_token), err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->have_control_token = 1;
     }
-    if (jnet_json_get_string(json, "blocklist_file", cfg->blocklist_file,
-                             sizeof(cfg->blocklist_file))) {
+    rc = lua_cfg_string(L, root, "blocklist_file", cfg->blocklist_file,
+                        sizeof(cfg->blocklist_file), err, err_cap);
+    if (rc < 0) {
+        goto done;
+    }
+    if (rc > 0) {
         cfg->have_blocklist_file = 1;
     }
     {
         char prefix[80];
 
-        if (jnet_json_get_string(json, "address.prefix", prefix,
-                                 sizeof(prefix))) {
+        rc = lua_cfg_string(L, root, "address.prefix", prefix, sizeof(prefix),
+                            err, err_cap);
+        if (rc < 0) {
+            goto done;
+        }
+        if (rc > 0) {
             if (prefix[0] == '\0') {
                 cfg->have_address_prefix = 0;
             } else if (!parse_prefix(prefix, cfg->address_prefix,
                                      &cfg->address_prefix_bits)) {
                 config_error(err, err_cap, "bad address.prefix");
-                free(json);
-                return 0;
+                goto done;
             } else {
                 cfg->have_address_prefix = 1;
             }
         }
     }
-    if (!load_string_array(json, "map", cfg->maps, &cfg->map_count,
-                           JNET_TOOL_MAX_MAPS, err, err_cap) ||
-        !load_string_array(json, "map4", cfg->maps4, &cfg->map4_count,
-                           JNET_TOOL_MAX_MAPS, err, err_cap)) {
-        free(json);
-        return 0;
+    if (!load_string_array_lua(L, root, "map", cfg->maps, &cfg->map_count,
+                               JNET_TOOL_MAX_MAPS, err, err_cap) ||
+        !load_string_array_lua(L, root, "map4", cfg->maps4,
+                               &cfg->map4_count, JNET_TOOL_MAX_MAPS, err,
+                               err_cap)) {
+        goto done;
     }
-    free(json);
-    return 1;
-
-bad_listen:
-    config_error(err, err_cap, "listen out of range");
-    free(json);
-    return 0;
-bad_seconds:
-    config_error(err, err_cap, "seconds out of range");
-    free(json);
-    return 0;
+    ok = 1;
+done:
+    lua_close(L);
+    free(src);
+    return ok;
 }
 
 void jnet_tool_config_apply_node(const jnet_tool_config *cfg,
@@ -882,11 +1231,6 @@ static const char *transport_name(int transport)
     }
 }
 
-static const char *json_bool(int v)
-{
-    return v ? "true" : "false";
-}
-
 void jnet_tool_config_write_default(FILE *out)
 {
     jnet_identity identity;
@@ -911,87 +1255,90 @@ void jnet_tool_config_write_default(FILE *out)
     cover_size = n.cover_size != 0 ? n.cover_size : 512u;
 
     fprintf(out,
-            "{\n"
-            "  \"identity\": \"node.id\",\n"
-            "  \"listen\": 7500,\n"
-            "  \"peers\": [],\n"
-            "  \"discovery\": true,\n"
-            "  \"seconds\": 0,\n"
+            "-- jnet configuration (Lua).\n"
+            "-- This file is evaluated in a sandbox: no os/io/debug/package.\n"
+            "-- It must return one table. Use jnet.env(\"NAME\") for env vars.\n"
+            "return {\n"
+            "  identity = \"node.id\",\n"
+            "  listen = 7500,\n"
+            "  peers = {},\n"
+            "  discovery = true,\n"
+            "  seconds = 0,\n"
             "\n"
-            "  \"crypto\": {\n"
-            "    \"mode\": \"default\",\n"
-            "    \"provider\": \"auto\",\n"
-            "    \"kem\": \"auto\",\n"
-            "    \"aead\": \"chacha20-poly1305\",\n"
-            "    \"hash\": \"sha256\",\n"
-            "    \"kdf\": \"hkdf-sha256\"\n"
+            "  crypto = {\n"
+            "    mode = \"default\", -- default | classic | composed\n"
+            "    provider = \"auto\", -- auto | openssl | liboqs | libsodium | compose\n"
+            "    kem = \"auto\",\n"
+            "    aead = \"chacha20-poly1305\",\n"
+            "    hash = \"sha256\",\n"
+            "    kdf = \"hkdf-sha256\",\n"
             "  },\n"
             "\n"
-            "  \"tun\": {\n"
-            "    \"name\": \"jnet0\",\n"
-            "    \"mtu\": 1280,\n"
-            "    \"install_routes\": false,\n"
-            "    \"exit\": \"\",\n"
-            "    \"exit_secret\": \"\",\n"
-            "    \"exit_allow\": [],\n"
-            "    \"exit_deny\": []\n"
+            "  tun = {\n"
+            "    name = \"jnet0\",\n"
+            "    mtu = 1280,\n"
+            "    install_routes = false,\n"
+            "    exit = \"\",\n"
+            "    exit_secret = \"\",\n"
+            "    exit_allow = {},\n"
+            "    exit_deny = {},\n"
             "  },\n"
             "\n"
-            "  \"socks\": \"127.0.0.1:1080\",\n"
-            "  \"api\": {\n"
-            "    \"http\": \"\",\n"
-            "    \"unix\": \"\",\n"
-            "    \"token\": \"\"\n"
+            "  socks = \"127.0.0.1:1080\",\n"
+            "  api = {\n"
+            "    http = \"\",\n"
+            "    unix = \"\",\n"
+            "    token = \"\",\n"
             "  },\n"
             "\n"
-            "  \"cover\": {\n"
-            "    \"interval_ms\": %llu,\n"
-            "    \"size\": %u\n"
+            "  cover = {\n"
+            "    interval_ms = %llu,\n"
+            "    size = %u,\n"
             "  },\n"
-            "  \"path_delay_max_ms\": %llu,\n"
+            "  path_delay_max_ms = %llu,\n"
             "\n"
-            "  \"keepalive_ms\": %llu,\n"
-            "  \"rtt_interval_ms\": %llu,\n"
-            "  \"announce_interval_ms\": %llu,\n"
-            "  \"heartbeat_interval_ms\": %llu,\n"
-            "  \"parent_timeout_ms\": %llu,\n"
-            "  \"stream_idle_ms\": %llu,\n"
-            "  \"lookup_timeout_ms\": %llu,\n"
-            "  \"delivery_timeout_ms\": %llu,\n"
-            "  \"idle_timeout_ms\": %llu,\n"
-            "  \"handshake_timeout_ms\": %llu,\n"
-            "  \"rekey_interval_ms\": %llu,\n"
+            "  keepalive_ms = %llu,\n"
+            "  rtt_interval_ms = %llu,\n"
+            "  announce_interval_ms = %llu,\n"
+            "  heartbeat_interval_ms = %llu,\n"
+            "  parent_timeout_ms = %llu,\n"
+            "  stream_idle_ms = %llu,\n"
+            "  lookup_timeout_ms = %llu,\n"
+            "  delivery_timeout_ms = %llu,\n"
+            "  idle_timeout_ms = %llu,\n"
+            "  handshake_timeout_ms = %llu,\n"
+            "  rekey_interval_ms = %llu,\n"
             "\n"
-            "  \"rate_limit\": {\n"
-            "    \"candidate_pps\": %u,\n"
-            "    \"key_pps\": %u,\n"
-            "    \"lookup_pps\": %u,\n"
-            "    \"announce_pps\": %u\n"
+            "  rate_limit = {\n"
+            "    candidate_pps = %u,\n"
+            "    key_pps = %u,\n"
+            "    lookup_pps = %u,\n"
+            "    announce_pps = %u,\n"
             "  },\n"
             "\n"
-            "  \"max_links\": %lu,\n"
-            "  \"max_streams\": %lu,\n"
-            "  \"max_keys\": %lu,\n"
-            "  \"key_ttl_ms\": %llu,\n"
-            "  \"lookup_ttl\": %lu,\n"
-            "  \"max_hops\": %lu,\n"
+            "  max_links = %lu,\n"
+            "  max_streams = %lu,\n"
+            "  max_keys = %lu,\n"
+            "  key_ttl_ms = %llu,\n"
+            "  lookup_ttl = %lu,\n"
+            "  max_hops = %lu,\n"
             "\n"
-            "  \"disable_bloom_data\": %s,\n"
-            "  \"disable_route_ack\": %s,\n"
-            "  \"auto_punch\": %s,\n"
-            "  \"disable_e2e\": %s,\n"
-            "  \"disable_sessions\": %s,\n"
+            "  disable_bloom_data = false,\n"
+            "  disable_route_ack = false,\n"
+            "  auto_punch = false,\n"
+            "  disable_e2e = false,\n"
+            "  disable_sessions = false,\n"
             "\n"
-            "  \"routing\": \"%s\",\n"
-            "  \"transport\": \"%s\",\n"
+            "  routing = \"%s\",\n"
+            "  transport = \"%s\",\n"
             "\n"
-            "  \"control_token\": \"\",\n"
-            "  \"blocklist_file\": \"\",\n"
-            "  \"address\": {\n"
-            "    \"prefix\": \"\"\n"
+            "  control_token = \"\",\n"
+            "  blocklist_file = \"\",\n"
+            "  address = {\n"
+            "    prefix = \"\",\n"
             "  },\n"
-            "  \"map\": [],\n"
-            "  \"map4\": []\n"
+            "  map = {},\n"
+            "  map4 = {},\n"
             "}\n",
             (unsigned long long)n.cover_interval_ms, (unsigned)cover_size,
             (unsigned long long)n.path_delay_max_ms,
@@ -1012,8 +1359,6 @@ void jnet_tool_config_write_default(FILE *out)
             (unsigned)n.rate_limit_announce_pps, (unsigned long)max_links,
             (unsigned long)max_streams, (unsigned long)max_keys,
             (unsigned long long)n.key_ttl_ms, (unsigned long)lookup_ttl,
-            (unsigned long)max_hops, json_bool(n.disable_bloom_data),
-            json_bool(n.disable_route_ack), json_bool(n.auto_punch),
-            json_bool(n.disable_e2e), json_bool(n.disable_sessions),
-            routing_name(n.routing), transport_name(n.transport));
+            (unsigned long)max_hops, routing_name(n.routing),
+            transport_name(n.transport));
 }

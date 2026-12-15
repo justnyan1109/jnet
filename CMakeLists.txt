@@ -24,6 +24,10 @@ option(JNET_BUILD_NETSTACK "Build jnet-stack (userspace lwIP netstack)" OFF)
 option(JNET_BUILD_FUZZERS "Build libFuzzer targets (Clang)" OFF)
 option(JNET_IO_URING "Build the liburing io_uring backend (Linux only)" OFF)
 option(JNET_MCU "Build the reduced microcontroller profile" OFF)
+option(JNET_WITH_LUA "Build the embedded Lua runtime (launcher and Lua config)" ON)
+if(NOT JNET_WITH_LUA)
+    message(FATAL_ERROR "This experimental branch requires JNET_WITH_LUA=ON")
+endif()
 if(JNET_MCU)
     add_compile_definitions(JNET_MCU=1)
     set(JNET_QUIC OFF CACHE STRING "QUIC transport (disabled by JNET_MCU)" FORCE)
@@ -375,6 +379,53 @@ function(jnet_add_test name source)
     add_test(NAME ${name} COMMAND test_${name})
 endfunction()
 
+add_library(lua54 STATIC
+    third_party/lua/src/lapi.c
+    third_party/lua/src/lauxlib.c
+    third_party/lua/src/lbaselib.c
+    third_party/lua/src/lcode.c
+    third_party/lua/src/lcorolib.c
+    third_party/lua/src/lctype.c
+    third_party/lua/src/ldblib.c
+    third_party/lua/src/ldebug.c
+    third_party/lua/src/ldo.c
+    third_party/lua/src/ldump.c
+    third_party/lua/src/lfunc.c
+    third_party/lua/src/lgc.c
+    third_party/lua/src/linit.c
+    third_party/lua/src/liolib.c
+    third_party/lua/src/llex.c
+    third_party/lua/src/lmathlib.c
+    third_party/lua/src/lmem.c
+    third_party/lua/src/loadlib.c
+    third_party/lua/src/lobject.c
+    third_party/lua/src/lopcodes.c
+    third_party/lua/src/loslib.c
+    third_party/lua/src/lparser.c
+    third_party/lua/src/lstate.c
+    third_party/lua/src/lstring.c
+    third_party/lua/src/lstrlib.c
+    third_party/lua/src/ltable.c
+    third_party/lua/src/ltablib.c
+    third_party/lua/src/ltm.c
+    third_party/lua/src/lundump.c
+    third_party/lua/src/lutf8lib.c
+    third_party/lua/src/lvm.c
+    third_party/lua/src/lzio.c
+)
+target_include_directories(lua54 PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lua/src
+)
+if(MSVC)
+    target_compile_definitions(lua54 PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(lua54 PRIVATE /W0)
+else()
+    target_compile_options(lua54 PRIVATE -w)
+    if(UNIX)
+        target_link_libraries(lua54 PUBLIC m)
+    endif()
+endif()
+
 if(JNET_BUILD_TESTS)
     enable_testing()
     set(JNET_FAST_TESTS
@@ -528,7 +579,7 @@ if(JNET_BUILD_TESTS)
 
         add_executable(test_config_gen tests/test_config_gen.c
             tools/jnet_config.c)
-        target_link_libraries(test_config_gen PRIVATE jnet)
+        target_link_libraries(test_config_gen PRIVATE jnet lua54)
         target_include_directories(test_config_gen PRIVATE tools)
         if(NOT MSVC)
             target_compile_options(test_config_gen PRIVATE
@@ -703,7 +754,7 @@ if(JNET_BUILD_TOOLS)
         tools/jnet_config.c)
     set_target_properties(jnet-cli PROPERTIES OUTPUT_NAME jnet)
     target_compile_definitions(jnet-cli PRIVATE JNET_VERSION="${PROJECT_VERSION}")
-    target_link_libraries(jnet-cli PRIVATE jnet)
+    target_link_libraries(jnet-cli PRIVATE jnet lua54)
     if(NOT MSVC)
         target_compile_options(jnet-cli PRIVATE
             -Wall -Wextra -Wpedantic -Wshadow
@@ -735,6 +786,28 @@ if(JNET_BUILD_TOOLS)
         endif()
     endif()
 
+    add_executable(jnet-lua EXCLUDE_FROM_ALL tools/jnet-lua.c)
+    set_target_properties(jnet-lua PROPERTIES OUTPUT_NAME jnet-lua)
+    target_compile_definitions(jnet-lua PRIVATE
+        JNET_VERSION="${PROJECT_VERSION}"
+        JNET_LUA_SCRIPT_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/tools/lua/jnet.lua")
+    target_link_libraries(jnet-lua PRIVATE jnet lua54)
+    add_custom_command(TARGET jnet-lua POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:jnet-lua>/lua"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/lua/jnet.lua"
+            "$<TARGET_FILE_DIR:jnet-lua>/lua/jnet.lua"
+    )
+    if(NOT MSVC)
+        target_compile_options(jnet-lua PRIVATE
+            -Wall -Wextra -Wpedantic -Wshadow
+        )
+        if(JNET_WARNINGS_AS_ERRORS)
+            target_compile_options(jnet-lua PRIVATE -Werror)
+        endif()
+    endif()
+
     add_executable(jnet-attach EXCLUDE_FROM_ALL tools/jnet-attach.c)
     target_link_libraries(jnet-attach PRIVATE jnet)
     if(NOT MSVC)
@@ -762,7 +835,7 @@ if(JNET_BUILD_TOOLS)
         tools/jnet_config.c
     )
     set_target_properties(jnet-tun PROPERTIES OUTPUT_NAME jnet-daemon)
-    target_link_libraries(jnet-tun PRIVATE jnet)
+    target_link_libraries(jnet-tun PRIVATE jnet lua54)
     if(WIN32)
         if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|ARM64|aarch64")
             set(JNET_WINTUN_ARCH arm64)
@@ -818,7 +891,7 @@ if(JNET_BUILD_TOOLS)
             src/netstack/netstack.c
             src/netstack/socks.c
         )
-        target_link_libraries(jnet-stack PRIVATE jnet jnet_lwip)
+        target_link_libraries(jnet-stack PRIVATE jnet jnet_lwip lua54)
         target_include_directories(jnet-stack PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lwip/src/include
             ${CMAKE_CURRENT_SOURCE_DIR}/src/netstack
@@ -901,8 +974,10 @@ install(TARGETS jnet
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 if(JNET_BUILD_TOOLS)
-    install(TARGETS jnet-cli jnet-tun jnetctl jnet-mesh jnet-node jnet-socks
+    install(TARGETS jnet-cli jnet-lua jnet-tun jnetctl jnet-mesh jnet-node jnet-socks
         jnet-sim RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(DIRECTORY tools/lua/
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/jnet/lua)
     if(JNET_BUILD_NETSTACK)
         install(TARGETS jnet-stack
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

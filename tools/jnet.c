@@ -50,13 +50,13 @@ static void usage(const char *prog)
         "  route          install/remove the overlay route\n"
         "  crypto         run crypto provider self-tests\n"
         "  stun           discover the external IP:PORT via STUN\n"
-        "  config         check, show or generate a JSON config\n"
+        "  config         check, show or generate a Lua config\n"
         "  -genconf       print a default config to stdout\n"
         "  version        print version\n"
         "\n"
         "examples:\n"
-        "  %s tun --config /etc/jnet/jnet.json --install-routes\n"
-        "  %s config gen /etc/jnet/jnet.json   # write default config\n"
+        "  %s tun --config /etc/jnet/jnet.lua --install-routes\n"
+        "  %s config gen /etc/jnet/jnet.lua   # write default config\n"
         "  %s identity --id /var/lib/jnet/node.id\n"
         "  %s route install --tun jnet0\n"
         "  %s ctl --http 127.0.0.1:7601 map\n",
@@ -347,6 +347,48 @@ static int cmd_crypto(int argc, char **argv)
     return failed;
 }
 
+static void print_json_string(const char *s)
+{
+    const unsigned char *p = (const unsigned char *)(s != NULL ? s : "");
+
+    putchar('"');
+    while (*p != '\0') {
+        unsigned char c = *p++;
+
+        switch (c) {
+        case '"':
+            fputs("\\\"", stdout);
+            break;
+        case '\\':
+            fputs("\\\\", stdout);
+            break;
+        case '\b':
+            fputs("\\b", stdout);
+            break;
+        case '\f':
+            fputs("\\f", stdout);
+            break;
+        case '\n':
+            fputs("\\n", stdout);
+            break;
+        case '\r':
+            fputs("\\r", stdout);
+            break;
+        case '\t':
+            fputs("\\t", stdout);
+            break;
+        default:
+            if (c < 0x20u) {
+                printf("\\u%04x", (unsigned)c);
+            } else {
+                putchar((int)c);
+            }
+            break;
+        }
+    }
+    putchar('"');
+}
+
 static int cmd_config(int argc, char **argv)
 {
     const char *action = NULL;
@@ -426,27 +468,38 @@ static int cmd_config(int argc, char **argv)
     }
     printf("{\"ok\":true,\"identity\":");
     if (cfg.have_identity) {
-        printf("\"%s\"", cfg.identity);
+        print_json_string(cfg.identity);
     } else {
         printf("null");
     }
     printf(",\"listen\":%u,\"seconds\":%d,\"peers\":[",
            (unsigned)(cfg.have_listen ? cfg.listen_port : 0), cfg.seconds);
     for (i = 0; i < (int)cfg.peer_count; ++i) {
-        printf("%s\"%s:%u\"", i == 0 ? "" : ",",
-               cfg.peers[i].host, (unsigned)cfg.peers[i].port);
+        char peer[320];
+
+        snprintf(peer, sizeof(peer), "%s:%u", cfg.peers[i].host,
+                 (unsigned)cfg.peers[i].port);
+        if (i != 0) {
+            putchar(',');
+        }
+        print_json_string(peer);
     }
-    printf("],\"crypto\":{\"mode\":\"%s\",\"provider\":\"%s\","
-           "\"kem\":\"%s\",\"aead\":\"%s\",\"hash\":\"%s\","
-           "\"kdf\":\"%s\"},\"tun\":{\"name\":",
-           cfg.have_crypto_mode ? cfg.crypto_mode : "default",
-           cfg.have_crypto_provider ? cfg.crypto_provider : "auto",
-           cfg.have_crypto_kem ? cfg.crypto_kem : "auto",
-           cfg.have_crypto_aead ? cfg.crypto_aead : "chacha20-poly1305",
-           cfg.have_crypto_hash ? cfg.crypto_hash : "sha256",
-           cfg.have_crypto_kdf ? cfg.crypto_kdf : "hkdf-sha256");
+    printf("],\"crypto\":{\"mode\":");
+    print_json_string(cfg.have_crypto_mode ? cfg.crypto_mode : "default");
+    printf(",\"provider\":");
+    print_json_string(cfg.have_crypto_provider ? cfg.crypto_provider : "auto");
+    printf(",\"kem\":");
+    print_json_string(cfg.have_crypto_kem ? cfg.crypto_kem : "auto");
+    printf(",\"aead\":");
+    print_json_string(cfg.have_crypto_aead ? cfg.crypto_aead
+                                           : "chacha20-poly1305");
+    printf(",\"hash\":");
+    print_json_string(cfg.have_crypto_hash ? cfg.crypto_hash : "sha256");
+    printf(",\"kdf\":");
+    print_json_string(cfg.have_crypto_kdf ? cfg.crypto_kdf : "hkdf-sha256");
+    printf("},\"tun\":{\"name\":");
     if (cfg.have_tun_name) {
-        printf("\"%s\"", cfg.tun_name);
+        print_json_string(cfg.tun_name);
     } else {
         printf("null");
     }
@@ -456,18 +509,20 @@ static int cmd_config(int argc, char **argv)
            "\"keepalive_ms\":%u,\"rtt_interval_ms\":%u,"
            "\"announce_interval_ms\":%u,\"heartbeat_interval_ms\":%u,"
            "\"parent_timeout_ms\":%u,\"max_streams\":%u,\"max_keys\":%u,"
-           "\"key_ttl_ms\":%u,\"routing\":%d,\"transport\":\"%s\","
-           "\"auto_punch\":%s,\"blocklist_file\":\"%s\"}\n",
+           "\"key_ttl_ms\":%u,\"routing\":%d,\"transport\":",
            (unsigned)cfg.mtu, cfg.install_routes ? "true" : "false",
            cfg.cover_interval_ms, (unsigned)cfg.cover_size,
            cfg.path_delay_max_ms, cfg.keepalive_ms, cfg.rtt_interval_ms,
            cfg.announce_interval_ms, cfg.heartbeat_interval_ms,
            cfg.parent_timeout_ms, (unsigned)cfg.max_streams,
-           (unsigned)cfg.max_keys, cfg.key_ttl_ms, cfg.routing,
+           (unsigned)cfg.max_keys, cfg.key_ttl_ms, cfg.routing);
+    printf("\"%s\",\"auto_punch\":%s,\"blocklist_file\":",
            cfg.transport == JNET_TRANSPORT_UDP
                ? "udp"
                : (cfg.transport == JNET_TRANSPORT_QUIC ? "quic" : "tcp"),
-           cfg.auto_punch ? "true" : "false", cfg.blocklist_file);
+           cfg.auto_punch ? "true" : "false");
+    print_json_string(cfg.blocklist_file);
+    printf("}\n");
     return 0;
 }
 

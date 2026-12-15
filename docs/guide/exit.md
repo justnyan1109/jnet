@@ -107,4 +107,4 @@ Exit **не видит** содержимое, если оно защищено 
 - обе стороны должны использовать один секрет;
 - allow/deny — локальная политика, не глобальная репутация.
 
-Пример: [`../../examples/jnet-exit.json`](../../examples/jnet-exit.json).
+Пример: [`../../examples/jnet-exit.lua`](../../examples/jnet-exit.lua).

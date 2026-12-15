@@ -1,0 +1,9 @@
+Vendored Lua 5.4.7 (PUC-Rio).
+
+Source: https://www.lua.org/ftp/lua-5.4.7.tar.gz
+SHA-256: 9fbf5e28ef86c69858f6d3d34eccc32e911c1a28b4120ff3e84aaa70cfbf1e30
+
+Only the `src/` C sources and the upstream README/readme.html are bundled.
+Lua is distributed under the MIT license; see src/lua.h and readme.html.
+This copy is used only by the experimental Lua launcher/config support; it is
+not linked into MCU/ESP builds or the jnet data plane.

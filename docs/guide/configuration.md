@@ -1,83 +1,94 @@
-# JSON-конфиг
+# Lua-конфиг
 
-`jnet tun` и `jnet stack` читают один JSON-файл:
+`jnet tun` и `jnet stack` читают один Lua-файл, который выполняется в песочнице
+и возвращает таблицу настроек:
 
 ```sh
-jnet tun --config /etc/jnet/jnet.json
-jnet stack --config /etc/jnet/jnet.json
+jnet tun --config /etc/jnet/jnet.lua
+jnet stack --config /etc/jnet/jnet.lua
 ```
+
+В конфиге доступны базовые функции Lua, `string`, `table`, `math`, `utf8` и
+`jnet.env("NAME")` для чтения переменных окружения. `os`, `io`, `debug`,
+`package`, `require`, `load*` и `collectgarbage` заблокированы; выполнение
+ограничено по числу инструкций. Можно использовать локальные переменные,
+вычисления, функции и `string.format`.
 
 Флаги командной строки имеют приоритет над файлом.
 
 ## Полный пример
 
-```json
-{
-  "identity": "/var/lib/jnet/jnet.id",
-  "listen": 7500,
-  "peers": [
+```lua
+local exit_enabled = false
+
+return {
+  identity = "/var/lib/jnet/jnet.id",
+  listen = 7500,
+  peers = {
     "203.0.113.10:7500",
-    "203.0.113.11:7500"
-  ],
-  "seconds": 0,
+    "203.0.113.11:7500",
+    { host = "peer.example.org", port = 7500 },
+  },
+  seconds = 0,
+  discovery = true,
 
-  "crypto": {
-    "mode": "default",
-    "provider": "auto",
-    "kem": "auto",
-    "aead": "chacha20-poly1305",
-    "hash": "sha256",
-    "kdf": "hkdf-sha256"
+  crypto = {
+    mode = "default",
+    provider = "auto",
+    kem = "auto",
+    aead = "chacha20-poly1305",
+    hash = "sha256",
+    kdf = "hkdf-sha256",
   },
 
-  "tun": {
-    "name": "jnet0",
-    "mtu": 65000,
-    "install_routes": true,
+  tun = {
+    name = "jnet0",
+    mtu = 65000,
+    install_routes = true,
 
-    "exit": "<64-hex-exit-node-id>",
-    "exit_secret": "long-random-secret",
-    "exit_allow": ["<64-hex-client-id>"],
-    "exit_deny": ["<64-hex-bad-id>"]
+    exit = exit_enabled and "<64-hex-exit-node-id>" or "",
+    exit_secret = "long-random-secret",
+    exit_allow = { "<64-hex-client-id>" },
+    exit_deny = { "<64-hex-bad-id>" },
   },
 
-  "socks": "127.0.0.1:1080",
+  socks = "127.0.0.1:1080",
 
-  "cover": {
-    "interval_ms": 1000,
-    "size": 512
+  cover = {
+    interval_ms = 1000,
+    size = 512,
   },
 
-  "path_delay_max_ms": 20,
+  path_delay_max_ms = 20,
 
-  "keepalive_ms": 5000,
-  "rtt_interval_ms": 5000,
-  "announce_interval_ms": 30000,
-  "heartbeat_interval_ms": 5000,
-  "parent_timeout_ms": 30000,
-  "max_streams": 24,
-  "max_keys": 32,
-  "key_ttl_ms": 300000,
-  "routing": "ironwood",
-  "transport": "tcp",
-  "blocklist_file": "/var/lib/jnet/policy.txt",
+  keepalive_ms = 5000,
+  rtt_interval_ms = 5000,
+  announce_interval_ms = 30000,
+  heartbeat_interval_ms = 5000,
+  parent_timeout_ms = 30000,
+  max_streams = 24,
+  max_keys = 32,
+  key_ttl_ms = 300000,
+  routing = "ironwood",
+  transport = "tcp",
+  blocklist_file = "/var/lib/jnet/policy.txt",
 
-  "address": {
-    "prefix": "600::/7"
+  address = {
+    prefix = "600::/7",
   },
 
-  "map": [
-    "2001:db8::10=<64-hex-node-id>"
-  ],
-  "map4": [
-    "10.0.0.2=<64-hex-node-id>"
-  ],
+  map = {
+    "2001:db8::10=<64-hex-node-id>",
+  },
+  map4 = {
+    "10.0.0.2=<64-hex-node-id>",
+  },
 
-  "api": {
-    "http": "127.0.0.1:7600",
-    "unix": "/run/jnet.sock",
-    "token": "change-me"
-  }
+  api = {
+    http = "127.0.0.1:7600",
+    unix = "/run/jnet.sock",
+    token = jnet.env("JNET_API_TOKEN") or "change-me",
+  },
 }
 ```
 
@@ -89,7 +100,8 @@ jnet stack --config /etc/jnet/jnet.json
 |---|---|---|---|
 | `identity` | строка | нет | путь к файлу ключей; если файла нет, создаётся при старте |
 | `listen` | число | `0` | TCP-порт для входящих соседей; `0` — не слушать |
-| `peers` | массив строк | пусто | начальные соседи в формате `host:port` |
+| `peers` | массив строк или `{host, port}` | пусто | начальные соседи |
+| `discovery` | bool | `false` | LAN discovery (UDP-маячок, порт 7602) |
 | `seconds` | число | `60` | время работы; `0` — пока процесс не остановят |
 
 ### TUN
@@ -237,9 +249,9 @@ jnet identity rotate --id /var/lib/jnet/jnet.id
 Если задан `blocklist_file`, локальные блокировки и полученные advisory
 revocations сохраняются между рестартами:
 
-```json
-{
-  "blocklist_file": "/var/lib/jnet/policy.txt"
+```lua
+return {
+  blocklist_file = "/var/lib/jnet/policy.txt",
 }
 ```
 
@@ -250,17 +262,17 @@ revocations сохраняются между рестартами:
 
 Через конфиг:
 
-```json
-"tun": {
-  "name": "jnet0",
-  "install_routes": true
+```lua
+tun = {
+  name = "jnet0",
+  install_routes = true,
 }
 ```
 
 Или флагом:
 
 ```sh
-jnet tun --config /etc/jnet/jnet.json --install-routes
+jnet tun --config /etc/jnet/jnet.lua --install-routes
 ```
 
 Или вручную:
@@ -282,17 +294,17 @@ jnet route remove --tun jnet0
 ## Приоритет настроек
 
 1. аргументы командной строки;
-2. JSON-файл;
+2. Lua-файл;
 3. встроенные значения.
 
-Например, `--listen 7501` переопределит `"listen": 7500` из файла.
+Например, `--listen 7501` переопределит `listen = 7500` из файла.
 
 Ключевые параметры можно задать и в командной строке:
 
 ```sh
 jnet stack --listen 7501 --transport udp
 jnet stack --connect 203.0.113.10:7500 --routing tree_dht
-jnet tun --config /etc/jnet/jnet.json --blocklist /var/lib/jnet/policy.txt
+jnet tun --config /etc/jnet/jnet.lua --blocklist /var/lib/jnet/policy.txt
 jnet stack --listen 7500 --transport udp \
   --stun-server stun.cloudflare.com:3478
 ```
@@ -305,22 +317,22 @@ UDP-listener'а.
 ## Генерация конфига
 
 ```sh
-jnet -genconf > /etc/jnet/jnet.json
-jnet config gen /etc/jnet/jnet.json        # refuses to overwrite an existing file
-jnet config gen /etc/jnet/jnet.json --force
+jnet -genconf > /etc/jnet/jnet.lua
+jnet config gen /etc/jnet/jnet.lua        # refuses to overwrite an existing file
+jnet config gen /etc/jnet/jnet.lua --force
 ```
 
-`config gen` (как `yggdrasil -genconf`) записывает полный JSON-конфиг со всеми
+`config gen` (как `yggdrasil -genconf`) записывает полный Lua-конфиг со всеми
 поддерживаемыми параметрами и их значениями по умолчанию. `jnet -genconf` и
 `jnet config gen -` печатают тот же конфиг в stdout. `identity` в шаблоне
 указывает на `node.id` — при необходимости поправьте путь, `identity` и
 `peers`.
 
-LAN discovery (UDP-маячок, порт 7602) включён в шаблоне (`"discovery": true`)
-и отключается через `"discovery": false` в конфиге или флагом
-`--no-discover` (он переопределяет конфиг). Без `--discover`/`"discovery":
-true` маячки не отправляются и не слушаются; `jnet-attach` также не
-включает broadcast без `--discover`.
+LAN discovery (UDP-маячок, порт 7602) включён в шаблоне (`discovery = true`)
+и отключается через `discovery = false` в конфиге или флагом
+`--no-discover` (он переопределяет конфиг). Без `--discover`/`discovery = true`
+маячки не отправляются и не слушаются; `jnet-attach` также не включает
+broadcast без `--discover`.
 
 Маршрутизация и криптография тоже задаются в конфиге:
 - `routing`: `ironwood` (по умолчанию), `tree_dht`, `tree_flood`;
@@ -342,15 +354,15 @@ true` маячки не отправляются и не слушаются; `jn
 ## Проверка конфига
 
 ```sh
-jnet config check --config /etc/jnet/jnet.json
-jnet config show --config /etc/jnet/jnet.json
+jnet config check --config /etc/jnet/jnet.lua
+jnet config show --config /etc/jnet/jnet.lua
 ```
 
 `check` только валидирует файл. `show` печатает нормализованные значения без
-секретов.
+секретов в виде JSON для машинной обработки.
 
 ```sh
-jnet tun --config /etc/jnet/jnet.json --seconds 1
+jnet tun --config /etc/jnet/jnet.lua --seconds 1
 ```
 
 При ошибке будет сообщение вида:
