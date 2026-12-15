@@ -96,7 +96,7 @@ static void usage(const char *argv0)
 {
     fprintf(stderr,
             "usage: %s [--listen PORT] [--attach-listen PORT] [--connect H:P]\n"
-            "          [--allow-tcp] [--attach-bind-any] [--discover]\n"
+            "          [--allow-tcp] [--attach-bind-any] [--bind-any] [--discover]\n"
             "          [--seconds N]\n",
             argv0);
     fprintf(stderr,
@@ -105,6 +105,8 @@ static void usage(const char *argv0)
             "  --attach-listen PORT  classic attachment TCP port (default 7610)\n");
     fprintf(stderr,
             "  --attach-bind-any     bind the attachment listener on all interfaces\n");
+    fprintf(stderr,
+            "  --bind-any            bind the jnet node listener on all interfaces\n");
     fprintf(stderr,
             "  --discover            announce and discover LAN peers (UDP %u)\n",
             (unsigned)JNET_DISCOVERY_PORT);
@@ -701,6 +703,7 @@ int main(int argc, char **argv)
     uint16_t listen_port = 0;
     uint16_t attach_port = 7610;
     int attach_bind_any = 0;
+    int bind_any = 0;
     int discover = 0;
     int seconds = 0;
     char *peer_hosts[16];
@@ -721,6 +724,8 @@ int main(int argc, char **argv)
             attach_port = cli_u16("--attach-listen", argv[++i], 1, 65535);
         } else if (strcmp(argv[i], "--attach-bind-any") == 0) {
             attach_bind_any = 1;
+        } else if (strcmp(argv[i], "--bind-any") == 0) {
+            bind_any = 1;
         } else if (strcmp(argv[i], "--discover") == 0) {
             discover = 1;
         } else if (strcmp(argv[i], "--connect") == 0 &&
@@ -767,6 +772,7 @@ int main(int argc, char **argv)
         goto done;
     }
     ncfg = jnet_node_config_default(&mesh_id);
+    ncfg.bind_any = (uint8_t)bind_any;
     ncfg.reactor = gw.reactor;
     ncfg.io = gw.io;
     ncfg.on_stream_open = on_node_stream;
@@ -817,6 +823,7 @@ int main(int argc, char **argv)
         printf("node=%s listen=%u\n", node_hex, (unsigned)listen_port);
     }
     printf("attach=127.0.0.1:%u classic\n", (unsigned)attach_port);
+    fflush(stdout);
     if (gw.allow_tcp) {
         printf("warning: --allow-tcp enabled, ESP can request local TCP "
                "targets\n");
