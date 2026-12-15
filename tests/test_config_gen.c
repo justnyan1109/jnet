@@ -61,6 +61,19 @@ int main(void)
     CHECK(cfg.have_rekey_interval && cfg.rekey_interval_ms > 0);
     CHECK(cfg.have_auto_punch && cfg.auto_punch == 0);
     CHECK(cfg.have_disable_e2e && cfg.disable_e2e == 0);
+
+    {
+        const char *off_path = "test_config_gen_off.tmp";
+
+        fp = fopen(off_path, "wb");
+        CHECK(fp != NULL);
+        fputs("{\"discovery\": false}\n", fp);
+        CHECK(fclose(fp) == 0);
+        jnet_tool_config_init(&cfg);
+        CHECK(jnet_tool_config_load(off_path, &cfg, err, sizeof(err)));
+        remove(off_path);
+        CHECK(cfg.have_discovery && cfg.discovery == 0);
+    }
     printf("config gen tests passed\n");
     return 0;
 }

@@ -307,6 +307,12 @@ jnet config gen /etc/jnet/jnet.json --force
 указывает на `node.id` — при необходимости поправьте путь, `identity` и
 `peers`.
 
+LAN discovery (UDP-маячок, порт 7602) включён в шаблоне (`"discovery": true`)
+и отключается через `"discovery": false` в конфиге или флагом
+`--no-discover` (он переопределяет конфиг). Без `--discover`/`"discovery":
+true` маячки не отправляются и не слушаются; `jnet-attach` также не
+включает broadcast без `--discover`.
+
 ## Проверка конфига
 
 ```sh

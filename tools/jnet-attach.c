@@ -96,8 +96,8 @@ static void usage(const char *argv0)
 {
     fprintf(stderr,
             "usage: %s [--listen PORT] [--attach-listen PORT] [--connect H:P]\n"
-            "          [--allow-tcp] [--attach-bind-any] [--bind-any] [--discover]\n"
-            "          [--seconds N]\n",
+            "          [--allow-tcp] [--attach-bind-any] [--bind-any]\n"
+            "          [--discover|--no-discover] [--seconds N]\n",
             argv0);
     fprintf(stderr,
             "  --listen PORT         jnet node listen port (0 = ephemeral)\n");
@@ -110,6 +110,8 @@ static void usage(const char *argv0)
     fprintf(stderr,
             "  --discover            announce and discover LAN peers (UDP %u)\n",
             (unsigned)JNET_DISCOVERY_PORT);
+    fprintf(stderr,
+            "  --no-discover         disable LAN discovery/broadcast\n");
     fprintf(stderr,
             "  --connect HOST:PORT   bootstrap mesh peer (repeatable)\n");
     fprintf(stderr,
@@ -728,6 +730,8 @@ int main(int argc, char **argv)
             bind_any = 1;
         } else if (strcmp(argv[i], "--discover") == 0) {
             discover = 1;
+        } else if (strcmp(argv[i], "--no-discover") == 0) {
+            discover = 0;
         } else if (strcmp(argv[i], "--connect") == 0 &&
                    i + 1 < (size_t)argc) {
             char host[256];

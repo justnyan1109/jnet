@@ -670,7 +670,8 @@ static void usage(const char *prog)
         "          [--cover-ms N] [--cover-size N]\n"
         "          [--path-delay-ms N]\n"
         "          [--transport tcp|udp|quic] [--routing ironwood|tree_dht|tree_flood]\n"
-        "          [--blocklist PATH] [--auto-punch] [--discover]\n"
+        "          [--blocklist PATH] [--auto-punch]\n"
+        "          [--discover|--no-discover]\n"
         "          [--stun-server HOST:PORT]\n"
         "  Example:\n"
         "    %s --listen 7500 --tun jnet0\n"
@@ -997,6 +998,8 @@ int main(int argc, char **argv)
             auto_punch_flag = 1;
         } else if (strcmp(argv[i], "--discover") == 0) {
             discover = 1;
+        } else if (strcmp(argv[i], "--no-discover") == 0) {
+            discover = 0;
         } else if (strcmp(argv[i], "--stun-server") == 0 && i + 1 < argc) {
             if (!jnet_json_parse_endpoint(argv[++i], stun_host,
                                           sizeof(stun_host), &stun_port)) {
