@@ -21,7 +21,9 @@
 - `jnet -c` пишет реестр `jnet-instances.json`, `jnet-sim` (отдельный процесс)
   читает его через `/api/live` и сам включает live-режим; в UI добавлены
   добавление пира и список пиров с трафиком в байтах (`B/KB/MB/GB`),
-  состоянием соединения и alive/dead;
+  состоянием соединения и alive/dead; в live-UI показываются IPv6-адреса
+  своего узла, узлов карты и пиров, а alive/dead считается по состоянию
+  линка (`up`), а не по абсолютной метке `last_rx_ms`;
 - discovery: отправка beacon'ов на subnet-broadcast интерфейсов,
   `--no-discover`/`discovery = false`, примеры на Lua;
 - `JNET_HARDENING=ON`: stack protector, FORTIFY, RELRO/NOW, NX stack,

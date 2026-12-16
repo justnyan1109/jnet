@@ -153,6 +153,10 @@
   }
   .node-row:hover { background: rgba(82,229,255,.06); }
   .node-row.selected { border-color: rgba(82,229,255,.4); background: rgba(82,229,255,.09); color: var(--text); }
+  .node-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+  .node-name { color: inherit; }
+  .node-addr { color: var(--muted); font-size: 9px; overflow-wrap: anywhere; }
+  .node-row.selected .node-addr { color: var(--cyan); }
   .node-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 8px rgba(82,229,255,.7); }
   .node-row.root .node-dot { background: var(--amber); box-shadow: 0 0 10px rgba(255,199,107,.85); }
   .node-row.root { color: #f4d79d; }
@@ -174,7 +178,9 @@
   .peer-badge.dead { color: var(--red); border-color: rgba(255,107,138,.45); background: rgba(255,107,138,.08); }
   .node-dot.dead { background: var(--red); box-shadow: 0 0 8px rgba(255,107,138,.7); }
   .peer-meta, .peer-traffic { margin-top: 3px; color: var(--muted); font-family: var(--mono); font-size: 10px; }
+  .peer-addr { margin-top: 3px; color: var(--cyan); font-family: var(--mono); font-size: 10px; overflow-wrap: anywhere; }
   .peer-traffic { color: var(--text); }
+  .v6line { color: var(--cyan); }
   .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; }
   .legend span { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 10px; }
   .legend i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; box-shadow: 0 0 8px currentColor; }
@@ -465,7 +471,7 @@
     lastStateAt: 0, connected: false, hover: null, drag: null,
     live: false, liveBase: "", liveBases: [], liveTokens: [], liveSince: [],
     liveNames: [], livePeers: [],
-    selfId: "", selfIndex: -1,
+    selfId: "", selfIpv6: "", selfIndex: -1,
     rootIndex: null, lastRootLog: 0, routes: [],
     liveStats: { sentBytes: 0, deliveredBytes: 0, lookups: 0 },
   };
@@ -591,7 +597,8 @@
     from.innerHTML = "";
     to.innerHTML = "";
     for (const n of state.nodes) {
-      const label = "#" + n.i + "  " + hexShort(n.id);
+      const label = "#" + n.i + "  " + hexShort(n.id) +
+        (n.ipv6 ? "  " + n.ipv6 : "");
       from.add(new Option(label, String(n.i)));
       if (!state.live || n.i !== state.selfIndex) {
         to.add(new Option(label, String(n.i)));
@@ -662,9 +669,19 @@
         (n.parent < 0 ? " root" : "");
       const dot = document.createElement("span");
       dot.className = "node-dot";
+      const text = document.createElement("span");
+      text.className = "node-text";
       const label = document.createElement("span");
+      label.className = "node-name";
       label.textContent = "#" + n.i + " " + hexShort(n.id);
-      row.append(dot, label);
+      text.appendChild(label);
+      if (n.ipv6) {
+        const addr = document.createElement("span");
+        addr.className = "node-addr";
+        addr.textContent = n.ipv6;
+        text.appendChild(addr);
+      }
+      row.append(dot, text);
       if (state.live && n.id === state.selfId) {
         const badge = document.createElement("span");
         badge.className = "root-badge";
@@ -780,8 +797,7 @@
       return;
     }
     for (const p of list) {
-      const alive = !!p.up && (p.last_rx_ms === undefined ||
-                               p.last_rx_ms <= 30000);
+      const alive = !!p.up;
       const row = document.createElement("div");
       row.className = "peer-row";
       const head = document.createElement("div");
@@ -791,10 +807,14 @@
       const label = document.createElement("span");
       label.textContent = (p.instance ? p.instance + " · " : "") +
         hexShort(p.id);
+      label.title = p.id;
       const badge = document.createElement("span");
       badge.className = "peer-badge " + (alive ? "alive" : "dead");
       badge.textContent = alive ? "alive" : "dead";
       head.append(dot, label, badge);
+      const addr = document.createElement("div");
+      addr.className = "peer-addr";
+      addr.textContent = p.ipv6 || "ipv6: —";
       const meta = document.createElement("div");
       meta.className = "peer-meta";
       meta.textContent = `link ${p.link} · ${p.up ? "up" : "down"} · ` +
@@ -804,7 +824,7 @@
       traffic.className = "peer-traffic";
       traffic.textContent = `↑ ${fmtBytes(p.bytes_sent)}   ` +
         `↓ ${fmtBytes(p.bytes_received)}`;
-      row.append(head, meta, traffic);
+      row.append(head, addr, meta, traffic);
       box.appendChild(row);
     }
   }
@@ -823,6 +843,7 @@
       ? state.liveNames.join(", ") : node;
     box.innerHTML = `<span>instances</span><b>${names}</b>
       <span>node</span><b>${node}</b>
+      <span>ipv6</span><b>${state.selfIpv6 || "—"}</b>
       <span>routing</span><b>${routing}</b>
       <span>transport</span><b>${cfg.transport || "?"}</b>
       <span>kem</span><b>${cfg.kem || "?"}</b>
@@ -869,6 +890,9 @@
     state.liveNames = entries.map((entry, i) =>
       entry.name || entry.node_id || bases[i]);
     state.liveBase = bases[0];
+    state.selfId = "";
+    state.selfIpv6 = "";
+    state.selfIndex = -1;
     state.liveSince = bases.map(() => 0);
     state.liveStats = { sentBytes: 0, deliveredBytes: 0, lookups: 0 };
     state.selection.clear();
@@ -929,16 +953,18 @@
     });
     state.liveConfig = cfg;
     state.selfId = ident.node_id || "";
+    state.selfIpv6 = ident.ipv6 || "";
     const entries = map.map || [];
     const idIndex = new Map();
     entries.forEach((e, i) => idIndex.set(e.id, i));
     if (state.selfId && !idIndex.has(state.selfId)) {
-      entries.push({ id: state.selfId, parent: "" });
+      entries.push({ id: state.selfId, ipv6: state.selfIpv6, parent: "" });
       idIndex.set(state.selfId, entries.length - 1);
     }
     state.selfIndex = idIndex.has(state.selfId) ? idIndex.get(state.selfId) : -1;
     const nodes = entries.map((e, i) => ({
       i, id: e.id,
+      ipv6: e.ipv6 || (e.id === state.selfId ? state.selfIpv6 : ""),
       parent: idIndex.has(e.parent) ? idIndex.get(e.parent) : -1,
       root: e.root === e.id,
     }));
@@ -1285,6 +1311,9 @@
     const idline = document.createElement("div");
     idline.className = "idline";
     idline.textContent = node.id;
+    const v6line = document.createElement("div");
+    v6line.className = "idline v6line";
+    v6line.textContent = node.ipv6 || "ipv6: —";
     const kv = document.createElement("div");
     kv.className = "kv";
     kv.innerHTML = `<span>parent</span><b>${node.parent >= 0 ? "#" + node.parent : "root / none"}</b>
@@ -1317,7 +1346,7 @@
     del.onclick = () => deleteNodeAt(node.i);
     actions.append(src, dst, ping);
     if (!state.live) actions.append(link, del);
-    box.append(title, idline, kv, actions);
+    box.append(title, idline, v6line, kv, actions);
   }
 
   async function deleteNodeAt(index) {
@@ -1532,6 +1561,9 @@
       state.liveSince = [];
       state.liveNames = [];
       state.livePeers = [];
+      state.selfId = "";
+      state.selfIpv6 = "";
+      state.selfIndex = -1;
       $("liveBtn").classList.remove("active");
       $("algoText").textContent = state.algo;
       log("system", "sim mode");
@@ -1879,6 +1911,11 @@
     ctx.fillStyle = "rgba(219,231,255,.55)";
     ctx.font = "9px ui-monospace, Menlo, Consolas, monospace";
     ctx.fillText(hexShort(node.id), p.x, p.y + r + 24);
+    if ((selected || hover) && node.ipv6) {
+      ctx.fillStyle = "rgba(82,229,255,.9)";
+      ctx.font = "8px ui-monospace, Menlo, Consolas, monospace";
+      ctx.fillText(node.ipv6, p.x, p.y + r + 35, 220);
+    }
     ctx.restore();
   }
 
