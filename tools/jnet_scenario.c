@@ -789,8 +789,8 @@ static scenario_instance *scenario_instance_from_table(lua_State *L, int opts,
 
         if (jnet_node_listen(inst->node, inst->cfg.listen_port, &bound) !=
             JNET_OK) {
-            return luaL_error(L, "[%s] listen failed on port %u", inst->name,
-                              (unsigned)inst->cfg.listen_port), NULL;
+            return luaL_error(L, "[%s] listen failed on port %d", inst->name,
+                              (int)inst->cfg.listen_port), NULL;
         }
         inst->listen_bound = bound;
         inst->listening = 1;
@@ -798,9 +798,9 @@ static scenario_instance *scenario_instance_from_table(lua_State *L, int opts,
     for (i = 0; i < inst->cfg.peer_count; ++i) {
         if (jnet_node_connect(inst->node, inst->cfg.peers[i].host,
                               inst->cfg.peers[i].port) != JNET_OK) {
-            return luaL_error(L, "[%s] connect %s:%u failed", inst->name,
+            return luaL_error(L, "[%s] connect %s:%d failed", inst->name,
                               inst->cfg.peers[i].host,
-                              (unsigned)inst->cfg.peers[i].port), NULL;
+                              (int)inst->cfg.peers[i].port), NULL;
         }
     }
     if (inst->cfg.have_discovery && inst->cfg.discovery) {
@@ -915,8 +915,7 @@ static int l_inst_connect(lua_State *L)
             return luaL_error(L, "connect: bad host:port");
         }
         if (jnet_node_connect(inst->node, host, port) != JNET_OK) {
-            return luaL_error(L, "connect %s:%u failed", host,
-                              (unsigned)port);
+            return luaL_error(L, "connect %s:%d failed", host, (int)port);
         }
     } else {
         lua_Integer port;
@@ -930,8 +929,7 @@ static int l_inst_connect(lua_State *L)
             return luaL_error(L, "connect: port out of range");
         }
         if (jnet_node_connect(inst->node, host, (uint16_t)port) != JNET_OK) {
-            return luaL_error(L, "connect %s:%u failed", host,
-                              (unsigned)port);
+            return luaL_error(L, "connect %s:%d failed", host, (int)port);
         }
     }
     lua_pushboolean(L, 1);
@@ -954,7 +952,7 @@ static int l_inst_listen(lua_State *L)
         return luaL_error(L, "listen: port out of range");
     }
     if (jnet_node_listen(inst->node, (uint16_t)port, &bound) != JNET_OK) {
-        return luaL_error(L, "listen on port %u failed", (unsigned)port);
+        return luaL_error(L, "listen on port %d failed", (int)port);
     }
     inst->listen_bound = bound;
     inst->listening = 1;
