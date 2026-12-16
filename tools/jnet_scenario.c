@@ -397,13 +397,10 @@ static int l_identity_new(lua_State *L)
 /* Instance callbacks                                                  */
 /* ------------------------------------------------------------------ */
 
-static void inst_on_message(void *ctx, const jnet_node_id *src,
-                            const jnet_node_id *dst, const uint8_t *data,
+static void inst_on_payload(scenario_instance *inst,
+                            const jnet_node_id *src, const uint8_t *data,
                             size_t len)
 {
-    scenario_instance *inst = (scenario_instance *)ctx;
-
-    (void)dst;
     if (inst->tun != NULL) {
         scenario_tun_on_message(inst->tun, src, data, len);
     }
@@ -417,6 +414,24 @@ static void inst_on_message(void *ctx, const jnet_node_id *src,
     (void)data;
     (void)len;
 #endif
+}
+
+static void inst_on_message(void *ctx, const jnet_node_id *src,
+                            const jnet_node_id *dst, const uint8_t *data,
+                            size_t len)
+{
+    scenario_instance *inst = (scenario_instance *)ctx;
+
+    (void)dst;
+    inst_on_payload(inst, src, data, len);
+}
+
+static void inst_on_session_message(void *ctx, const jnet_node_id *peer,
+                                    const uint8_t *data, size_t len)
+{
+    scenario_instance *inst = (scenario_instance *)ctx;
+
+    inst_on_payload(inst, peer, data, len);
 }
 
 static void inst_map_peer(scenario_instance *inst, const jnet_node_id *peer)
@@ -752,6 +767,7 @@ static scenario_instance *scenario_instance_from_table(lua_State *L, int opts,
     ncfg.bind_any = (uint8_t)(bind_any ? 1 : 0);
     ncfg.disable_route_ack = 1;
     ncfg.on_message = inst_on_message;
+    ncfg.on_session_message = inst_on_session_message;
     ncfg.on_peer = inst_on_peer;
     ncfg.ctx = inst;
     jnet_tool_config_apply_node(&inst->cfg, &ncfg);

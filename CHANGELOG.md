@@ -36,7 +36,9 @@
 - `jnet -c` теперь поднимает TUN, если в инстансе задан блок `tun`
   (`name`, `mtu`, `install_routes`, `exit*`, `map`/`map4`): открытие TUN,
   маршруты через `ip`, обмен IPv6/IPv4-пакетами и exit-ACL/auth как в
-  `jnet-tun`; нужны `root`/`CAP_NET_ADMIN` (в WSL — `sudo -E`);
+  `jnet-tun`; нужны `root`/`CAP_NET_ADMIN` (в WSL — `sudo -E`); входящий
+  E2E-трафик сценария теперь доставляется через `on_session_message` в TUN и
+  userspace-netstack (ICMPv6/ping через TUN работает);
 - ошибки создания декларативных инстансов в `jnet -c` теперь ловятся
   защищённым `lua_pcall` и печатаются как `scenario: ...`, без Lua panic;
 - discovery: отправка beacon'ов на subnet-broadcast интерфейсов,
