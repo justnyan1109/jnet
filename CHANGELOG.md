@@ -33,6 +33,12 @@
 - удаление пира из live-UI и API: `POST /v1/peers/remove` (`peer` или
   `host`+`port`, опциональный `block` для inbound), кнопка `remove` в списке
   пиров;
+- `jnet -c` теперь поднимает TUN, если в инстансе задан блок `tun`
+  (`name`, `mtu`, `install_routes`, `exit*`, `map`/`map4`): открытие TUN,
+  маршруты через `ip`, обмен IPv6/IPv4-пакетами и exit-ACL/auth как в
+  `jnet-tun`; нужны `root`/`CAP_NET_ADMIN` (в WSL — `sudo -E`);
+- ошибки создания декларативных инстансов в `jnet -c` теперь ловятся
+  защищённым `lua_pcall` и печатаются как `scenario: ...`, без Lua panic;
 - discovery: отправка beacon'ов на subnet-broadcast интерфейсов,
   `--no-discover`/`discovery = false`, примеры на Lua;
 - `JNET_HARDENING=ON`: stack protector, FORTIFY, RELRO/NOW, NX stack,

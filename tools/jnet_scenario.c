@@ -10,6 +10,7 @@
 #include "jnet_scenario.h"
 
 #include "jnet_config.h"
+#include "jnet_scenario_tun.h"
 #include "cli_parse.h"
 
 #include <jnet/jnet.h>
@@ -88,6 +89,7 @@ struct scenario_instance {
     uint16_t listen_bound;
     jnet_discovery *disc;
     jnet_api *api;
+    scenario_tun *tun;
     char api_url[320];
 #ifdef JNET_SCENARIO_NETSTACK
     jnet_netstack *ns;
@@ -109,6 +111,7 @@ struct scenario_state {
     int cli_seconds;
     jnet_time_ms last_maps;
     char instances_file[SCENARIO_MAX_FILE];
+    char error[1024];
     int sim_enabled;
     jnet_socket sim_fd;
     jnet_reactor_handle sim_handle;
@@ -401,6 +404,9 @@ static void inst_on_message(void *ctx, const jnet_node_id *src,
     scenario_instance *inst = (scenario_instance *)ctx;
 
     (void)dst;
+    if (inst->tun != NULL) {
+        scenario_tun_on_message(inst->tun, src, data, len);
+    }
 #ifdef JNET_SCENARIO_NETSTACK
     if (inst->ns != NULL) {
         jnet_netstack_input(inst->ns, data, len, src);
@@ -443,26 +449,32 @@ static void inst_on_peer(void *ctx, const jnet_node_id *peer, int up)
     }
     if (up && peer != NULL) {
         inst_map_peer(inst, peer);
+        if (inst->tun != NULL) {
+            scenario_tun_on_peer(inst->tun, peer, up);
+        }
     }
 }
 
 static void inst_refresh_maps(scenario_instance *inst)
 {
+    if (inst->tun != NULL) {
+        scenario_tun_refresh_maps(inst->tun);
+    }
 #ifdef JNET_SCENARIO_NETSTACK
-    jnet_node_id ids[JNET_NODE_MAX_LINKS];
-    size_t n;
-    size_t i;
+    {
+        jnet_node_id ids[JNET_NODE_MAX_LINKS];
+        size_t n;
+        size_t i;
 
-    if (inst->ns == NULL || inst->node == NULL) {
-        return;
+        if (inst->ns == NULL || inst->node == NULL) {
+            return;
+        }
+        n = jnet_node_known_ids(inst->node, ids,
+                                sizeof(ids) / sizeof(ids[0]));
+        for (i = 0; i < n; ++i) {
+            inst_map_peer(inst, &ids[i]);
+        }
     }
-    n = jnet_node_known_ids(inst->node, ids,
-                            sizeof(ids) / sizeof(ids[0]));
-    for (i = 0; i < n; ++i) {
-        inst_map_peer(inst, &ids[i]);
-    }
-#else
-    (void)inst;
 #endif
 }
 
@@ -576,6 +588,10 @@ static void scenario_instance_destroy(scenario_instance *inst)
     }
     if (inst->api != NULL) {
         jnet_api_destroy(inst->api);
+    }
+    if (inst->tun != NULL) {
+        scenario_tun_destroy(inst->tun);
+        inst->tun = NULL;
     }
     if (inst->node != NULL) {
         jnet_node_destroy(inst->node);
@@ -787,6 +803,14 @@ static scenario_instance *scenario_instance_from_table(lua_State *L, int opts,
         }
         printf("[%s] discovery=on udp=%u\n", inst->name,
                (unsigned)JNET_DISCOVERY_PORT);
+    }
+    if (scenario_tun_configured(&inst->cfg)) {
+        inst->tun = scenario_tun_start(
+            st->reactor, inst->node, &inst->cfg, &inst->self,
+            inst->self_ipv6, inst->have_ipv6, inst->name, err, sizeof(err));
+        if (inst->tun == NULL) {
+            return luaL_error(L, "[%s] %s", inst->name, err), NULL;
+        }
     }
     if (inst->cfg.have_socks && inst->cfg.socks_port != 0) {
         if (!scenario_start_socks(inst, inst->cfg.socks_host,
@@ -1682,6 +1706,9 @@ static void scenario_run_loop(scenario_state *st, int seconds)
                 jnet_socks_poll(inst->socks[i]);
             }
 #endif
+            if (inst->tun != NULL) {
+                scenario_tun_poll(inst->tun);
+            }
         }
         if (st->last_maps == 0 || now - st->last_maps >= 100u) {
             st->last_maps = now;
@@ -1794,6 +1821,50 @@ static void scenario_register_lua(lua_State *L)
     lua_setglobal(L, "jnet");
 }
 
+static int l_instance_create_call(lua_State *L)
+{
+    char name[SCENARIO_MAX_NAME];
+    const char *forced = NULL;
+
+    if (lua_isstring(L, 2)) {
+        snprintf(name, sizeof(name), "%.*s", (int)sizeof(name) - 1,
+                 lua_tostring(L, 2));
+        forced = name;
+    }
+    lua_settop(L, 1);
+    (void)scenario_instance_from_table(L, 1, forced);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+/* Declarative configs are instantiated from C after the script's pcall has
+ * returned, so errors must be caught with a protected call instead of
+ * letting luaL_error() long-jump unprotected. */
+static int scenario_instance_protected(lua_State *L, int opts,
+                                       const char *forced_name)
+{
+    int base = lua_gettop(L);
+    const char *msg;
+
+    opts = lua_absindex(L, opts);
+    lua_pushcfunction(L, l_instance_create_call);
+    lua_pushvalue(L, opts);
+    if (forced_name != NULL && forced_name[0] != '\0') {
+        lua_pushstring(L, forced_name);
+    } else {
+        lua_pushnil(L);
+    }
+    if (lua_pcall(L, 2, 1, 0) != LUA_OK) {
+        msg = lua_tostring(L, -1);
+        snprintf(g_state->error, sizeof(g_state->error), "%s",
+                 msg != NULL ? msg : "instance create failed");
+        lua_settop(L, base);
+        return 0;
+    }
+    lua_settop(L, base);
+    return 1;
+}
+
 static int scenario_create_instances_table(lua_State *L, int list)
 {
     lua_Integer n;
@@ -1807,10 +1878,14 @@ static int scenario_create_instances_table(lua_State *L, int list)
             lua_rawgeti(L, abs_list, i);
             if (!lua_istable(L, -1)) {
                 lua_pop(L, 1);
-                return luaL_error(L, "instances[%u] must be a table",
-                                  (unsigned)i);
+                snprintf(g_state->error, sizeof(g_state->error),
+                         "instances[%u] must be a table", (unsigned)i);
+                return 0;
             }
-            (void)scenario_instance_from_table(L, lua_gettop(L), NULL);
+            if (!scenario_instance_protected(L, lua_gettop(L), NULL)) {
+                lua_pop(L, 1);
+                return 0;
+            }
             lua_pop(L, 1);
         }
         return 1;
@@ -1821,11 +1896,15 @@ static int scenario_create_instances_table(lua_State *L, int list)
 
         if (lua_type(L, -2) != LUA_TSTRING || !lua_istable(L, -1)) {
             lua_pop(L, 2);
-            return luaL_error(L,
-                              "instances must be a list or a map of tables");
+            snprintf(g_state->error, sizeof(g_state->error),
+                     "instances must be a list or a map of tables");
+            return 0;
         }
         key = lua_tostring(L, -2);
-        (void)scenario_instance_from_table(L, lua_gettop(L), key);
+        if (!scenario_instance_protected(L, lua_gettop(L), key)) {
+            lua_pop(L, 2);
+            return 0;
+        }
         lua_pop(L, 1);
     }
     return 1;
@@ -1874,7 +1953,7 @@ static int scenario_create_declarative(lua_State *L, int table)
     }
     lua_pop(L, 1);
     if (g_state->instance_count == 0) {
-        (void)scenario_instance_from_table(L, t, NULL);
+        (void)scenario_instance_protected(L, t, NULL);
     }
     return 1;
 }
@@ -1920,7 +1999,10 @@ static void scenario_load_global_instances(lua_State *L)
 
             if (strcmp(key, "_G") != 0 && strcmp(key, "jnet") != 0 &&
                 scenario_looks_like_instance(L, lua_gettop(L))) {
-                (void)scenario_instance_from_table(L, lua_gettop(L), key);
+                if (!scenario_instance_protected(L, lua_gettop(L), key)) {
+                    lua_pop(L, 2);
+                    return;
+                }
             }
         }
         lua_pop(L, 1);
@@ -2026,6 +2108,14 @@ int jnet_scenario_run(int argc, char **argv)
     }
     if (st.instance_count == 0) {
         scenario_load_global_instances(L);
+    }
+    if (st.error[0] != '\0') {
+        fprintf(stderr, "scenario: %s\n", st.error);
+        lua_close(L);
+        st.L = NULL;
+        g_state = NULL;
+        scenario_state_destroy(&st);
+        return 1;
     }
     lua_close(L);
     st.L = NULL;

@@ -17,11 +17,21 @@
 
 ## `jnet` пишет `tun open failed`
 
-Нужны права:
+Нужны права `root`/`CAP_NET_ADMIN`. Для `jnet tun`:
 
 ```sh
 sudo ./build-linux/jnet tun --listen 7500 --tun jnet0
 ```
+
+Для Lua-сценария `jnet -c` с блоком `tun`:
+
+```sh
+sudo -E ./build-linux/jnet -c config.lua
+```
+
+`-E` сохраняет переменные окружения (например, `JNET_PASSPHRASE`). Для
+`install_routes = true` также нужна утилита `ip` и права на изменение
+маршрутов.
 
 На Windows:
 

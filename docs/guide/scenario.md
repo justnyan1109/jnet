@@ -59,8 +59,28 @@ print(id:hex(), id:node(), id:ipv6(), id:path())
 - `bind_any` — слушать на всех интерфейсах (по умолчанию `true`; для
   loopback-сценариев ставьте `false`).
 
-Поле `tun` принимается для совместимости схемы, но TUN сценарий пока не
-создаёт (для TUN используйте `jnet tun`/`jnet-daemon`).
+Если в таблице инстанса задан блок `tun` (`name`, `mtu`, `install_routes`,
+`exit`, `exit_secret`, `exit_allow`, `exit_deny`, а также `map`/`map4`),
+сценарий открывает TUN-устройство, поднимает маршрут (на POSIX при
+`install_routes = true`, через `ip`) и гоняет IPv6/IPv4-пакеты между TUN и
+узлом — так же, как `jnet tun`. Для открытия TUN нужны права
+`root`/`CAP_NET_ADMIN`: в WSL запускайте с `sudo` (и сохраняйте окружение,
+если нужен `JNET_PASSPHRASE`, например `sudo -E ./build-linux/jnet -c config.lua`).
+При нехватке прав сценарий завершается ошибкой
+`tun open failed (needs root/CAP_NET_ADMIN)`. На Windows нужен запуск от
+администратора и `wintun.dll` рядом с `jnet.exe`.
+
+```lua
+tun = {
+  name = "jnet0",
+  mtu = 65000,
+  install_routes = true,
+  -- exit = "<64-hex-exit-node-id>",
+  -- exit_secret = "long-random-secret",
+  -- exit_allow = { "<64-hex-client-id>" },
+  -- exit_deny = { "<64-hex-bad-id>" },
+}
+```
 
 ```lua
 local node = jnet.instance{
