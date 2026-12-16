@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(jnet VERSION 0.3.3 LANGUAGES C)
+project(jnet VERSION 0.3.4 LANGUAGES C)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     # Debug builds are not needed for the normal test/bench loop and are

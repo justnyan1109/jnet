@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.4 — 2026-12-16
 
 - TUN: общий data plane вынесен в `tools/jnet_tun_plane.c/.h` для `jnet-tun`
   и `jnet -c` — map/exit-auth/ACL/очередь записи/дренаж теперь в одном месте,
