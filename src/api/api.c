@@ -70,10 +70,7 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
                       "{\"ok\":false,\"error\":\"bad request line\"}");
         } else if (strcmp(method, "OPTIONS") == 0) {
             api_reply_type(conn, 204, "No Content", "text/plain", "");
-        } else if (!api_token_ok(api, conn->req) &&
-                   !(strcmp(method, "GET") == 0 &&
-                     (strcmp(target, "/") == 0 ||
-                      strncmp(target, "/ui", 3u) == 0))) {
+        } else if (!api_token_ok(api, conn->req)) {
             api_reply(conn, 401, "Unauthorized",
                       "{\"ok\":false,\"error\":\"unauthorized\"}");
         } else {

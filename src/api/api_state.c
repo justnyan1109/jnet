@@ -622,10 +622,7 @@ void api_handle_get(jnet_api *api, api_conn *conn, const char *path,
     const char *content_type = "application/json";
     int ok = 0;
 
-    if (strcmp(path, "/") == 0 || strcmp(path, "/ui") == 0) {
-        ok = api_dashboard(body, sizeof(body));
-        content_type = "text/html; charset=utf-8";
-    } else if (strcmp(path, "/v1/health") == 0) {
+    if (strcmp(path, "/v1/health") == 0) {
         snprintf(body, sizeof(body), "{\"ok\":true,\"role\":\"%s\"}\n",
                  api->role);
         ok = 1;

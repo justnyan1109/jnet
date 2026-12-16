@@ -88,7 +88,7 @@ jnet не является готовым мессенджером, VPN или �
 - JSON-конфиг, `jnet config gen` / `jnet -genconf` и локальный HTTP/Unix API;
 - локальный поиск пиров в LAN по UDP-маячку (`--discover`);
 - `/v1/routes`, `/v1/streams`, транспортные и потоковые метрики;
-- панель `jnet Access`;
+- отдельная live-симуляция `jnet-sim` (API без HTML-фронтенда);
 - интерактивная карта `jnet-sim` с пакетами и live-параметрами;
 - exit-узел с allow/deny-списками и общим секретом;
 - `jnet`, `jnet-stack`, `jnet-socks`, `jnet-mesh`;
@@ -161,10 +161,12 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
 
 ```sh
 ./build-linux/jnetctl --http 127.0.0.1:7600 status
-curl -s http://127.0.0.1:7600/
+curl -s http://127.0.0.1:7600/v1/status
 ```
 
-Панель `jnet Access` открывается по адресу `http://127.0.0.1:7600/`.
+Live-визуализация запускается отдельно: `jnet sim` (или `jnet-sim`) и
+открыть `http://127.0.0.1:7600`; список инстансов из `jnet -c config.lua`
+подхватывается автоматически через `jnet-instances.json`.
 
 ## Использование как библиотеки
 

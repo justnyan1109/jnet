@@ -141,6 +141,28 @@ int main(void)
         response, sizeof(response), &len));
     CHECK(response_has(response, "401"));
 
+    /* No HTML frontend: / and /ui are not served (404 with auth, 401 without). */
+    CHECK(http_request(
+        reactor, port,
+        "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Connection: close\r\n\r\n",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "401"));
+    CHECK(http_request(
+        reactor, port,
+        "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Authorization: Bearer secret\r\nConnection: close\r\n\r\n",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "404"));
+    CHECK(response_has(response, "application/json"));
+    CHECK(!response_has(response, "<html"));
+    CHECK(http_request(
+        reactor, port,
+        "GET /ui HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Authorization: Bearer secret\r\nConnection: close\r\n\r\n",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "404"));
+
     /* Valid token from a non-browser client: 200. */
     CHECK(http_request(
         reactor, port,

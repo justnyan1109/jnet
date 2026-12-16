@@ -164,6 +164,17 @@
   body.live #speedMeta { display: none; }
   #liveCard { display: none; }
   body.live #liveCard { display: block; }
+  #livePeersCard { display: none; }
+  body.live #livePeersCard { display: block; }
+  #livePeersList { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; max-height: 280px; overflow-y: auto; }
+  .peer-row { border: 1px solid var(--line); border-radius: 9px; padding: 7px 8px; background: rgba(12,20,40,.45); }
+  .peer-head { display: flex; align-items: center; gap: 7px; font-family: var(--mono); font-size: 11px; }
+  .peer-badge { margin-left: auto; padding: 1px 7px; border-radius: 999px; font-size: 9px; border: 1px solid var(--line); }
+  .peer-badge.alive { color: var(--green); border-color: rgba(85,242,168,.45); background: rgba(85,242,168,.08); }
+  .peer-badge.dead { color: var(--red); border-color: rgba(255,107,138,.45); background: rgba(255,107,138,.08); }
+  .node-dot.dead { background: var(--red); box-shadow: 0 0 8px rgba(255,107,138,.7); }
+  .peer-meta, .peer-traffic { margin-top: 3px; color: var(--muted); font-family: var(--mono); font-size: 10px; }
+  .peer-traffic { color: var(--text); }
   .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; }
   .legend span { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 10px; }
   .legend i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; box-shadow: 0 0 8px currentColor; }
@@ -361,6 +372,19 @@
       <div class="kv" id="liveInfo"></div>
     </section>
 
+    <section class="panel card" id="livePeersCard">
+      <h2>Peers</h2>
+      <div class="row">
+        <select id="liveTarget" class="grow" title="instance"></select>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <input id="livePeerHost" class="grow" placeholder="host" size="10">
+        <input id="livePeerPort" placeholder="port" size="6">
+        <button id="liveAddPeer" class="primary" title="POST /v1/peers">+ peer</button>
+      </div>
+      <div id="livePeersList"><div class="empty">no peers</div></div>
+    </section>
+
     <section class="panel card" id="packetColorsCard">
       <h2>Packet colors</h2>
       <div class="legend" id="legend"></div>
@@ -401,8 +425,8 @@
     <div class="stats">
       <div class="stat"><span>nodes</span><b id="stNodes">0</b></div>
       <div class="stat"><span>links</span><b id="stLinks">0</b></div>
-      <div class="stat"><span>packets</span><b id="stPackets">0</b></div>
-      <div class="stat"><span>delivered</span><b id="stDelivered">0</b></div>
+      <div class="stat"><span id="stPacketsLabel">packets</span><b id="stPackets">0</b></div>
+      <div class="stat"><span id="stDeliveredLabel">delivered</span><b id="stDelivered">0</b></div>
       <div class="stat"><span>dropped</span><b id="stDropped">0</b></div>
       <div class="stat"><span>lookups</span><b id="stLookups">0</b></div>
     </div>
@@ -427,7 +451,7 @@
 <div class="ctx-menu" id="ctxMenu"></div>
 
 <script>
-(() => {
+(async () => {
   "use strict";
 
   const $ = (id) => document.getElementById(id);
@@ -440,9 +464,10 @@
     algo: "ironwood", crypto: "hybrid", autoTraffic: false, linkMode: false,
     lastStateAt: 0, connected: false, hover: null, drag: null,
     live: false, liveBase: "", liveBases: [], liveTokens: [], liveSince: [],
+    liveNames: [], livePeers: [],
     selfId: "", selfIndex: -1,
     rootIndex: null, lastRootLog: 0, routes: [],
-    liveStats: { sent: 0, delivered: 0, lookups: 0 },
+    liveStats: { sentBytes: 0, deliveredBytes: 0, lookups: 0 },
   };
 
   const PACKET_TYPES = {
@@ -475,6 +500,15 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const lerp = (a, b, t) => a + (b - a) * t;
   const fmtPct = (ppm) => (ppm / 10000).toFixed(1) + "%";
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return Math.round(n) + " B";
+    const units = ["KB", "MB", "GB", "TB"];
+    let u = -1;
+    do { n /= 1024; ++u; } while (n >= 1024 && u < units.length - 1);
+    const digits = n >= 100 ? 0 : n >= 10 ? 1 : 2;
+    return n.toFixed(digits) + " " + units[u];
+  }
 
   function toast(message, isError = false) {
     const el = $("toast");
@@ -693,14 +727,15 @@
     $("algoText").textContent = state.algo;
     $("stNodes").textContent = state.nodes.length;
     $("stLinks").textContent = state.links.length;
+    $("stPacketsLabel").textContent = state.live ? "traffic" : "packets";
     $("stPackets").textContent = state.live
-      ? state.liveStats.sent
+      ? fmtBytes(state.liveStats.sentBytes)
       : (state.stats.enqueued ?? 0);
     $("stDelivered").textContent = state.live
-      ? state.liveStats.delivered
+      ? fmtBytes(state.liveStats.deliveredBytes)
       : (state.stats.delivered ?? 0);
     $("stDropped").textContent = state.live
-      ? 0
+      ? "-"
       : (state.stats.dropped ?? 0);
     $("stLookups").textContent = state.live
       ? state.liveStats.lookups
@@ -728,6 +763,50 @@
     renderNodeList();
     renderInspector();
     renderLiveInfo();
+    renderLivePeers();
+  }
+
+  function renderLivePeers() {
+    const box = $("livePeersList");
+    if (!box) return;
+    if (!state.live) { box.innerHTML = ""; return; }
+    box.innerHTML = "";
+    const list = state.livePeers || [];
+    if (!list.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "no peers";
+      box.appendChild(empty);
+      return;
+    }
+    for (const p of list) {
+      const alive = !!p.up && (p.last_rx_ms === undefined ||
+                               p.last_rx_ms <= 30000);
+      const row = document.createElement("div");
+      row.className = "peer-row";
+      const head = document.createElement("div");
+      head.className = "peer-head";
+      const dot = document.createElement("span");
+      dot.className = "node-dot" + (alive ? "" : " dead");
+      const label = document.createElement("span");
+      label.textContent = (p.instance ? p.instance + " · " : "") +
+        hexShort(p.id);
+      const badge = document.createElement("span");
+      badge.className = "peer-badge " + (alive ? "alive" : "dead");
+      badge.textContent = alive ? "alive" : "dead";
+      head.append(dot, label, badge);
+      const meta = document.createElement("div");
+      meta.className = "peer-meta";
+      meta.textContent = `link ${p.link} · ${p.up ? "up" : "down"} · ` +
+        `${p.session ? "session" : "no session"} · ` +
+        `${p.transport || "?"} · rtt ${p.rtt_ms ?? 0} ms`;
+      const traffic = document.createElement("div");
+      traffic.className = "peer-traffic";
+      traffic.textContent = `↑ ${fmtBytes(p.bytes_sent)}   ` +
+        `↓ ${fmtBytes(p.bytes_received)}`;
+      row.append(head, meta, traffic);
+      box.appendChild(row);
+    }
   }
 
   function renderLiveInfo() {
@@ -740,7 +819,10 @@
     const routing = cfg.routing === 0 ? "tree + DHT"
       : cfg.routing === 1 ? "tree + flood" : "ironwood";
     const node = state.selfId ? hexShort(state.selfId) : "?";
-    box.innerHTML = `<span>node</span><b>${node}</b>
+    const names = (state.liveNames && state.liveNames.length)
+      ? state.liveNames.join(", ") : node;
+    box.innerHTML = `<span>instances</span><b>${names}</b>
+      <span>node</span><b>${node}</b>
       <span>routing</span><b>${routing}</b>
       <span>transport</span><b>${cfg.transport || "?"}</b>
       <span>kem</span><b>${cfg.kem || "?"}</b>
@@ -778,6 +860,35 @@
     }).filter((entry) => entry.base);
   }
 
+  function enableLiveEntries(entries, source) {
+    if (!entries.length) return false;
+    const bases = entries.map((entry) => entry.base.replace(/\/$/, ""));
+    state.live = true;
+    state.liveBases = bases;
+    state.liveTokens = entries.map((entry) => entry.token || "");
+    state.liveNames = entries.map((entry, i) =>
+      entry.name || entry.node_id || bases[i]);
+    state.liveBase = bases[0];
+    state.liveSince = bases.map(() => 0);
+    state.liveStats = { sentBytes: 0, deliveredBytes: 0, lookups: 0 };
+    state.selection.clear();
+    state.selected = null;
+    state.packets = [];
+    const target = $("liveTarget");
+    target.innerHTML = "";
+    entries.forEach((entry, i) => {
+      const opt = document.createElement("option");
+      opt.value = String(i);
+      opt.textContent = (entry.name || bases[i]) + " @ " + bases[i];
+      target.appendChild(opt);
+    });
+    $("liveBtn").classList.add("active");
+    const label = entries.map((entry, i) =>
+      (entry.name ? entry.name + " @ " : "") + bases[i]).join(", ");
+    log("system", `live API${source ? " (" + source + ")" : ""}   ${label}`);
+    return true;
+  }
+
   async function apiAbs(url, body, token) {
     const headers = {};
     if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -800,12 +911,22 @@
   async function refreshLive() {
     const base = state.liveBase.replace(/\/$/, "");
     const token = state.liveTokens[0] || "";
-    const [map, peers, ident, cfg] = await Promise.all([
+    const [map, ident, cfg] = await Promise.all([
       apiAbs(base + "/v1/map?limit=512", undefined, token),
-      apiAbs(base + "/v1/peers", undefined, token).catch(() => ({ peers: [] })),
       apiAbs(base + "/v1/identity", undefined, token).catch(() => ({ node_id: "" })),
       apiAbs(base + "/v1/config", undefined, token).catch(() => ({})),
     ]);
+    const peerLists = await Promise.all(state.liveBases.map((b, i) =>
+      apiAbs(b + "/v1/peers", undefined, state.liveTokens[i] || "")
+        .catch(() => ({ peers: [] }))));
+    const peers = peerLists[0] || { peers: [] };
+    state.livePeers = [];
+    peerLists.forEach((data, i) => {
+      for (const p of (data.peers || [])) {
+        state.livePeers.push(Object.assign({}, p,
+          { instance: state.liveNames[i] || state.liveBases[i] }));
+      }
+    });
     state.liveConfig = cfg;
     state.selfId = ident.node_id || "";
     const entries = map.map || [];
@@ -938,17 +1059,20 @@
     switch (ev.type) {
       case "send":
         ++state.liveStats.sent;
+        state.liveStats.sentBytes += ev.len || 0;
         highlightPath(pathBetween(src, dst), "#52e5ff", 3200);
         animatePath(pathBetween(src, dst), "#52e5ff", ev.len);
         break;
       case "link_send":
       case "link_recv":
         ++state.liveStats.sent;
+        state.liveStats.sentBytes += ev.len || 0;
         animatePath(pathBetween(src, dst),
                     packetStyle(ev.pkt).color, ev.len);
         break;
       case "deliver":
         ++state.liveStats.delivered;
+        state.liveStats.deliveredBytes += ev.len || 0;
         flash(dst >= 0 ? dst : src);
         if (src >= 0 && dst >= 0) {
           animatePath(pathBetween(src, dst), "#55f2a8", ev.len);
@@ -1377,6 +1501,28 @@
   }, 1400);
   $("sendSelected").onclick = sendSelected;
   $("clearLog").onclick = () => { $("console").innerHTML = ""; };
+  $("liveAddPeer").onclick = async () => {
+    if (!state.live) return;
+    const host = $("livePeerHost").value.trim();
+    const port = Number($("livePeerPort").value);
+    if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
+      return toast("peer host and port required", true);
+    }
+    const idx = Number($("liveTarget").value) || 0;
+    const base = state.liveBases[idx];
+    if (!base) return;
+    try {
+      await apiAbs(base + "/v1/peers", { host, port },
+                   state.liveTokens[idx] || "");
+      log("system", `add peer   ${host}:${port} -> ` +
+          (state.liveNames[idx] || base));
+      toast("peer added");
+      $("livePeerPort").value = "";
+      await refresh();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  };
   $("liveBtn").onclick = async () => {
     if (state.live) {
       state.live = false;
@@ -1384,6 +1530,8 @@
       state.liveBases = [];
       state.liveTokens = [];
       state.liveSince = [];
+      state.liveNames = [];
+      state.livePeers = [];
       $("liveBtn").classList.remove("active");
       $("algoText").textContent = state.algo;
       log("system", "sim mode");
@@ -1396,18 +1544,7 @@
     if (!text) return;
     const entries = parseLiveBases(text);
     if (!entries.length) return;
-    const bases = entries.map((entry) => entry.base);
-    state.live = true;
-    state.liveBases = bases;
-    state.liveTokens = entries.map((entry) => entry.token);
-    state.liveBase = bases[0];
-    state.liveSince = bases.map(() => 0);
-    state.liveStats = { sent: 0, delivered: 0, lookups: 0 };
-    state.selection.clear();
-    state.selected = null;
-    state.packets = [];
-    $("liveBtn").classList.add("active");
-    log("system", `live API   ${bases.join(", ")}`);
+    enableLiveEntries(entries, "manual");
     await refresh();
   };
   $("algo").onchange = () => {
@@ -1843,16 +1980,22 @@
   }
   const liveParam = new URLSearchParams(location.search).get("live");
   if (liveParam) {
-    const entries = parseLiveBases(liveParam);
-    const bases = entries.map((entry) => entry.base);
-    state.live = bases.length !== 0;
-    state.liveBases = bases;
-    state.liveTokens = entries.map((entry) => entry.token);
-    state.liveBase = bases[0] || "";
-    state.liveSince = bases.map(() => 0);
-    state.liveStats = { sent: 0, delivered: 0, lookups: 0 };
-    $("liveBtn").classList.add("active");
-    log("system", `live API   ${bases.join(", ")}`);
+    enableLiveEntries(parseLiveBases(liveParam), "url");
+  } else {
+    try {
+      const res = await fetch("/api/live", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        const entries = (data.instances || [])
+          .filter((x) => x && x.url)
+          .map((x) => ({
+            base: String(x.url),
+            token: x.token || "",
+            name: x.name || x.node_id || "",
+          }));
+        if (entries.length) enableLiveEntries(entries, "instances file");
+      }
+    } catch (_) { /* registry may not exist yet */ }
   }
   log("system", "jnet-sim connected");
   log("system", "add nodes, connect them, then ping");

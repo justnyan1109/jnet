@@ -10,6 +10,11 @@ jnet -c scenario.lua --seconds 30
 jnet --scenario scenario.lua --seconds 0
 ```
 
+`jnet -c` также пишет список инстансов с HTTP API в `jnet-instances.json`
+(или путь из `--instances-file PATH` / `JNET_INSTANCES_FILE`); отдельный
+процесс `jnet sim` / `jnet-sim` читает его и автоматически открывает live-карту
+всех инстансов. Сами инстансы симуляцию не запускают.
+
 Сценарий не запускает внешние бинарники (`jnet-daemon`, `jnet-stack` и т.д.):
 он создаёт узлы, identity, SOCKS-прокси и API в одном процессе и обслуживает
 их общим event loop. Несколько инстансов живут одновременно.

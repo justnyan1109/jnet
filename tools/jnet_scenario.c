@@ -32,6 +32,7 @@
 #include <winsock2.h>
 #include <windows.h>
 #else
+#include <sys/stat.h>
 #include <time.h>
 #endif
 
@@ -73,6 +74,7 @@ struct scenario_instance {
     uint16_t listen_bound;
     jnet_discovery *disc;
     jnet_api *api;
+    char api_url[320];
 #ifdef JNET_SCENARIO_NETSTACK
     jnet_netstack *ns;
     jnet_socks **socks;
@@ -92,6 +94,7 @@ struct scenario_state {
     int have_cli_seconds;
     int cli_seconds;
     jnet_time_ms last_maps;
+    char instances_file[SCENARIO_MAX_FILE];
 };
 
 static scenario_state *g_state;
@@ -768,6 +771,8 @@ static scenario_instance *scenario_instance_from_table(lua_State *L, int opts,
             return luaL_error(L, "[%s] API listen failed", inst->name), NULL;
         }
         if (inst->cfg.have_api_http) {
+            snprintf(inst->api_url, sizeof(inst->api_url),
+                     "http://127.0.0.1:%u", (unsigned)bound);
             printf("[%s] api=http=%s:%u\n", inst->name, acfg.http_host,
                    (unsigned)bound);
         }
@@ -998,6 +1003,101 @@ static int l_jnet_env(lua_State *L)
 /* Event loop                                                          */
 /* ------------------------------------------------------------------ */
 
+static void scenario_json_string(FILE *fp, const char *s)
+{
+    const unsigned char *p = (const unsigned char *)(s != NULL ? s : "");
+
+    fputc('"', fp);
+    while (*p != '\0') {
+        unsigned char c = *p++;
+
+        if (c == '"' || c == '\\') {
+            fputc('\\', fp);
+            fputc((int)c, fp);
+        } else if (c == '\n') {
+            fputs("\\n", fp);
+        } else if (c == '\r') {
+            fputs("\\r", fp);
+        } else if (c == '\t') {
+            fputs("\\t", fp);
+        } else if (c < 0x20u) {
+            fprintf(fp, "\\u%04x", (unsigned)c);
+        } else {
+            fputc((int)c, fp);
+        }
+    }
+    fputc('"', fp);
+}
+
+/* Write the list of scenario instances that expose an HTTP API. jnet-sim
+ * reads this file automatically to enter multi-node live mode. */
+static size_t scenario_write_instances(scenario_state *st)
+{
+    FILE *fp;
+    scenario_instance *inst;
+    size_t count = 0;
+
+    if (st->instances_file[0] == '\0') {
+        return 0;
+    }
+    fp = fopen(st->instances_file, "wb");
+    if (fp == NULL) {
+        fprintf(stderr, "scenario: cannot write instances file %s\n",
+                st->instances_file);
+        return 0;
+    }
+    fputs("{\"ok\":true,\"version\":1,\"instances\":[\n", fp);
+    for (inst = st->instances; inst != NULL; inst = inst->next) {
+        char idhex[65];
+        char ipv6[64] = "";
+
+        if (inst->api_url[0] == '\0') {
+            continue;
+        }
+        scenario_id_hex(&inst->self, idhex);
+        if (inst->have_ipv6) {
+            (void)jnet_address_ipv6_format(inst->self_ipv6, ipv6,
+                                           sizeof(ipv6));
+        }
+        if (count != 0) {
+            fputs(",\n", fp);
+        }
+        fputs("{\"name\":", fp);
+        scenario_json_string(fp, inst->name);
+        fputs(",\"node_id\":", fp);
+        scenario_json_string(fp, idhex);
+        fputs(",\"ipv6\":", fp);
+        scenario_json_string(fp, ipv6);
+        fputs(",\"url\":", fp);
+        scenario_json_string(fp, inst->api_url);
+        fputs(",\"token\":", fp);
+        scenario_json_string(fp, inst->cfg.api_token);
+        fputc('}', fp);
+        ++count;
+    }
+    fputs("\n]}\n", fp);
+    if (fclose(fp) != 0) {
+        fprintf(stderr, "scenario: cannot write instances file %s\n",
+                st->instances_file);
+        return 0;
+    }
+#ifndef _WIN32
+    (void)chmod(st->instances_file, 0600);
+#endif
+    return count;
+}
+
+static void scenario_prepare_instances(scenario_state *st)
+{
+    size_t count = scenario_write_instances(st);
+
+    if (count > 0) {
+        printf("[scenario] live instances (%u) -> %s\n", (unsigned)count,
+               st->instances_file);
+        fflush(stdout);
+    }
+}
+
 static void scenario_run_loop(scenario_state *st, int seconds)
 {
     jnet_time_ms start = scenario_now_ms();
@@ -1072,6 +1172,7 @@ static int l_run(lua_State *L)
         }
     }
     st->ran = 1;
+    scenario_prepare_instances(st);
     scenario_run_loop(st, seconds);
     lua_pushboolean(L, 1);
     return 1;
@@ -1272,8 +1373,8 @@ static void scenario_load_global_instances(lua_State *L)
 static void usage(const char *prog)
 {
     fprintf(stderr,
-            "usage: %s -c CONFIG.lua [--seconds N]\n"
-            "       %s CONFIG.lua [--seconds N]\n",
+            "usage: %s -c CONFIG.lua [--seconds N] [--instances-file PATH]\n"
+            "       %s CONFIG.lua [--seconds N] [--instances-file PATH]\n",
             prog, prog);
 }
 
@@ -1282,15 +1383,25 @@ int jnet_scenario_run(int argc, char **argv)
     scenario_state st;
     const char *config_path = NULL;
     const char *err_msg = NULL;
+    const char *env_file;
     lua_State *L;
     int status = 1;
     int i;
 
     memset(&st, 0, sizeof(st));
+    env_file = getenv("JNET_INSTANCES_FILE");
+    snprintf(st.instances_file, sizeof(st.instances_file), "%s",
+             env_file != NULL && env_file[0] != '\0'
+                 ? env_file
+                 : "jnet-instances.json");
     for (i = 0; i < argc; ++i) {
         if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc) {
             st.cli_seconds = cli_int("--seconds", argv[++i], 0, 31536000);
             st.have_cli_seconds = 1;
+        } else if (strcmp(argv[i], "--instances-file") == 0 &&
+                   i + 1 < argc) {
+            snprintf(st.instances_file, sizeof(st.instances_file), "%s",
+                     argv[++i]);
         } else if (argv[i][0] == '-') {
             fprintf(stderr, "scenario: unknown option %s\n", argv[i]);
             usage("jnet");
@@ -1362,6 +1473,7 @@ int jnet_scenario_run(int argc, char **argv)
         int seconds = st.have_cli_seconds ? st.cli_seconds
                                           : st.default_seconds;
 
+        scenario_prepare_instances(&st);
         scenario_run_loop(&st, seconds);
     }
     scenario_state_destroy(&st);

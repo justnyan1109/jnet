@@ -45,6 +45,7 @@ static void usage(const char *prog)
         "  stack          run the userspace TCP/IP and SOCKS5 node\n"
         "  socks          run the SOCKS tool\n"
         "  ctl            run the local API client\n"
+        "  sim            run standalone simulator/live UI (jnet-sim)\n"
         "  mesh           run the demo mesh tool\n"
         "  node           run the minimal node example\n"
         "  identity       create or show an identity file\n"
@@ -487,6 +488,9 @@ int main(int argc, char **argv)
     }
     if (strcmp(command, "ctl") == 0) {
         return run_child(argv[0], "jnetctl", &argv[2], argc - 2);
+    }
+    if (strcmp(command, "sim") == 0) {
+        return run_child(argv[0], "jnet-sim", &argv[2], argc - 2);
     }
     if (strcmp(command, "mesh") == 0) {
         return run_child(argv[0], "jnet-mesh", &argv[2], argc - 2);

@@ -59,7 +59,6 @@ int api_parse_id(const char *text, jnet_node_id *id);
 const char *api_transport_name(jnet_transport_kind kind);
 const char *api_route_stat_name(jnet_route_stat stat);
 int api_metrics(const jnet_api *api, char *body, size_t cap);
-int api_dashboard(char *body, size_t cap);
 void api_handle_get(jnet_api *api, api_conn *conn, const char *path,
                     const char *query);
 void api_handle_post(jnet_api *api, api_conn *conn, const char *path,

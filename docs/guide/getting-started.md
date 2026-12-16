@@ -75,7 +75,9 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
 {"ok":true,"role":"stack","node_id":"...","peers":0,"sessions":0,"uptime_s":3}
 ```
 
-Панель: `http://127.0.0.1:7600/`.
+Live-визуализация запускается отдельно: `jnet sim` (или `jnet-sim`), затем
+открыть `http://127.0.0.1:7600`; список live-инстансов подхватывается из
+`jnet-instances.json` автоматически.
 
 ## 3. Запустить TUN
 

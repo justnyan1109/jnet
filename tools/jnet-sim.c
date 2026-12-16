@@ -56,6 +56,7 @@ struct sim_state {
     jnet_time_ms crypto_delay_ms;
     size_t crypto_overhead;
     char web_root[512];
+    char instances_file[512];
     jnet_socket http_fd;
     jnet_reactor_handle http_handle;
     uint16_t http_port;
@@ -485,6 +486,21 @@ static void serve_static(sim_state *st, http_conn *conn, const char *path)
         return;
     }
     http_reply_raw(conn, 200, "OK", mime_type(file), body, len);
+    free(body);
+}
+
+static void serve_live_instances(sim_state *st, http_conn *conn)
+{
+    char *body = NULL;
+    size_t len = 0;
+
+    if (!read_file(st->instances_file, &body, &len)) {
+        http_reply(conn, 200, "OK", "application/json; charset=utf-8",
+                   "{\"ok\":true,\"version\":1,\"instances\":[]}\n");
+        return;
+    }
+    http_reply_raw(conn, 200, "OK", "application/json; charset=utf-8", body,
+                   len);
     free(body);
 }
 
@@ -935,7 +951,9 @@ static void http_dispatch(sim_state *st, http_conn *conn, const char *method,
         http_reply(conn, 204, "No Content", "text/plain", "");
         return;
     }
-    if (strcmp(path, "/api/state") == 0) {
+    if (strcmp(path, "/api/live") == 0 && strcmp(method, "GET") == 0) {
+        serve_live_instances(st, conn);
+    } else if (strcmp(path, "/api/state") == 0) {
         handle_state(st, conn);
     } else if (strcmp(path, "/api/events") == 0 ||
                strncmp(path, "/api/events?", 12) == 0) {
@@ -1174,6 +1192,8 @@ static void usage(const char *argv0)
     printf("usage: %s [options]\n"
            "  --listen HOST:PORT   HTTP listen address (default 127.0.0.1:7600)\n"
            "  --web-root DIR       static web root (default docs/sim)\n"
+           "  --instances-file PATH  live instances registry\n"
+           "                       (default $JNET_INSTANCES_FILE or jnet-instances.json)\n"
            "  --nodes N            initial node count (default 6)\n"
            "  --algo NAME          ironwood|tree|full (default ironwood)\n"
            "  --tick MS            simulation tick (default 10)\n"
@@ -1220,6 +1240,14 @@ int main(int argc, char **argv)
     snprintf(st->algo_name, sizeof(st->algo_name), "ironwood");
     snprintf(st->crypto_name, sizeof(st->crypto_name), "hybrid");
     snprintf(st->web_root, sizeof(st->web_root), "docs/sim");
+    {
+        const char *env_file = getenv("JNET_INSTANCES_FILE");
+
+        snprintf(st->instances_file, sizeof(st->instances_file), "%s",
+                 env_file != NULL && env_file[0] != '\0'
+                     ? env_file
+                     : "jnet-instances.json");
+    }
     st->tick_ms = 10;
     st->latency_ms = 5;
     st->speed_pct = 100;
@@ -1238,6 +1266,10 @@ int main(int argc, char **argv)
             }
         } else if (strcmp(argv[i], "--web-root") == 0 && i + 1 < argc) {
             snprintf(st->web_root, sizeof(st->web_root), "%s", argv[++i]);
+        } else if (strcmp(argv[i], "--instances-file") == 0 &&
+                   i + 1 < argc) {
+            snprintf(st->instances_file, sizeof(st->instances_file), "%s",
+                     argv[++i]);
         } else if (strcmp(argv[i], "--nodes") == 0 && i + 1 < argc) {
             nodes = cli_int("--nodes", argv[++i], 1, SIM_MAX_NODES);
         } else if (strcmp(argv[i], "--algo") == 0 && i + 1 < argc) {

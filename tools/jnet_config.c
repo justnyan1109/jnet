@@ -1539,7 +1539,7 @@ void jnet_tool_config_write_default(FILE *out)
           "--\n",
           out);
     fputs("-- Реализованные команды `jnet`:\n"
-          "--   tun | daemon | run, stack, socks, ctl, mesh, node, identity, route,\n"
+          "--   tun | daemon | run, stack, sim, socks, ctl, mesh, node, identity, route,\n"
           "--   crypto, stun, config check|show|gen, -genconf, -c FILE, version, help.\n"
           "--   `jnet help` печатает краткую справку по командам.\n"
           "--\n"
