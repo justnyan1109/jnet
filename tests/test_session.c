@@ -547,6 +547,91 @@ static int test_time_ratchet(void)
     return 0;
 }
 
+static int test_ratchet_retransmit(void)
+{
+    jnet_identity_config cfg = jnet_identity_config_default();
+    jnet_identity init_id;
+    jnet_identity resp_id;
+    jnet_session *init = NULL;
+    jnet_session *resp = NULL;
+    uint8_t init_frame[JNET_SESSION_MAX_HANDSHAKE];
+    uint8_t retry_frame[JNET_SESSION_MAX_HANDSHAKE];
+    uint8_t ack[JNET_SESSION_MAX_HANDSHAKE];
+    uint8_t ack_retry[JNET_SESSION_MAX_HANDSHAKE];
+    uint8_t frame[4096];
+    uint8_t opened[4096];
+    size_t init_len = sizeof(init_frame);
+    size_t retry_len = sizeof(retry_frame);
+    size_t ack_len = sizeof(ack);
+    size_t ack_retry_len = sizeof(ack_retry);
+    size_t frame_len;
+    size_t opened_len;
+    size_t none_len = 0;
+
+    CHECK(jnet_identity_generate(&init_id, &cfg) == JNET_OK);
+    CHECK(jnet_identity_generate(&resp_id, &cfg) == JNET_OK);
+    if (establish(&init_id, &resp_id, 0, 1000, &init, &resp) != 0) {
+        return 1;
+    }
+
+    CHECK(jnet_session_tick(init, 1000) == JNET_OK);
+    CHECK(jnet_session_needs_ratchet(init) == 1);
+    CHECK(jnet_session_ratchet_start(init, init_frame, &init_len) == JNET_OK);
+    /* Data is blocked until the responder ACK arrives. */
+    frame_len = sizeof(frame);
+    CHECK(jnet_session_send(init, (const uint8_t *)"x", 1,
+                            frame, &frame_len) == JNET_ERR_AGAIN);
+
+    /* Responder derives the new epoch and produces its ACK; lose it. */
+    ack_len = sizeof(ack);
+    CHECK(jnet_session_receive(resp, init_frame, init_len,
+                               ack, &ack_len) == JNET_OK);
+    CHECK(jnet_session_ratchet_retransmit(init, retry_frame,
+                                          &retry_len) == JNET_ERR_AGAIN);
+
+    /* After the retry timeout the exact same INIT frame is returned. */
+    CHECK(jnet_session_tick(init, 1250) == JNET_OK);
+    retry_len = sizeof(retry_frame);
+    CHECK(jnet_session_ratchet_retransmit(init, retry_frame,
+                                          &retry_len) == JNET_OK);
+    CHECK(retry_len == init_len);
+    CHECK(memcmp(retry_frame, init_frame, init_len) == 0);
+
+    /* Duplicate INIT reaches the responder after the epoch switch: it must
+     * resend the cached ACK without changing keys again. */
+    ack_retry_len = sizeof(ack_retry);
+    CHECK(jnet_session_receive(resp, retry_frame, retry_len,
+                               ack_retry, &ack_retry_len) == JNET_OK);
+    CHECK(ack_retry_len == ack_len);
+    CHECK(memcmp(ack_retry, ack, ack_len) == 0);
+
+    /* Deliver the ACK; both directions work on the new epoch. */
+    CHECK(jnet_session_receive(init, ack, ack_len,
+                               NULL, &none_len) == JNET_OK);
+    CHECK(jnet_session_ratchet_retransmit(init, retry_frame,
+                                          &retry_len) == JNET_ERR_AGAIN);
+    frame_len = sizeof(frame);
+    CHECK(jnet_session_send(init, (const uint8_t *)"init-new", 8,
+                            frame, &frame_len) == JNET_OK);
+    opened_len = sizeof(opened);
+    CHECK(jnet_session_open(resp, frame, frame_len,
+                            opened, &opened_len) == JNET_OK);
+    CHECK(opened_len == 8 && memcmp(opened, "init-new", 8) == 0);
+    frame_len = sizeof(frame);
+    CHECK(jnet_session_send(resp, (const uint8_t *)"resp-new", 8,
+                            frame, &frame_len) == JNET_OK);
+    opened_len = sizeof(opened);
+    CHECK(jnet_session_open(init, frame, frame_len,
+                            opened, &opened_len) == JNET_OK);
+    CHECK(opened_len == 8 && memcmp(opened, "resp-new", 8) == 0);
+
+    jnet_session_destroy(init);
+    jnet_session_destroy(resp);
+    jnet_identity_clear(&init_id);
+    jnet_identity_clear(&resp_id);
+    return 0;
+}
+
 static int test_handshake_timeout(void)
 {
     jnet_identity_config cfg = jnet_identity_config_default();
@@ -588,6 +673,7 @@ int main(void)
     failures += test_ratchet();
     failures += test_responder_ratchet();
     failures += test_simultaneous_ratchet();
+    failures += test_ratchet_retransmit();
     failures += test_time_ratchet();
 
     if (failures == 0) {

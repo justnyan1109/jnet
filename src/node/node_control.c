@@ -62,8 +62,7 @@ int node_ctl_authorized(const jnet_node *node, const uint8_t *data,
                          token_len);
 }
 
-void node_ctl_stats(jnet_node *node, const jnet_node_id *src,
-                           int via_session)
+static int node_ctl_build(jnet_node *node)
 {
     uint8_t *resp = node->ctl_resp;
     size_t cap = sizeof(node->ctl_resp);
@@ -83,7 +82,7 @@ void node_ctl_stats(jnet_node *node, const jnet_node_id *src,
     wrote = snprintf((char *)resp + pos, cap - pos,
                      "node=%s\npeers=%zu\n", hex, peers);
     if (wrote <= 0 || (size_t)wrote >= cap - pos) {
-        return;
+        return 0;
     }
     pos += (size_t)wrote;
     for (i = 0; i < peers; ++i) {
@@ -104,8 +103,42 @@ void node_ctl_stats(jnet_node *node, const jnet_node_id *src,
         }
         pos += (size_t)wrote;
     }
-    node->ctl_resp_dst = *src;
     node->ctl_resp_len = pos;
-    node->ctl_resp_pending = 1;
-    node->ctl_resp_e2e = via_session;
+    return 1;
+}
+
+void node_ctl_stats(jnet_node *node, const jnet_node_id *src,
+                           int via_session)
+{
+    size_t tail;
+
+    if (node == NULL || src == NULL ||
+        node->ctl_queue_count >= NODE_MAX_CTL_QUEUE) {
+        return;
+    }
+    tail = node->ctl_queue_tail;
+    node->ctl_queue_src[tail] = *src;
+    node->ctl_queue_e2e[tail] = via_session ? 1u : 0u;
+    node->ctl_queue_tail = (tail + 1u) % NODE_MAX_CTL_QUEUE;
+    ++node->ctl_queue_count;
+}
+
+/* Build one queued response into the single response buffer when free. */
+void node_ctl_flush(jnet_node *node)
+{
+    if (node == NULL) {
+        return;
+    }
+    while (!node->ctl_resp_pending && node->ctl_queue_count != 0) {
+        size_t head = node->ctl_queue_head;
+
+        node->ctl_resp_dst = node->ctl_queue_src[head];
+        node->ctl_resp_e2e = node->ctl_queue_e2e[head] != 0;
+        node->ctl_queue_head = (head + 1u) % NODE_MAX_CTL_QUEUE;
+        --node->ctl_queue_count;
+        if (node_ctl_build(node)) {
+            node->ctl_resp_pending = 1;
+            return;
+        }
+    }
 }

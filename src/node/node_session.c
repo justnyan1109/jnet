@@ -382,7 +382,10 @@ void node_handle_payload(jnet_node *node, const jnet_node_id *src,
     int duplicate = 0;
     node_assembly *assembly;
 
-    if (data == NULL || len < NODE_FRAG_HEADER) {
+    if (data == NULL || len < NODE_FRAG_HEADER ||
+        data[0] != NODE_FRAG_MAGIC0 || data[1] != NODE_FRAG_MAGIC1 ||
+        data[2] != NODE_FRAG_MAGIC2 || data[3] != NODE_FRAG_MAGIC3 ||
+        data[4] != NODE_FRAG_VERSION) {
         return;
     }
     kind = data[5];
@@ -390,20 +393,31 @@ void node_handle_payload(jnet_node *node, const jnet_node_id *src,
     total = node_u16(data + 8);
     offset = node_u16(data + 10);
     chunk_len = len - NODE_FRAG_HEADER;
-    if ((kind != NODE_FRAG_KIND_CTRL && kind != NODE_FRAG_KIND_DATA) ||
-        total == 0 || total > NODE_FRAG_MAX_TOTAL ||
-        offset >= total || chunk_len == 0 || chunk_len > NODE_FRAG_CHUNK ||
-        (size_t)offset + chunk_len > total) {
-        return;
+    {
+        size_t expected_len;
+
+        if ((kind != NODE_FRAG_KIND_CTRL && kind != NODE_FRAG_KIND_DATA) ||
+            total == 0 || total > NODE_FRAG_MAX_TOTAL ||
+            offset >= total || chunk_len == 0 ||
+            chunk_len > NODE_FRAG_CHUNK ||
+            offset % NODE_FRAG_CHUNK != 0) {
+            return;
+        }
+        expected_len = total - offset;
+        if (expected_len > NODE_FRAG_CHUNK) {
+            expected_len = NODE_FRAG_CHUNK;
+        }
+        /* Sender uses fixed-size, non-overlapping chunks. Requiring exact
+         * lengths turns malformed partial overlaps into drops instead of
+         * corrupting or double-counting reassembly bytes. */
+        if (chunk_len != expected_len) {
+            return;
+        }
     }
     assembly = node_assembly_get(node, src, kind, xid, total, now);
     if (assembly == NULL) {
         return;
     }
-    /*
-     * Track received offsets rather than "offset / chunk size" indices, so a
-     * receiver is not tied to the sender's fragment size.
-     */
     for (i = 0; i < assembly->frag.count; ++i) {
         if (assembly->frag.off[i] == offset) {
             duplicate = 1;
@@ -413,7 +427,8 @@ void node_handle_payload(jnet_node *node, const jnet_node_id *src,
     if (duplicate) {
         return;
     }
-    if (assembly->frag.count >= NODE_FRAG_MAX_CHUNKS) {
+    if (offset / NODE_FRAG_CHUNK >= NODE_FRAG_MAX_CHUNKS ||
+        assembly->frag.count >= NODE_FRAG_MAX_CHUNKS) {
         assembly->used = 0;
         return;
     }
@@ -462,6 +477,16 @@ void node_sessions_tick(jnet_node *node, jnet_time_ms now)
 
             if (jnet_session_ratchet_start(session->sess, out, &out_len) ==
                 JNET_OK) {
+                (void)node_session_queue_ctrl(node, session, out, out_len);
+            }
+        }
+        if (session->established && !session->pending_valid) {
+            uint8_t out[JNET_SESSION_MAX_HANDSHAKE];
+            size_t out_len = sizeof(out);
+
+            if (jnet_session_ratchet_retransmit(session->sess, out, &out_len) ==
+                    JNET_OK &&
+                out_len != 0) {
                 (void)node_session_queue_ctrl(node, session, out, out_len);
             }
         }

@@ -34,6 +34,11 @@
  * layers retransmit them as new session frames.
  */
 #define SESSION_RESYNC_MAX       1024u
+#define SESSION_RATCHET_CTRL_NONE 0
+#define SESSION_RATCHET_CTRL_INIT 1
+#define SESSION_RATCHET_CTRL_ACK  2
+#define SESSION_RATCHET_RETRY_MIN_MS 250u
+#define SESSION_RATCHET_RETRY_MAX_MS 2000u
 
 typedef struct session_writer {
     uint8_t *buf;
@@ -104,6 +109,13 @@ struct jnet_session {
     size_t ratchet_pk_len;
     uint8_t th_ratchet_init[32];
     uint16_t ratchet_epoch;
+    uint8_t ratchet_ctrl_frame[SESSION_MAX_FRAME];
+    size_t ratchet_ctrl_frame_len;
+    int ratchet_ctrl_kind;
+    uint8_t ratchet_init_hash[32];
+    int ratchet_init_hash_set;
+    jnet_time_ms ratchet_retry_at;
+    unsigned ratchet_retry_delay_ms;
 
     jnet_node_id peer_id;
     int has_peer;
@@ -1031,6 +1043,26 @@ static jnet_status session_handle_finished(jnet_session *session,
     return JNET_OK;
 }
 
+static void session_clear_ratchet_ctrl(jnet_session *session)
+{
+    memset(session->ratchet_ctrl_frame, 0, sizeof(session->ratchet_ctrl_frame));
+    session->ratchet_ctrl_frame_len = 0;
+    session->ratchet_ctrl_kind = SESSION_RATCHET_CTRL_NONE;
+    memset(session->ratchet_init_hash, 0, sizeof(session->ratchet_init_hash));
+    session->ratchet_init_hash_set = 0;
+    session->ratchet_retry_at = 0;
+    session->ratchet_retry_delay_ms = 0;
+}
+
+static jnet_status session_ratchet_init_hash(uint8_t out[32],
+                                              const uint8_t *body,
+                                              size_t body_len)
+{
+    size_t out_len = 32;
+
+    return jnet_crypto_hash(JNET_ALG_HASH_SHA256, body, body_len, out, &out_len);
+}
+
 static jnet_status session_derive_ratchet_keys(jnet_session *session,
                                                 const uint8_t *ss, size_t ss_len,
                                                 const uint8_t th_ack[32],
@@ -1068,6 +1100,8 @@ static jnet_status session_derive_ratchet_keys(jnet_session *session,
     session->messages_since_ratchet = 0;
     session->ratchet_due = 0;
     session->ratchet_pending = 0;
+    session->ratchet_epoch = new_epoch;
+    session_clear_ratchet_ctrl(session);
     session->last_ratchet_ms = session->now_ms;
     jnet_secure_zero(okm, sizeof(okm));
     return JNET_OK;
@@ -1099,6 +1133,7 @@ static jnet_status session_handle_ratchet_init(jnet_session *session,
     uint8_t body_out[JNET_SESSION_MAX_HANDSHAKE];
     uint8_t sig_blob_out[SESSION_MAX_SIG_BLOB];
     size_t sig_blob_out_len = sizeof(sig_blob_out);
+    uint8_t init_hash[32];
     uint8_t th_init[32];
     uint8_t th_ack[32];
     uint8_t ct[JNET_KEM_MAX_CIPHERTEXT];
@@ -1113,20 +1148,6 @@ static jnet_status session_handle_ratchet_init(jnet_session *session,
     if (session->state != JNET_SESSION_ESTABLISHED) {
         return JNET_ERR_PROTOCOL;
     }
-    if (session->ratchet_pending) {
-        /*
-         * Simultaneous ratchet: the smaller node id keeps its INIT, the other
-         * accepts the peer's INIT and discards its own pending state. The
-         * winning side is filtered in jnet_session_receive() so its state is
-         * not marked as an error.
-         */
-        if (session_self_lower(session)) {
-            return JNET_ERR_AGAIN;
-        }
-        session->ratchet_pending = 0;
-        session->ratchet_sk_len = 0;
-        jnet_secure_zero(session->ratchet_sk, sizeof(session->ratchet_sk));
-    }
     if (*out_len < JNET_SESSION_MAX_HANDSHAKE) {
         *out_len = JNET_SESSION_MAX_HANDSHAKE;
         return JNET_ERR_LIMIT;
@@ -1139,10 +1160,38 @@ static jnet_status session_handle_ratchet_init(jnet_session *session,
     current_epoch = sr_u16(&r);
     pk = sr_blob(&r, &pk_len);
     sig_blob = sr_blob(&r, &sig_blob_len);
-    if (!r.ok || r.pos != r.len || pk_len != 32 ||
-        current_epoch != session->send_epoch ||
+    if (!r.ok || r.pos != r.len || pk_len != 32) {
+        return JNET_ERR_PROTOCOL;
+    }
+    /*
+     * Retransmitted INIT after the responder already switched to the new
+     * epoch: resend the cached ACK without touching keys. The hash binds the
+     * ACK to the exact INIT body so a different frame cannot trigger it.
+     */
+    if (session->ratchet_ctrl_kind == SESSION_RATCHET_CTRL_ACK &&
+        session->ratchet_ctrl_frame_len != 0 &&
+        new_epoch == session->ratchet_epoch &&
+        current_epoch != UINT16_MAX &&
+        new_epoch == (uint16_t)(current_epoch + 1u)) {
+        uint8_t body_hash[32];
+
+        if (session->ratchet_init_hash_set &&
+            session_ratchet_init_hash(body_hash, body, body_len) == JNET_OK &&
+            ct_equal(body_hash, session->ratchet_init_hash, sizeof(body_hash))) {
+            if (*out_len < session->ratchet_ctrl_frame_len) {
+                *out_len = session->ratchet_ctrl_frame_len;
+                return JNET_ERR_LIMIT;
+            }
+            memcpy(out, session->ratchet_ctrl_frame,
+                   session->ratchet_ctrl_frame_len);
+            *out_len = session->ratchet_ctrl_frame_len;
+            return JNET_OK;
+        }
+        return JNET_ERR_PROTOCOL;
+    }
+    if (current_epoch != session->send_epoch ||
         current_epoch == UINT16_MAX ||
-        new_epoch != (uint16_t)(current_epoch + 1)) {
+        new_epoch != (uint16_t)(current_epoch + 1u)) {
         return JNET_ERR_PROTOCOL;
     }
 
@@ -1164,6 +1213,22 @@ static jnet_status session_handle_ratchet_init(jnet_session *session,
     status = session_verify(session, session->peer_sig_pk, session->peer_sig_pk_len,
                             session->peer_pq_pk, session->peer_pq_pk_len,
                             th_init, sig_blob, sig_blob_len);
+    if (status != JNET_OK) {
+        return status;
+    }
+    if (session->ratchet_pending) {
+        /*
+         * Simultaneous ratchet: the smaller node id keeps its INIT, the other
+         * accepts the peer's INIT and only now discards its own pending state.
+         */
+        if (session_self_lower(session)) {
+            return JNET_ERR_PROTOCOL;
+        }
+        session->ratchet_pending = 0;
+        session->ratchet_sk_len = 0;
+        jnet_secure_zero(session->ratchet_sk, sizeof(session->ratchet_sk));
+    }
+    status = session_ratchet_init_hash(init_hash, body, body_len);
     if (status != JNET_OK) {
         return status;
     }
@@ -1219,6 +1284,11 @@ static jnet_status session_handle_ratchet_init(jnet_session *session,
         }
         memcpy(out, frame, frame_len);
         *out_len = frame_len;
+        memcpy(session->ratchet_ctrl_frame, frame, frame_len);
+        session->ratchet_ctrl_frame_len = frame_len;
+        session->ratchet_ctrl_kind = SESSION_RATCHET_CTRL_ACK;
+        memcpy(session->ratchet_init_hash, init_hash, sizeof(init_hash));
+        session->ratchet_init_hash_set = 1;
     }
     session->state = JNET_SESSION_ESTABLISHED;
     return JNET_OK;
@@ -1285,13 +1355,13 @@ static jnet_status session_handle_ratchet_ack(jnet_session *session,
     status = jnet_crypto_kem_decaps(JNET_ALG_KEM_X25519,
                                     session->ratchet_sk, session->ratchet_sk_len,
                                     ct, ct_len, ss, &ss_len);
-    jnet_secure_zero(session->ratchet_sk, sizeof(session->ratchet_sk));
-    session->ratchet_sk_len = 0;
     if (status != JNET_OK) {
         return status;
     }
     status = session_derive_ratchet_keys(session, ss, ss_len, th_ack, new_epoch,
                                          1);
+    jnet_secure_zero(session->ratchet_sk, sizeof(session->ratchet_sk));
+    session->ratchet_sk_len = 0;
     jnet_secure_zero(ss, sizeof(ss));
     if (status != JNET_OK) {
         return status;
@@ -1517,7 +1587,9 @@ jnet_status jnet_session_receive(jnet_session *session,
         return JNET_ERR_INVALID;
     }
     if (!session_parse_frame(in, in_len, &type, &body, &body_len)) {
-        session->state = JNET_SESSION_ERROR;
+        if (session->state != JNET_SESSION_ESTABLISHED) {
+            session->state = JNET_SESSION_ERROR;
+        }
         return JNET_ERR_PROTOCOL;
     }
     if (type == SESSION_MSG_RATCHET_INIT &&
@@ -1564,7 +1636,8 @@ jnet_status jnet_session_receive(jnet_session *session,
         }
         return JNET_ERR_PROTOCOL;
     }
-    if (status != JNET_OK) {
+    if (status != JNET_OK &&
+        session->state != JNET_SESSION_ESTABLISHED) {
         session->state = JNET_SESSION_ERROR;
     }
     return status;
@@ -1842,8 +1915,55 @@ jnet_status jnet_session_ratchet_start(jnet_session *session,
     session->ratchet_sk_len = sk_len;
     session->ratchet_epoch = new_epoch;
     memcpy(session->th_ratchet_init, th_init, sizeof(th_init));
+    memcpy(session->ratchet_ctrl_frame, frame, frame_len);
+    session->ratchet_ctrl_frame_len = frame_len;
+    session->ratchet_ctrl_kind = SESSION_RATCHET_CTRL_INIT;
+    memset(session->ratchet_init_hash, 0, sizeof(session->ratchet_init_hash));
+    session->ratchet_init_hash_set = 0;
+    session->ratchet_retry_delay_ms = SESSION_RATCHET_RETRY_MIN_MS;
+    session->ratchet_retry_at =
+        session->now_ms + (jnet_time_ms)session->ratchet_retry_delay_ms;
     session->ratchet_pending = 1;
     session->ratchet_due = 0;
+    return JNET_OK;
+}
+
+jnet_status jnet_session_ratchet_retransmit(jnet_session *session,
+                                            uint8_t *out, size_t *out_len)
+{
+    unsigned delay;
+
+    if (session == NULL || out == NULL || out_len == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    if (session->state != JNET_SESSION_ESTABLISHED) {
+        return JNET_ERR_INVALID;
+    }
+    if (!session->ratchet_pending ||
+        session->ratchet_ctrl_kind != SESSION_RATCHET_CTRL_INIT ||
+        session->ratchet_ctrl_frame_len == 0) {
+        return JNET_ERR_AGAIN;
+    }
+    if (session->now_ms < session->ratchet_retry_at) {
+        return JNET_ERR_AGAIN;
+    }
+    if (*out_len < session->ratchet_ctrl_frame_len) {
+        *out_len = session->ratchet_ctrl_frame_len;
+        return JNET_ERR_LIMIT;
+    }
+    memcpy(out, session->ratchet_ctrl_frame, session->ratchet_ctrl_frame_len);
+    *out_len = session->ratchet_ctrl_frame_len;
+    delay = session->ratchet_retry_delay_ms;
+    if (delay < SESSION_RATCHET_RETRY_MIN_MS) {
+        delay = SESSION_RATCHET_RETRY_MIN_MS;
+    }
+    session->ratchet_retry_at =
+        session->now_ms + (jnet_time_ms)delay;
+    delay *= 2u;
+    if (delay > SESSION_RATCHET_RETRY_MAX_MS) {
+        delay = SESSION_RATCHET_RETRY_MAX_MS;
+    }
+    session->ratchet_retry_delay_ms = delay;
     return JNET_OK;
 }
 

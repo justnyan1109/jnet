@@ -28,6 +28,7 @@ jnet_status jnet_node_tick(jnet_node *node, jnet_time_ms now_ms)
         return status;
     }
     node_rawq_flush(node);
+    node_ctl_flush(node);
     if (node->ctl_resp_pending) {
         jnet_status send_status =
             node->ctl_resp_e2e
@@ -35,7 +36,9 @@ jnet_status jnet_node_tick(jnet_node *node, jnet_time_ms now_ms)
                                  node->ctl_resp_len)
                 : node_send_raw(node, &node->ctl_resp_dst, node->ctl_resp,
                                 node->ctl_resp_len);
-        if (send_status != JNET_ERR_AGAIN) {
+        if (send_status == JNET_OK || send_status == JNET_ERR_INVALID ||
+            send_status == JNET_ERR_LIMIT || send_status == JNET_ERR_NOT_FOUND ||
+            send_status == JNET_ERR_UNSUPPORTED) {
             node->ctl_resp_pending = 0;
         }
     }

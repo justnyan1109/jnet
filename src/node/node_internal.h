@@ -78,6 +78,11 @@ typedef struct node_link {
 #define NODE_FRAG_MAX_TOTAL (JNET_SESSION_MAX_PAYLOAD + 512u)
 #define NODE_FRAG_KIND_CTRL 1u
 #define NODE_FRAG_KIND_DATA 2u
+#ifdef JNET_MCU
+#define NODE_MAX_CTL_QUEUE 2u
+#else
+#define NODE_MAX_CTL_QUEUE 8u
+#endif
 #define NODE_CHANNEL_MAGIC0 0x4Au /* 'J' */
 #define NODE_CHANNEL_MAGIC1 0x43u /* 'C' */
 #define NODE_CHANNEL_MAGIC2 0x48u /* 'H' */
@@ -281,6 +286,7 @@ typedef struct node_key_frag {
 #define NODE_STREAM_MAX_RTO_MS 2000u
 #define NODE_STREAM_RETRY_MS 250u
 #define NODE_STREAM_OPEN_RETRY_MS 1000u
+#define NODE_STREAM_OPEN_TIMEOUT_MS 10000u
 #define NODE_STREAM_FRAME_HEADER 20u
 #define NODE_STREAM_MAGIC0 0x4Au /* 'J' */
 #define NODE_STREAM_MAGIC1 0x53u /* 'S' */
@@ -317,6 +323,8 @@ struct jnet_node_stream {
     jnet_node_stream_state state;
     int accepted;
     int remote_closed;
+    int remote_fin;
+    uint32_t remote_fin_seq;
     int fin_sent;
     int needs_open_ack;
     jnet_time_ms last_open_ack_ms;
@@ -492,6 +500,11 @@ struct jnet_node {
     jnet_node_id ctl_resp_dst;
     int ctl_resp_pending;
     int ctl_resp_e2e;
+    jnet_node_id ctl_queue_src[NODE_MAX_CTL_QUEUE];
+    uint8_t ctl_queue_e2e[NODE_MAX_CTL_QUEUE];
+    size_t ctl_queue_head;
+    size_t ctl_queue_tail;
+    size_t ctl_queue_count;
     /* Raw route payloads queued while a route dispatch is in progress. This
      * lets application callbacks reply without re-entering dispatch. */
     node_rawq_entry rawq[NODE_MAX_RAWQ];
@@ -557,6 +570,7 @@ int node_ctl_authorized(const jnet_node *node, const uint8_t *data,
                         size_t len);
 void node_ctl_stats(jnet_node *node, const jnet_node_id *src,
                     int via_session);
+void node_ctl_flush(jnet_node *node);
 int node_handle_app(jnet_node *node, const jnet_node_id *src,
                     const jnet_node_id *dst, const uint8_t *data, size_t len,
                     int via_session);

@@ -89,7 +89,6 @@ static void node_queue_receipt(jnet_node *node, const jnet_node_id *origin,
 int node_track_input(jnet_node *node, const jnet_node_id *peer,
                             const uint8_t *data, size_t len)
 {
-    (void)peer;
     if (data == NULL || len < 12u) {
         return 1;
     }
@@ -98,7 +97,8 @@ int node_track_input(jnet_node *node, const jnet_node_id *peer,
         uint64_t id = node_read_u64(data + 4);
         node_delivery *d = node_delivery_find(node, id);
 
-        if (d != NULL) {
+        if (d != NULL && len == 12u && peer != NULL &&
+            jnet_node_id_equal(peer, &d->dst)) {
             jnet_node_delivery_cb cb = d->cb;
             void *ctx = d->ctx;
             jnet_node_id dst = d->dst;
@@ -128,7 +128,8 @@ int node_track_input(jnet_node *node, const jnet_node_id *peer,
         channel = (jnet_channel)(((uint16_t)data[pos] << 8) | data[pos + 1]);
         pos += 2;
         plen = len - pos;
-        if (plen > JNET_NODE_TRACKED_MAX) {
+        if (plen > JNET_NODE_TRACKED_MAX || peer == NULL ||
+            !jnet_node_id_equal(&origin, peer)) {
             return 1;
         }
         if (node->cfg.on_channel_message != NULL) {
@@ -349,8 +350,7 @@ int node_path_input(jnet_node *node, const jnet_node_id *peer,
     size_t plen;
     size_t i;
 
-    (void)peer;
-    if (len < NODE_PATH_HEADER || data == NULL ||
+    if (peer == NULL || len < NODE_PATH_HEADER || data == NULL ||
         data[0] != NODE_PATH_MAGIC0 || data[1] != NODE_PATH_MAGIC1 ||
         data[2] != NODE_PATH_MAGIC2 || data[3] != NODE_PATH_MAGIC3 ||
         data[4] != 2u) {
@@ -369,6 +369,9 @@ int node_path_input(jnet_node *node, const jnet_node_id *peer,
     for (i = 0; i < path_len; ++i) {
         memcpy(path[i].bytes, data + pos, JNET_NODE_ID_SIZE);
         pos += JNET_NODE_ID_SIZE;
+        if (i != 0 && jnet_node_id_equal(&path[i], &node->self)) {
+            return 1;
+        }
     }
     channel = (jnet_channel)(((uint16_t)data[pos] << 8) | data[pos + 1]);
     pos += 2;
@@ -377,7 +380,8 @@ int node_path_input(jnet_node *node, const jnet_node_id *peer,
     if (plen != len - pos || plen > JNET_NODE_PATH_MAX) {
         return 1;
     }
-    if (!jnet_node_id_equal(&path[0], &node->self)) {
+    if (!jnet_node_id_equal(&path[0], &node->self) ||
+        jnet_node_id_equal(&origin, &node->self)) {
         return 1;
     }
     if (path_len == 1) {

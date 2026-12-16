@@ -130,6 +130,12 @@ JNET_API int jnet_session_needs_ratchet(const jnet_session *session);
  */
 JNET_API jnet_status jnet_session_ratchet_start(jnet_session *session,
                                                 uint8_t *out, size_t *out_len);
+/* Called from the tick loop while a ratchet INIT is pending: returns the
+ * cached INIT frame again once the retry timer expires (JNET_ERR_AGAIN when
+ * not due). The responder caches its ACK and resends it on duplicate INIT. */
+JNET_API jnet_status jnet_session_ratchet_retransmit(jnet_session *session,
+                                                     uint8_t *out,
+                                                     size_t *out_len);
 
 /* NULL until the peer identity has been authenticated. */
 JNET_API const jnet_node_id *jnet_session_peer_id(const jnet_session *session);
