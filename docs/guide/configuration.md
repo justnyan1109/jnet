@@ -221,11 +221,12 @@ Cover-трафик и задержка — **opt-in**. По умолчанию �
 |---|---|---|---|
 | `api.http` | `host:port` | нет | HTTP API на loopback |
 | `api.unix` | путь | нет | Unix socket API (POSIX) |
-| `api.token` | строка | пусто | токен `Authorization: Bearer ...` |
+| `api.token` | строка | обязателен при `api.http`/`api.unix` | токен `Authorization: Bearer ...` |
 
 API слушает только loopback и отдаёт только JSON/метрики/POST-команды — без
-встроенного HTML-фронтенда. Если задан `api.token`, клиент должен передать
-его явно или через `JNET_API_TOKEN` для любого запроса (даже `/` теперь 401
+встроенного HTML-фронтенда. Если включён `api.http` или `api.unix`, `api.token`
+обязателен (`jnet_api_create` без токена возвращает ошибку); клиент должен
+передать его явно или через `JNET_API_TOKEN` для любого запроса (даже `/` 401
 без токена и 404 с токеном). Live-визуализация запускается из
 Lua-сценария (`jnet.sim{...}` / `sim = true`) или отдельным процессом
 `jnet sim`/`jnet-sim`.

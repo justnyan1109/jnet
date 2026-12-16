@@ -1,4 +1,5 @@
 #include "jnet_config.h"
+#include "lua_alloc.h"
 
 #include <jnet/jnet.h>
 
@@ -13,6 +14,7 @@
 #define CONFIG_MAX_FILE_SIZE   (1024u * 1024u)
 #define CONFIG_MAX_INSTRUCTIONS 5000000u
 #define CONFIG_HOOK_STEP       100000u
+#define CONFIG_LUA_MEMORY_LIMIT (16u * 1024u * 1024u)
 
 static void config_error(char *err, size_t cap, const char *what)
 {
@@ -547,7 +549,7 @@ static lua_State *open_config_state(const char *path, char *err,
     if (!read_file(path, &src, &src_len, err, err_cap)) {
         return NULL;
     }
-    L = luaL_newstate();
+    L = jnet_lua_newstate_limited(CONFIG_LUA_MEMORY_LIMIT);
     if (L == NULL) {
         free(src);
         config_error(err, err_cap, "out of memory");
@@ -562,19 +564,19 @@ static lua_State *open_config_state(const char *path, char *err,
     }
     if (luaL_loadbufferx(L, src + off, src_len - off, path, "t") != LUA_OK) {
         config_error(err, err_cap, lua_tostring(L, -1));
-        lua_close(L);
+        jnet_lua_close_limited(L);
         free(src);
         return NULL;
     }
     free(src);
     if (lua_pcall(L, 0, 1, 0) != LUA_OK) {
         config_error(err, err_cap, lua_tostring(L, -1));
-        lua_close(L);
+        jnet_lua_close_limited(L);
         return NULL;
     }
     if (!lua_istable(L, -1)) {
         config_error(err, err_cap, "config must return a table");
-        lua_close(L);
+        jnet_lua_close_limited(L);
         return NULL;
     }
     return L;
@@ -1094,6 +1096,12 @@ int jnet_tool_config_from_lua(lua_State *L, int root, jnet_tool_config *cfg,
                                err_cap)) {
         goto done;
     }
+    if ((cfg->have_api_http || cfg->have_api_unix) &&
+        cfg->api_token[0] == '\0') {
+        config_error(err, err_cap,
+                     "api.token is required when api is enabled");
+        goto done;
+    }
     ok = 1;
 done:
     return ok;
@@ -1116,7 +1124,7 @@ int jnet_tool_config_check(const char *path, char *err, size_t err_cap)
     root = lua_absindex(L, -1);
     jnet_tool_config_init(&tmp);
     if (!jnet_tool_config_from_lua(L, root, &tmp, err, err_cap)) {
-        lua_close(L);
+        jnet_lua_close_limited(L);
         return 0;
     }
     raw_getfield(L, root, "instances");
@@ -1132,13 +1140,13 @@ int jnet_tool_config_check(const char *path, char *err, size_t err_cap)
                 if (!lua_istable(L, -1)) {
                     config_error(err, err_cap,
                                  "instances entry must be a table");
-                    lua_close(L);
+                    jnet_lua_close_limited(L);
                     return 0;
                 }
                 jnet_tool_config_init(&tmp);
                 if (!jnet_tool_config_from_lua(L, lua_gettop(L), &tmp, err,
                                                err_cap)) {
-                    lua_close(L);
+                    jnet_lua_close_limited(L);
                     return 0;
                 }
                 lua_pop(L, 1);
@@ -1149,20 +1157,20 @@ int jnet_tool_config_check(const char *path, char *err, size_t err_cap)
                 if (!lua_istable(L, -1)) {
                     config_error(err, err_cap,
                                  "instances entry must be a table");
-                    lua_close(L);
+                    jnet_lua_close_limited(L);
                     return 0;
                 }
                 jnet_tool_config_init(&tmp);
                 if (!jnet_tool_config_from_lua(L, lua_gettop(L), &tmp, err,
                                                err_cap)) {
-                    lua_close(L);
+                    jnet_lua_close_limited(L);
                     return 0;
                 }
                 lua_pop(L, 1);
             }
         }
     }
-    lua_close(L);
+    jnet_lua_close_limited(L);
     return 1;
 }
 
@@ -1188,7 +1196,7 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
      * seconds first, then use the first instance for single-node tools. */
     rc = lua_cfg_int(L, root, "seconds", 0, 31536000, &value, err, err_cap);
     if (rc < 0) {
-        lua_close(L);
+        jnet_lua_close_limited(L);
         return 0;
     }
     if (rc > 0) {
@@ -1205,7 +1213,7 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
             if (!lua_istable(L, -1)) {
                 config_error(err, err_cap,
                              "instances entry must be a table");
-                lua_close(L);
+                jnet_lua_close_limited(L);
                 return 0;
             }
             lua_remove(L, list);
@@ -1214,13 +1222,13 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
             lua_pushnil(L);
             if (lua_next(L, list) == 0) {
                 config_error(err, err_cap, "instances is empty");
-                lua_close(L);
+                jnet_lua_close_limited(L);
                 return 0;
             }
             if (!lua_istable(L, -1)) {
                 config_error(err, err_cap,
                              "instances entry must be a table");
-                lua_close(L);
+                jnet_lua_close_limited(L);
                 return 0;
             }
             lua_remove(L, -2);
@@ -1231,7 +1239,7 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
         lua_pop(L, 1);
     }
     ok = jnet_tool_config_from_lua(L, root, cfg, err, err_cap);
-    lua_close(L);
+    jnet_lua_close_limited(L);
     return ok;
 }
 

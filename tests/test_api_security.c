@@ -130,6 +130,17 @@ int main(void)
     acfg.http_port = pick_port();
     acfg.token = "secret";
     CHECK(acfg.http_port != 0);
+    {
+        jnet_api_config no_token = acfg;
+        jnet_api *rejected = NULL;
+
+        no_token.token = NULL;
+        CHECK(jnet_api_create(&no_token, &rejected, NULL) == JNET_ERR_INVALID);
+        CHECK(rejected == NULL);
+        no_token.token = "";
+        CHECK(jnet_api_create(&no_token, &rejected, NULL) == JNET_ERR_INVALID);
+        CHECK(rejected == NULL);
+    }
     CHECK(jnet_api_create(&acfg, &api, &port) == JNET_OK);
     CHECK(port != 0);
 

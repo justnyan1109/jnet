@@ -533,6 +533,10 @@ int main(int argc, char **argv)
         jnet_api_config acfg;
         uint16_t bound = 0;
 
+        if (api_token[0] == '\0') {
+            fprintf(stderr, "api requires --api-token / api.token\n");
+            return 1;
+        }
         memset(&acfg, 0, sizeof(acfg));
         acfg.reactor = st.reactor;
         acfg.node = st.node;

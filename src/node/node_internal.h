@@ -118,7 +118,7 @@ typedef struct node_link {
 #endif
 #define NODE_DELIVERY_TIMEOUT_MS 5000u
 #define NODE_CANDIDATE_TTL_MS 15000u
-#define NODE_CANDIDATE_RETRY_MS 3000u
+#define NODE_CANDIDATE_RETRY_MS 1000u
 #define NODE_CANDIDATE_MAX_ATTEMPTS 3u
 /* One connectivity check (punch + optional connect). A pair that does not
  * produce a link within this window is marked failed so the next pair, and

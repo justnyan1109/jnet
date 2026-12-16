@@ -234,6 +234,9 @@ jnet_status jnet_api_create(const jnet_api_config *config, jnet_api **out,
     if (config->http_port == 0 && config->unix_path == NULL) {
         return JNET_ERR_INVALID;
     }
+    if (config->token == NULL || config->token[0] == '\0') {
+        return JNET_ERR_INVALID;
+    }
 #ifdef _WIN32
     if (config->http_port == 0 && config->unix_path != NULL) {
         return JNET_ERR_UNSUPPORTED;

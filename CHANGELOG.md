@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Lua: кастомный allocator с лимитом памяти 16 MiB для конфига и 32 MiB для
+  сценария, ошибки allocation возвращаются как Lua error без падения;
+- API: `api.token` обязателен при включённом `api.http`/`api.unix`
+  (`jnet_api_create` отклоняет пустой токен; tools/config check сообщают
+  понятную ошибку);
+- attach: учёт активности и idle timeout `JNET_ATTACH_IDLE_MS` для
+  `OPENING`/`OPEN` с отправкой RESET;
+- NAT candidates: retry-интервал 1 с меньше таймаута пары, поэтому попытки
+  действительно повторяются до `NODE_CANDIDATE_MAX_ATTEMPTS`.
+
 ## 0.3.2 — 2026-12-16
 
 - TUN: `jnet_tun_config.no_configure` учитывается Linux-бэкендом, ошибки

@@ -13,6 +13,7 @@
 #include "jnet_http_util.h"
 #include "jnet_scenario_tun.h"
 #include "cli_parse.h"
+#include "lua_alloc.h"
 
 #include <jnet/jnet.h>
 #include <jnet/address.h>
@@ -51,6 +52,7 @@
 #define SCENARIO_SIM_RESP_MAX (256u * 1024u)
 #define SCENARIO_MAX_INSTRUCTIONS 5000000u
 #define SCENARIO_HOOK_STEP 100000u
+#define SCENARIO_LUA_MEMORY_LIMIT (32u * 1024u * 1024u)
 
 #define IDENTITY_MT "jnet.identity"
 #define INSTANCE_MT "jnet.instance"
@@ -881,6 +883,10 @@ static scenario_instance *scenario_instance_from_table(lua_State *L, int opts,
         jnet_api_config acfg;
         uint16_t bound = 0;
 
+        if (inst->cfg.api_token[0] == '\0') {
+            return luaL_error(L, "[%s] api.token is required",
+                              inst->name), NULL;
+        }
         memset(&acfg, 0, sizeof(acfg));
         acfg.reactor = st->reactor;
         acfg.node = inst->node;
@@ -2163,7 +2169,7 @@ int jnet_scenario_run(int argc, char **argv)
             st.io = NULL;
         }
     }
-    L = luaL_newstate();
+    L = jnet_lua_newstate_limited(SCENARIO_LUA_MEMORY_LIMIT);
     if (L == NULL) {
         fprintf(stderr, "scenario: out of memory\n");
         scenario_state_destroy(&st);
@@ -2180,7 +2186,7 @@ int jnet_scenario_run(int argc, char **argv)
 
     if (luaL_loadfilex(L, config_path, "t") != LUA_OK) {
         fprintf(stderr, "scenario: %s\n", lua_tostring(L, -1));
-        lua_close(L);
+        jnet_lua_close_limited(L);
         scenario_state_destroy(&st);
         g_state = NULL;
         return 1;
@@ -2189,7 +2195,7 @@ int jnet_scenario_run(int argc, char **argv)
         err_msg = lua_tostring(L, -1);
         fprintf(stderr, "scenario: %s\n", err_msg != NULL ? err_msg
                                                           : "unknown error");
-        lua_close(L);
+        jnet_lua_close_limited(L);
         scenario_state_destroy(&st);
         g_state = NULL;
         return 1;
@@ -2211,13 +2217,13 @@ int jnet_scenario_run(int argc, char **argv)
     }
     if (st.error[0] != '\0') {
         fprintf(stderr, "scenario: %s\n", st.error);
-        lua_close(L);
+        jnet_lua_close_limited(L);
         st.L = NULL;
         g_state = NULL;
         scenario_state_destroy(&st);
         return 1;
     }
-    lua_close(L);
+    jnet_lua_close_limited(L);
     st.L = NULL;
     g_state = NULL;
 

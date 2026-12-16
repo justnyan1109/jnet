@@ -19,6 +19,7 @@
 struct jnet_attach {
     jnet_attach_config cfg;
     uint32_t next_id;
+    jnet_time_ms now_ms;
     jnet_attach_stream *streams[JNET_ATTACH_MAX_STREAMS];
 };
 
@@ -459,7 +460,7 @@ static jnet_status attach_accept_open(jnet_attach *attach, uint32_t id,
     memcpy(stream->host, host, host_len + 1u);
     stream->tx_window = window;
     stream->rx_window = JNET_ATTACH_WINDOW;
-    stream->last_rx_ms = 0;
+    stream->last_rx_ms = attach->now_ms;
     if (attach->cfg.on_open == NULL ||
         !attach->cfg.on_open(attach->cfg.ctx, stream, stream->host, port,
                              has_grant ? &grant : NULL)) {
@@ -495,6 +496,9 @@ static void attach_handle_frame(jnet_attach *attach, uint8_t type,
     }
     if (stream == NULL) {
         return;
+    }
+    if (attach->now_ms != 0) {
+        stream->last_rx_ms = attach->now_ms;
     }
     switch (type) {
     case ATTACH_OPEN_OK:
@@ -629,13 +633,27 @@ void jnet_attach_tick(jnet_attach *attach, jnet_time_ms now_ms)
     if (attach == NULL) {
         return;
     }
+    attach->now_ms = now_ms;
     for (i = 0; i < JNET_ATTACH_MAX_STREAMS; ++i) {
         jnet_attach_stream *stream = attach->streams[i];
 
         if (stream == NULL) {
             continue;
         }
-        (void)now_ms;
+        if (stream->state != JNET_ATTACH_OPEN &&
+            stream->state != JNET_ATTACH_OPENING) {
+            continue;
+        }
+        if (stream->last_rx_ms == 0) {
+            stream->last_rx_ms = now_ms;
+        } else if (now_ms >= stream->last_rx_ms &&
+                   now_ms - stream->last_rx_ms >= JNET_ATTACH_IDLE_MS) {
+            (void)attach_send_frame(attach, ATTACH_RESET, 0, stream->id,
+                                    NULL, 0);
+            stream->reset_sent = 1;
+            stream->state = JNET_ATTACH_RESET;
+            continue;
+        }
         if (stream->state == JNET_ATTACH_OPEN) {
             if (stream->window_pending != 0) {
                 attach_send_window(stream);
@@ -680,6 +698,7 @@ jnet_status jnet_attach_open(jnet_attach *attach, const char *host,
     }
     stream->state = JNET_ATTACH_OPENING;
     stream->port = port;
+    stream->last_rx_ms = attach->now_ms;
     memcpy(stream->host, host, attach_strlen(host, JNET_ATTACH_TARGET_MAX) + 1u);
     stream->rx_window = JNET_ATTACH_WINDOW;
     status = attach_send_open(stream, grant);
@@ -722,6 +741,9 @@ jnet_status jnet_attach_send(jnet_attach_stream *stream, const uint8_t *data,
     }
     memcpy(stream->tx + stream->tx_len, data, len);
     stream->tx_len += len;
+    if (stream->owner->now_ms != 0) {
+        stream->last_rx_ms = stream->owner->now_ms;
+    }
     if (sent != NULL) {
         *sent = len;
     }
@@ -751,6 +773,9 @@ jnet_status jnet_attach_recv(jnet_attach_stream *stream, uint8_t *data,
     stream->window_pending += (uint32_t)n;
     if (stream->peer_closed && stream->rx_len == 0) {
         stream->state = JNET_ATTACH_CLOSED;
+    }
+    if (stream->owner->now_ms != 0) {
+        stream->last_rx_ms = stream->owner->now_ms;
     }
     if (got != NULL) {
         *got = n;
