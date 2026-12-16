@@ -16,7 +16,7 @@ const jnet_route_algo_ops *node_ironwood_algo(void)
         return jnet_route_algo_ironwood_full();
     }
     if (mesh != NULL && mesh[0] != '\0' && mesh[0] != '0') {
-        return jnet_route_algo_ironwood_mesh();
+        return jnet_route_algo_mesh();
     }
     return jnet_route_algo_ironwood();
 }

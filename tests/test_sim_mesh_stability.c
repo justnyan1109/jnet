@@ -101,7 +101,7 @@ static void on_lookup(void *ctx, int node, const jnet_node_id *dst,
     d->lookup_ok = status == JNET_OK;
 }
 
-static int run_mesh_route_smoke(void)
+static int run_mesh_route_smoke(const jnet_route_algo_ops *algo)
 {
     jnet_sim_callbacks cb;
     jnet_sim *sim;
@@ -122,9 +122,7 @@ static int run_mesh_route_smoke(void)
         memset(&ids[i], 0, sizeof(ids[i]));
         ids[i].bytes[0] = (uint8_t)(30 + i);
         cfg = jnet_route_config_default(ids[i]);
-        CHECK(jnet_sim_add_node_config(sim, ids[i],
-                                       jnet_route_algo_ironwood_mesh(),
-                                       &cfg) == i);
+        CHECK(jnet_sim_add_node_config(sim, ids[i], algo, &cfg) == i);
     }
     /* A sparse degree-3-ish ring with chords. */
     for (i = 0; i < 6; ++i) {
@@ -149,7 +147,8 @@ static int run_mesh_route_smoke(void)
 int main(void)
 {
     CHECK(run_mesh_parent_stability() == 0);
-    CHECK(run_mesh_route_smoke() == 0);
-    printf("ironwood_mesh stability and smoke tests passed\n");
+    CHECK(run_mesh_route_smoke(jnet_route_algo_ironwood_mesh()) == 0);
+    CHECK(run_mesh_route_smoke(jnet_route_algo_mesh()) == 0);
+    printf("mesh routing stability and smoke tests passed\n");
     return 0;
 }

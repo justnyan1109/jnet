@@ -77,6 +77,7 @@ add_library(jnet
     src/route/ironwood/route_iw.c
     src/route/ironwood/route_iw_full.c
     src/route/ironwood/route_iw_mesh.c
+    src/route/mesh/route_mesh.c
     src/jnet/route_tree.c
     src/session/session.c
     src/session/identity_file.c

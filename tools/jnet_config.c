@@ -534,6 +534,8 @@ static int parse_routing(const char *text, int *out)
         *out = JNET_NODE_ROUTING_IRONWOOD;
     } else if (strcmp(text, "ironwood_mesh") == 0) {
         *out = JNET_NODE_ROUTING_IRONWOOD_MESH;
+    } else if (strcmp(text, "mesh") == 0) {
+        *out = JNET_NODE_ROUTING_MESH;
     } else {
         return 0;
     }
@@ -1594,6 +1596,8 @@ static const char *routing_name(int routing)
         return "ironwood";
     case JNET_NODE_ROUTING_IRONWOOD_MESH:
         return "ironwood_mesh";
+    case JNET_NODE_ROUTING_MESH:
+        return "mesh";
     default:
         return "ironwood";
     }

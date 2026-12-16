@@ -242,6 +242,9 @@ JNET_API const jnet_route_algo_ops *jnet_route_algo_ironwood_full(void);
 /* Copy of compact Ironwood with sticky parent hold/hysteresis for sparse
  * degree 3-5 mesh overlays. Wire-compatible with jnet_route_algo_ironwood. */
 JNET_API const jnet_route_algo_ops *jnet_route_algo_ironwood_mesh(void);
+/* Native link-state mesh backend: signed-link neighbour advertisements,
+ * shortest-path next hops and hop-by-hop forwarding without root/parent. */
+JNET_API const jnet_route_algo_ops *jnet_route_algo_mesh(void);
 
 #ifdef __cplusplus
 }

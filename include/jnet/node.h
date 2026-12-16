@@ -151,7 +151,8 @@ typedef enum jnet_node_routing {
     JNET_NODE_ROUTING_IRONWOOD = 2,   /* compact Ironwood (default); the
                                        * exact behavior-port is selected with
                                        * JNET_BACKEND_FULL=1 */
-    JNET_NODE_ROUTING_IRONWOOD_MESH = 3 /* separate mesh-stable Ironwood copy */
+    JNET_NODE_ROUTING_IRONWOOD_MESH = 3, /* separate mesh-stable Ironwood copy */
+    JNET_NODE_ROUTING_MESH = 4           /* native link-state mesh backend */
 } jnet_node_routing;
 
 typedef struct jnet_node_peer_config {
