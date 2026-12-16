@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- TUN: `jnet_tun_config.no_configure` учитывается Linux-бэкендом, ошибки
+  `SIOCSIFMTU`/`SIOC*IFFLAGS` возвращаются как ошибка открытия, MTU
+  проверяется (`1280..JNET_SESSION_MAX_PAYLOAD`); очередь записи пакетов
+  при `JNET_ERR_AGAIN` в `jnet-tun` и `jnet -c`, Linux TUN больше не
+  дренируется дважды за итерацию, Wintun опрашивается чаще;
+- tools: `jnet tun`/`jnet-stack` по умолчанию работают до остановки
+  (`seconds=0`), обрабатывают SIGINT/SIGTERM с очисткой маршрутов/TUN;
+  `jnet config check` проверяет все инстансы в `instances`;
 - Session: потерянный `RATCHET_ACK` больше не блокирует сессию — INIT
   повторяется по таймеру, responder кеширует ACK и переотправляет его на
   дубликат INIT; ошибки ratchet не переводят установленную сессию в ERROR;

@@ -20,6 +20,7 @@
 #include "jnet_config.h"
 #include <jnet/json.h>
 
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,6 +43,15 @@
 #define TUN_EXIT_REAUTH_MS 60000u
 #define TUN_EXIT_HASH_SIZE 32u
 #define TUN_PACKET_MAX 65536
+#define TUN_WRITE_QUEUE 16u
+
+static volatile sig_atomic_t g_tun_stop;
+
+static void tun_stop_signal(int sig)
+{
+    (void)sig;
+    g_tun_stop = 1;
+}
 
 #ifndef _WIN32
 static int install_tun_routes(const char *name, const char *self_ipv6,
@@ -129,6 +139,11 @@ typedef struct tun_state {
     uint64_t drop_exit_acl;
     int trace_tx;
     int trace_rx;
+    uint8_t *writeq_data[TUN_WRITE_QUEUE];
+    size_t writeq_len[TUN_WRITE_QUEUE];
+    size_t writeq_head;
+    size_t writeq_tail;
+    size_t writeq_count;
 } tun_state;
 
 static jnet_time_ms tun_now_ms(void)
@@ -492,6 +507,61 @@ static void refresh_maps(tun_state *st)
     }
 }
 
+static void tun_flush_writeq(tun_state *st)
+{
+    while (st->writeq_count != 0) {
+        size_t idx = st->writeq_head;
+        jnet_status status = jnet_tun_write(st->tun, st->writeq_data[idx],
+                                            st->writeq_len[idx]);
+
+        if (status == JNET_ERR_AGAIN) {
+            break;
+        }
+        free(st->writeq_data[idx]);
+        st->writeq_data[idx] = NULL;
+        st->writeq_len[idx] = 0;
+        st->writeq_head = (idx + 1u) % TUN_WRITE_QUEUE;
+        --st->writeq_count;
+    }
+}
+
+static int tun_queue_write(tun_state *st, const uint8_t *data, size_t len)
+{
+    uint8_t *copy;
+    size_t tail;
+
+    if (st->writeq_count >= TUN_WRITE_QUEUE) {
+        return 0;
+    }
+    copy = (uint8_t *)malloc(len != 0 ? len : 1u);
+    if (copy == NULL) {
+        return 0;
+    }
+    if (len != 0) {
+        memcpy(copy, data, len);
+    }
+    tail = st->writeq_tail;
+    st->writeq_data[tail] = copy;
+    st->writeq_len[tail] = len;
+    st->writeq_tail = (tail + 1u) % TUN_WRITE_QUEUE;
+    ++st->writeq_count;
+    return 1;
+}
+
+static void tun_free_writeq(tun_state *st)
+{
+    size_t i;
+
+    for (i = 0; i < TUN_WRITE_QUEUE; ++i) {
+        free(st->writeq_data[i]);
+        st->writeq_data[i] = NULL;
+        st->writeq_len[i] = 0;
+    }
+    st->writeq_head = 0;
+    st->writeq_tail = 0;
+    st->writeq_count = 0;
+}
+
 static void on_session_message(void *ctx, const jnet_node_id *peer,
                                const uint8_t *data, size_t len)
 {
@@ -535,7 +605,8 @@ static void on_session_message(void *ctx, const jnet_node_id *peer,
         memcpy(src, data + 8, 16);
         (void)map_add(st, 6, src, peer);
     }
-    {
+    tun_flush_writeq(st);
+    if (st->writeq_count == 0) {
         uint64_t t0 = JNET_PROF_T0();
         jnet_status status = jnet_tun_write(st->tun, data, len);
 
@@ -543,7 +614,14 @@ static void on_session_message(void *ctx, const jnet_node_id *peer,
         JNET_PROF_ADD(JNET_PROF_TUN_IO, 1, len);
         if (status == JNET_OK) {
             ++st->tun_tx;
+            return;
         }
+        if (status != JNET_ERR_AGAIN) {
+            return;
+        }
+    }
+    if (!tun_queue_write(st, data, len)) {
+        ++st->drop_full;
     }
 }
 
@@ -613,6 +691,7 @@ static void tun_readable(void *ctx, jnet_reactor_handle handle, int events)
 
     (void)handle;
     if (events & JNET_REACTOR_READ) {
+        tun_flush_writeq(st);
         drain_tun(st);
     }
 }
@@ -697,7 +776,7 @@ int main(int argc, char **argv)
     jnet_tool_config file_cfg;
     const char *config_path = NULL;
     uint16_t listen_port = 0;
-    int seconds = 60;
+    int seconds = 0;
     const char *id_path = NULL;
     const char *passphrase;
     uint16_t mtu = 1280;
@@ -1220,14 +1299,18 @@ int main(int argc, char **argv)
         fflush(stdout);
     }
 
+    g_tun_stop = 0;
+    (void)signal(SIGINT, tun_stop_signal);
+    (void)signal(SIGTERM, tun_stop_signal);
     start = tun_now_ms();
     refresh_maps(&st);
-    while (1) {
+    while (!g_tun_stop) {
         static jnet_time_ms last_stats;
         static jnet_time_ms last_maps;
         static jnet_time_ms last_prof;
         uint64_t tr0 = JNET_PROF_T0();
         jnet_status rc;
+        int tun_polled = jnet_tun_fd(st.tun) < 0;
 
         now = tun_now_ms();
         if (seconds > 0 &&
@@ -1239,10 +1322,13 @@ int main(int argc, char **argv)
         if (disc != NULL) {
             jnet_discovery_tick(disc, now);
         }
-        rc = jnet_reactor_run_once(st.reactor, 5);
+        rc = jnet_reactor_run_once(st.reactor, tun_polled ? 1 : 5);
         JNET_PROF_TIME(JNET_PROF_REACTOR, tr0);
         (void)rc;
-        drain_tun(&st);
+        tun_flush_writeq(&st);
+        if (tun_polled) {
+            drain_tun(&st);
+        }
         if (last_maps == 0 || now - last_maps >= 100u) {
             last_maps = now;
             refresh_maps(&st);
@@ -1278,6 +1364,7 @@ int main(int argc, char **argv)
     }
 #endif
     jnet_api_destroy(api);
+    tun_free_writeq(&st);
     jnet_tun_destroy(st.tun);
     jnet_discovery_destroy(disc);
     jnet_node_destroy(st.node);

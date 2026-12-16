@@ -25,6 +25,7 @@
 #include <lua.h>
 #include <lualib.h>
 
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -124,6 +125,13 @@ struct scenario_state {
 };
 
 static scenario_state *g_state;
+static volatile sig_atomic_t g_scenario_stop;
+
+static void scenario_stop_signal(int sig)
+{
+    (void)sig;
+    g_scenario_stop = 1;
+}
 
 static void scenario_hook(lua_State *L, lua_Debug *ar)
 {
@@ -1744,6 +1752,9 @@ static void scenario_run_loop(scenario_state *st, int seconds)
         jnet_time_ms now = scenario_now_ms();
         scenario_instance *inst;
 
+        if (g_scenario_stop) {
+            break;
+        }
         if (seconds > 0 &&
             now >= start && now - start >= (jnet_time_ms)seconds * 1000u) {
             break;
@@ -2160,6 +2171,9 @@ int jnet_scenario_run(int argc, char **argv)
     }
     st.L = L;
     g_state = &st;
+    g_scenario_stop = 0;
+    (void)signal(SIGINT, scenario_stop_signal);
+    (void)signal(SIGTERM, scenario_stop_signal);
     *(size_t *)lua_getextraspace(L) = 0;
     scenario_register_lua(L);
     lua_sethook(L, scenario_hook, LUA_MASKCOUNT, (int)SCENARIO_HOOK_STEP);

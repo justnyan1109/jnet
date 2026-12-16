@@ -10,6 +10,7 @@
 #include <jnet/identity_file.h>
 #include <jnet/profile.h>
 
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,6 +21,14 @@
 #ifdef _WIN32
 #include <windows.h>
 #endif
+
+static volatile sig_atomic_t g_stack_stop;
+
+static void stack_stop_signal(int sig)
+{
+    (void)sig;
+    g_stack_stop = 1;
+}
 
 #include "jnet_config.h"
 #include <jnet/json.h>
@@ -176,7 +185,7 @@ int main(int argc, char **argv)
     const char *config_path = NULL;
     size_t peer_count = 0;
     uint16_t listen_port = 0;
-    int seconds = 60;
+    int seconds = 0;
     const char *id_path = NULL;
     char *socks_host = NULL;
     uint16_t socks_port = 0;
@@ -551,8 +560,11 @@ int main(int argc, char **argv)
     }
     stack_refresh_maps(&st);
 
+    g_stack_stop = 0;
+    (void)signal(SIGINT, stack_stop_signal);
+    (void)signal(SIGTERM, stack_stop_signal);
     start = stack_now_ms();
-    while (1) {
+    while (!g_stack_stop) {
         static jnet_time_ms last_maps;
         static jnet_time_ms last_prof;
         uint64_t tr0 = JNET_PROF_T0();

@@ -138,7 +138,7 @@ void jnet_tool_config_init(jnet_tool_config *cfg)
         return;
     }
     memset(cfg, 0, sizeof(*cfg));
-    cfg->seconds = 60;
+    cfg->seconds = 0;
     snprintf(cfg->crypto_mode, sizeof(cfg->crypto_mode), "default");
     cfg->have_crypto_mode = 1;
 }
@@ -1097,6 +1097,73 @@ int jnet_tool_config_from_lua(lua_State *L, int root, jnet_tool_config *cfg,
     ok = 1;
 done:
     return ok;
+}
+
+int jnet_tool_config_check(const char *path, char *err, size_t err_cap)
+{
+    lua_State *L;
+    int root;
+    jnet_tool_config tmp;
+
+    if (path == NULL) {
+        config_error(err, err_cap, "no config path");
+        return 0;
+    }
+    L = open_config_state(path, err, err_cap);
+    if (L == NULL) {
+        return 0;
+    }
+    root = lua_absindex(L, -1);
+    jnet_tool_config_init(&tmp);
+    if (!jnet_tool_config_from_lua(L, root, &tmp, err, err_cap)) {
+        lua_close(L);
+        return 0;
+    }
+    raw_getfield(L, root, "instances");
+    if (lua_istable(L, -1)) {
+        int list = lua_gettop(L);
+        lua_Integer n = (lua_Integer)lua_rawlen(L, list);
+
+        if (n > 0) {
+            lua_Integer i;
+
+            for (i = 1; i <= n; ++i) {
+                lua_rawgeti(L, list, i);
+                if (!lua_istable(L, -1)) {
+                    config_error(err, err_cap,
+                                 "instances entry must be a table");
+                    lua_close(L);
+                    return 0;
+                }
+                jnet_tool_config_init(&tmp);
+                if (!jnet_tool_config_from_lua(L, lua_gettop(L), &tmp, err,
+                                               err_cap)) {
+                    lua_close(L);
+                    return 0;
+                }
+                lua_pop(L, 1);
+            }
+        } else {
+            lua_pushnil(L);
+            while (lua_next(L, list) != 0) {
+                if (!lua_istable(L, -1)) {
+                    config_error(err, err_cap,
+                                 "instances entry must be a table");
+                    lua_close(L);
+                    return 0;
+                }
+                jnet_tool_config_init(&tmp);
+                if (!jnet_tool_config_from_lua(L, lua_gettop(L), &tmp, err,
+                                               err_cap)) {
+                    lua_close(L);
+                    return 0;
+                }
+                lua_pop(L, 1);
+            }
+        }
+    }
+    lua_close(L);
+    return 1;
 }
 
 int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,

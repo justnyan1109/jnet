@@ -1,5 +1,7 @@
 #include "jnet/tun.h"
 
+#include <jnet/session.h>
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -24,6 +26,11 @@ jnet_status jnet_tun_open(const jnet_tun_config *config, jnet_tun **out)
         return JNET_ERR_UNSUPPORTED;
     }
     tun->mtu = (config != NULL && config->mtu != 0) ? config->mtu : 1280u;
+    if (tun->mtu < 1280u || tun->mtu > JNET_SESSION_MAX_PAYLOAD) {
+        free(tun);
+        return JNET_ERR_LIMIT;
+    }
+    tun->no_configure = config != NULL ? (config->no_configure ? 1u : 0u) : 0u;
     if (config != NULL && config->name != NULL) {
         size_t n = strlen(config->name);
 

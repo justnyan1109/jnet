@@ -158,6 +158,8 @@ void jnet_tool_config_init(jnet_tool_config *cfg);
 /* Returns 1 on success; on failure writes a human-readable reason to err. */
 int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
                           size_t err_cap);
+/* Validate the top-level config and every entry in `instances`. */
+int jnet_tool_config_check(const char *path, char *err, size_t err_cap);
 /* Apply supported settings to a node config. */
 void jnet_tool_config_apply_node(const jnet_tool_config *cfg,
                                  jnet_node_config *node_cfg);

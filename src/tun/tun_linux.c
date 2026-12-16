@@ -45,12 +45,20 @@ static jnet_status linux_set_mtu_up(const char *name, uint16_t mtu)
     memset(&ifr, 0, sizeof(ifr));
     linux_ifname(ifr.ifr_name, name);
     ifr.ifr_mtu = (int)mtu;
-    (void)ioctl(s, SIOCSIFMTU, &ifr);
+    if (ioctl(s, SIOCSIFMTU, &ifr) != 0) {
+        close(s);
+        return JNET_ERR_IO;
+    }
     memset(&ifr, 0, sizeof(ifr));
     linux_ifname(ifr.ifr_name, name);
-    if (ioctl(s, SIOCGIFFLAGS, &ifr) == 0) {
-        ifr.ifr_flags = (short)(ifr.ifr_flags | IFF_UP | IFF_RUNNING);
-        (void)ioctl(s, SIOCSIFFLAGS, &ifr);
+    if (ioctl(s, SIOCGIFFLAGS, &ifr) != 0) {
+        close(s);
+        return JNET_ERR_IO;
+    }
+    ifr.ifr_flags = (short)(ifr.ifr_flags | IFF_UP | IFF_RUNNING);
+    if (ioctl(s, SIOCSIFFLAGS, &ifr) != 0) {
+        close(s);
+        return JNET_ERR_IO;
     }
     close(s);
     return JNET_OK;
@@ -82,6 +90,14 @@ static jnet_status linux_open(jnet_tun *tun, void **impl)
         close(fd);
         return JNET_ERR_IO;
     }
+    if (!tun->no_configure) {
+        jnet_status status = linux_set_mtu_up(ifr.ifr_name, tun->mtu);
+
+        if (status != JNET_OK) {
+            close(fd);
+            return status;
+        }
+    }
     lt = (linux_tun *)calloc(1, sizeof(*lt));
     if (lt == NULL) {
         close(fd);
@@ -90,7 +106,6 @@ static jnet_status linux_open(jnet_tun *tun, void **impl)
     lt->fd = fd;
     *impl = lt;
     jnet_tun_record(tun, ifr.ifr_name, tun->mtu);
-    (void)linux_set_mtu_up(ifr.ifr_name, tun->mtu);
     return JNET_OK;
 }
 

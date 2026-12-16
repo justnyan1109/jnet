@@ -30,6 +30,7 @@
 #define SC_TUN_EXIT_REAUTH_MS 60000u
 #define SC_TUN_EXIT_HASH_SIZE 32u
 #define SC_TUN_PACKET_MAX 65536
+#define SC_TUN_WRITE_QUEUE 16u
 
 typedef struct sc_tun_exit_auth {
     jnet_node_id id;
@@ -69,6 +70,11 @@ struct scenario_tun {
     sc_tun_exit_auth exit_auth[SC_TUN_MAX_EXIT_AUTH];
     int exit_authorized;
     jnet_time_ms exit_auth_last_ms;
+    uint8_t *writeq_data[SC_TUN_WRITE_QUEUE];
+    size_t writeq_len[SC_TUN_WRITE_QUEUE];
+    size_t writeq_head;
+    size_t writeq_tail;
+    size_t writeq_count;
 };
 
 static jnet_time_ms sc_tun_now_ms(void)
@@ -372,6 +378,9 @@ static void sc_exit_send_auth(scenario_tun *t, jnet_time_ms now)
     t->exit_auth_last_ms = now;
 }
 
+static void sc_flush_writeq(scenario_tun *t);
+static void sc_drain_tun(scenario_tun *t);
+
 static void sc_tun_readable(void *ctx, jnet_reactor_handle handle,
                             int events)
 {
@@ -379,7 +388,8 @@ static void sc_tun_readable(void *ctx, jnet_reactor_handle handle,
 
     (void)handle;
     if (events & JNET_REACTOR_READ) {
-        scenario_tun_poll(t);
+        sc_flush_writeq(t);
+        sc_drain_tun(t);
     }
 }
 
@@ -431,12 +441,58 @@ static void sc_drain_tun(scenario_tun *t)
     }
 }
 
+static void sc_flush_writeq(scenario_tun *t)
+{
+    while (t->writeq_count != 0) {
+        size_t idx = t->writeq_head;
+        jnet_status status = jnet_tun_write(t->dev, t->writeq_data[idx],
+                                            t->writeq_len[idx]);
+
+        if (status == JNET_ERR_AGAIN) {
+            break;
+        }
+        free(t->writeq_data[idx]);
+        t->writeq_data[idx] = NULL;
+        t->writeq_len[idx] = 0;
+        t->writeq_head = (idx + 1u) % SC_TUN_WRITE_QUEUE;
+        --t->writeq_count;
+    }
+}
+
+static int sc_queue_write(scenario_tun *t, const uint8_t *data, size_t len)
+{
+    uint8_t *copy;
+    size_t tail;
+
+    if (t->writeq_count >= SC_TUN_WRITE_QUEUE) {
+        return 0;
+    }
+    copy = (uint8_t *)malloc(len != 0 ? len : 1u);
+    if (copy == NULL) {
+        return 0;
+    }
+    if (len != 0) {
+        memcpy(copy, data, len);
+    }
+    tail = t->writeq_tail;
+    t->writeq_data[tail] = copy;
+    t->writeq_len[tail] = len;
+    t->writeq_tail = (tail + 1u) % SC_TUN_WRITE_QUEUE;
+    ++t->writeq_count;
+    return 1;
+}
+
 void scenario_tun_poll(scenario_tun *t)
 {
     if (t == NULL || t->dev == NULL) {
         return;
     }
-    sc_drain_tun(t);
+    sc_flush_writeq(t);
+    /* On platforms with a pollable TUN fd the reactor read callback drains
+     * packets; only timer-polled backends need the explicit drain here. */
+    if (jnet_tun_fd(t->dev) < 0) {
+        sc_drain_tun(t);
+    }
 }
 
 void scenario_tun_on_message(scenario_tun *t, const jnet_node_id *src,
@@ -468,7 +524,11 @@ void scenario_tun_on_message(scenario_tun *t, const jnet_node_id *src,
         memcpy(ip, data + 8, 16);
         (void)sc_map_add(t, 6, ip, src);
     }
-    (void)jnet_tun_write(t->dev, data, len);
+    sc_flush_writeq(t);
+    if (t->writeq_count != 0 ||
+        jnet_tun_write(t->dev, data, len) == JNET_ERR_AGAIN) {
+        (void)sc_queue_write(t, data, len);
+    }
 }
 
 void scenario_tun_on_peer(scenario_tun *t, const jnet_node_id *peer, int up)
@@ -518,6 +578,8 @@ static void sc_remove_routes(scenario_tun *t)
 
 void scenario_tun_destroy(scenario_tun *t)
 {
+    size_t i;
+
     if (t == NULL) {
         return;
     }
@@ -526,6 +588,9 @@ void scenario_tun_destroy(scenario_tun *t)
         t->handle = 0;
     }
     sc_remove_routes(t);
+    for (i = 0; i < SC_TUN_WRITE_QUEUE; ++i) {
+        free(t->writeq_data[i]);
+    }
     jnet_tun_destroy(t->dev);
     free(t);
 }

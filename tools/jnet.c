@@ -420,13 +420,17 @@ static int cmd_config(int argc, char **argv)
         return 2;
     }
     jnet_tool_config_init(&cfg);
+    if (strcmp(action, "check") == 0) {
+        if (!jnet_tool_config_check(path, err, sizeof(err))) {
+            fprintf(stderr, "config: %s\n", err);
+            return 1;
+        }
+        printf("ok %s\n", path);
+        return 0;
+    }
     if (!jnet_tool_config_load(path, &cfg, err, sizeof(err))) {
         fprintf(stderr, "config: %s\n", err);
         return 1;
-    }
-    if (strcmp(action, "check") == 0) {
-        printf("ok %s\n", path);
-        return 0;
     }
     jnet_tool_config_print_json(&cfg, stdout);
     return 0;

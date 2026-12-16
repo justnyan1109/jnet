@@ -19,6 +19,7 @@ struct jnet_tun {
     const jnet_tun_ops *ops;
     void *impl;
     uint16_t mtu;
+    uint8_t no_configure;
     char name[JNET_TUN_NAME_MAX];
 };
 
