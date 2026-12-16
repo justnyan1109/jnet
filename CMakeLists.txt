@@ -765,7 +765,8 @@ if(JNET_BUILD_TOOLS)
     add_executable(jnet-cli EXCLUDE_FROM_ALL tools/jnet.c
         tools/jnet_config.c
         tools/jnet_scenario.c
-        tools/jnet_scenario_tun.c)
+        tools/jnet_scenario_tun.c
+        tools/jnet_tun_plane.c)
     set_target_properties(jnet-cli PROPERTIES OUTPUT_NAME jnet)
     target_compile_definitions(jnet-cli PRIVATE JNET_VERSION="${PROJECT_VERSION}")
     target_link_libraries(jnet-cli PRIVATE jnet lua54)
@@ -840,6 +841,7 @@ if(JNET_BUILD_TOOLS)
     add_executable(jnet-tun EXCLUDE_FROM_ALL
         tools/jnet-tun.c
         tools/jnet_config.c
+        tools/jnet_tun_plane.c
     )
     set_target_properties(jnet-tun PROPERTIES OUTPUT_NAME jnet-daemon)
     target_link_libraries(jnet-tun PRIVATE jnet lua54)
