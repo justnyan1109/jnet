@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.2 — 2026-12-16
 
 - TUN: `jnet_tun_config.no_configure` учитывается Linux-бэкендом, ошибки
   `SIOCSIFMTU`/`SIOC*IFFLAGS` возвращаются как ошибка открытия, MTU
