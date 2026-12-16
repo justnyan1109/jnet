@@ -503,6 +503,12 @@ static void udp_ack_sent(udp_conn *conn, uint32_t ack, uint32_t sack)
     size_t i;
     int advanced = 0;
 
+    /* Reject ACKs for messages that were never sent and stale cumulative
+     * ACKs that would move the window backwards. */
+    if (ack >= conn->tx_next || ack < conn->tx_ack) {
+        ++conn->stats.dropped;
+        return;
+    }
     if (ack > conn->tx_ack) {
         conn->tx_ack = ack;
     }
@@ -675,15 +681,36 @@ static void udp_handle_fragment(udp_conn *conn, const uint8_t *packet,
     total_len = udp_rd32(packet + 24);
     payload = packet + UDP_HEADER;
     payload_len = len - UDP_HEADER;
-    if (frag_count == 0 || frag_count > UDP_MAX_FRAGS ||
-        frag_idx >= frag_count || total_len > UDP_MAX_MESSAGE ||
-        (size_t)frag_idx * UDP_FRAG_SIZE + payload_len > total_len) {
-        return;
+    {
+        uint32_t expected_frags = total_len == 0
+                                      ? 1u
+                                      : (total_len + UDP_FRAG_SIZE - 1u) /
+                                            UDP_FRAG_SIZE;
+        size_t off = (size_t)frag_idx * UDP_FRAG_SIZE;
+        size_t expected_len;
+
+        if (frag_count == 0 || frag_count > UDP_MAX_FRAGS ||
+            frag_idx >= frag_count || total_len > UDP_MAX_MESSAGE ||
+            frag_count != expected_frags) {
+            return;
+        }
+        expected_len = total_len > off ? total_len - off : 0;
+        if (expected_len > UDP_FRAG_SIZE) {
+            expected_len = UDP_FRAG_SIZE;
+        }
+        if (payload_len != expected_len) {
+            return;
+        }
     }
-    if (seq < conn->rx_next) {
-        ++conn->stats.duplicates;
-        udp_queue_ack(conn, conn->rx_next - 1u,
-                      udp_build_sack(conn, conn->rx_next - 1u));
+    if (seq < conn->rx_next ||
+        seq - conn->rx_next >= UDP_WINDOW) {
+        if (seq < conn->rx_next) {
+            ++conn->stats.duplicates;
+            udp_queue_ack(conn, conn->rx_next - 1u,
+                          udp_build_sack(conn, conn->rx_next - 1u));
+        } else {
+            ++conn->stats.dropped;
+        }
         return;
     }
     for (i = 0; i < UDP_REASM_SLOTS; ++i) {
@@ -965,6 +992,12 @@ static void udp_tick(udp_conn *conn)
         udp_fail(conn, JNET_ERR_TIMEOUT);
         return;
     }
+    if (conn->established && conn->cfg.idle_timeout_ms != 0 &&
+        conn->last_rx_ms != 0 && now >= conn->last_rx_ms &&
+        now - conn->last_rx_ms >= conn->cfg.idle_timeout_ms) {
+        udp_fail(conn, JNET_ERR_TIMEOUT);
+        return;
+    }
     udp_drain_reasm(conn);
     for (i = 0; i < UDP_REASM_SLOTS; ++i) {
         const udp_reasm *seg = &conn->reasm[i];
@@ -994,9 +1027,10 @@ static void udp_tick(udp_conn *conn)
     for (i = 0; i < UDP_REASM_SLOTS; ++i) {
         udp_reasm *seg = &conn->reasm[i];
 
-        if (seg->used && !seg->complete &&
-            now - seg->last_ms > UDP_REASM_TTL_MS) {
-            ++conn->stats.dropped;
+        if (seg->used && now - seg->last_ms > UDP_REASM_TTL_MS) {
+            if (!seg->complete) {
+                ++conn->stats.dropped;
+            }
             udp_free_reasm(seg);
         }
     }
@@ -1016,7 +1050,8 @@ static void udp_tick(udp_conn *conn)
     if (conn->established && conn->last_rekey_ms == 0) {
         conn->last_rekey_ms = now;
     }
-    if (pending || !conn->established) {
+    if (pending || !conn->established ||
+        (conn->established && conn->cfg.idle_timeout_ms != 0)) {
         udp_arm_timer(conn);
     } else {
         conn->timer = 0;
@@ -1572,8 +1607,26 @@ static jnet_status udp_conn_send(jnet_transport_conn *conn, const uint8_t *data,
 
 static jnet_status udp_conn_keepalive(jnet_transport_conn *conn)
 {
-    (void)conn;
-    return JNET_OK;
+    udp_conn *state;
+    uint8_t frame[JNET_LINK_MAX_FRAME];
+    size_t frame_len = sizeof(frame);
+    jnet_status status;
+
+    if (conn == NULL || conn->state == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    state = (udp_conn *)conn->state;
+    if (!state->established || state->closed || state->link == NULL) {
+        return JNET_ERR_AGAIN;
+    }
+    if (state->tx_count >= UDP_WINDOW) {
+        return JNET_ERR_AGAIN;
+    }
+    status = jnet_link_send(state->link, NULL, 0, frame, &frame_len);
+    if (status != JNET_OK) {
+        return status;
+    }
+    return udp_queue_message(state, frame, frame_len);
 }
 
 static const jnet_node_id *udp_conn_peer_id(const jnet_transport_conn *conn)

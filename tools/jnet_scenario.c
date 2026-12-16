@@ -10,6 +10,7 @@
 #include "jnet_scenario.h"
 
 #include "jnet_config.h"
+#include "jnet_http_util.h"
 #include "jnet_scenario_tun.h"
 #include "cli_parse.h"
 
@@ -47,6 +48,8 @@
 #define SCENARIO_SIM_MAX_CONNS 16
 #define SCENARIO_SIM_REQ_MAX 8192
 #define SCENARIO_SIM_RESP_MAX (256u * 1024u)
+#define SCENARIO_MAX_INSTRUCTIONS 5000000u
+#define SCENARIO_HOOK_STEP 100000u
 
 #define IDENTITY_MT "jnet.identity"
 #define INSTANCE_MT "jnet.instance"
@@ -121,6 +124,32 @@ struct scenario_state {
 };
 
 static scenario_state *g_state;
+
+static void scenario_hook(lua_State *L, lua_Debug *ar)
+{
+    size_t *steps = (size_t *)lua_getextraspace(L);
+
+    (void)ar;
+    *steps += SCENARIO_HOOK_STEP;
+    if (*steps > SCENARIO_MAX_INSTRUCTIONS) {
+        lua_sethook(L, NULL, 0, 0);
+        luaL_error(L, "scenario execution limit exceeded");
+    }
+}
+
+static int scenario_relative_path_safe(const char *path)
+{
+    if (path == NULL || path[0] == '\0') {
+        return 0;
+    }
+    if (path[0] == '/' || path[0] == '\\') {
+        return 0;
+    }
+    if (strstr(path, "..") != NULL || strchr(path, ':') != NULL) {
+        return 0;
+    }
+    return 1;
+}
 
 static jnet_time_ms scenario_now_ms(void)
 {
@@ -255,6 +284,12 @@ static int scenario_prepare_identity(const char *path, const char *passphrase,
     jnet_identity_config icfg;
     jnet_identity_file_config fcfg;
 
+    if (path != NULL && path[0] != '\0' &&
+        !scenario_relative_path_safe(path)) {
+        snprintf(err, err_cap,
+                 "identity path must be relative to the working directory");
+        return 0;
+    }
     if (path != NULL && path[0] != '\0' && scenario_file_exists(path)) {
         if (jnet_identity_load(path, passphrase, out) != JNET_OK) {
             snprintf(err, err_cap,
@@ -1070,8 +1105,13 @@ static int l_instance_new(lua_State *L)
 static int l_jnet_env(lua_State *L)
 {
     const char *name = luaL_checkstring(L, 1);
-    const char *value = getenv(name);
+    const char *value;
 
+    if (strncmp(name, "JNET_", 5) != 0) {
+        lua_pushnil(L);
+        return 1;
+    }
+    value = getenv(name);
     if (value == NULL) {
         lua_pushnil(L);
     } else {
@@ -1355,7 +1395,8 @@ static void sim_http_serve_static(scenario_state *st,
         rel = "/index.html";
         rel_len = strlen(rel);
     }
-    if (strstr(path, "..") != NULL || rel_len >= sizeof(clean)) {
+    if (strstr(path, "..") != NULL || strchr(path, '\\') != NULL ||
+        strchr(path, ':') != NULL || rel_len >= sizeof(clean)) {
         sim_http_error(conn, 400, "Bad Request", "bad path");
         return;
     }
@@ -1449,7 +1490,12 @@ static void sim_http_conn_read(scenario_state *st, scenario_sim_conn *conn)
                     } else {
                         memcpy(path, a + 1, len);
                         path[len] = '\0';
-                        sim_http_dispatch(st, conn, method, path);
+                        if (!jhu_host_allowed(conn->req)) {
+                            sim_http_error(conn, 403, "Forbidden",
+                                           "forbidden host");
+                        } else {
+                            sim_http_dispatch(st, conn, method, path);
+                        }
                     }
                 }
             }
@@ -1590,6 +1636,11 @@ static int scenario_start_sim(scenario_state *st, const char *listen,
     snprintf(st->sim_web_root, sizeof(st->sim_web_root), "%s",
              web_root != NULL && web_root[0] != '\0' ? web_root
                                                       : "docs/sim");
+    if (!scenario_relative_path_safe(st->sim_web_root)) {
+        snprintf(err, err_cap,
+                 "jnet.sim: web_root must be relative to the working directory");
+        return 0;
+    }
     fd = jnet_socket_create_tcp();
     if (fd == JNET_SOCKET_INVALID) {
         snprintf(err, err_cap, "jnet.sim: socket create failed");
@@ -2109,7 +2160,9 @@ int jnet_scenario_run(int argc, char **argv)
     }
     st.L = L;
     g_state = &st;
+    *(size_t *)lua_getextraspace(L) = 0;
     scenario_register_lua(L);
+    lua_sethook(L, scenario_hook, LUA_MASKCOUNT, (int)SCENARIO_HOOK_STEP);
 
     if (luaL_loadfilex(L, config_path, "t") != LUA_OK) {
         fprintf(stderr, "scenario: %s\n", lua_tostring(L, -1));

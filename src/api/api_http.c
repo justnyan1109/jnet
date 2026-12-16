@@ -63,55 +63,207 @@ void api_conn_forget(jnet_api *api, api_conn *conn)
     conn->fd = JNET_SOCKET_INVALID;
 }
 
-int api_origin_allowed(const char *req)
+static int api_ascii_ieq(const char *a, const char *b, size_t n)
 {
-    const char *p;
-    const char *host;
-    char origin[160];
-    size_t len;
+    size_t i;
+
+    for (i = 0; i < n; ++i) {
+        unsigned char ca = (unsigned char)a[i];
+        unsigned char cb = (unsigned char)b[i];
+
+        if (ca >= 'A' && ca <= 'Z') ca = (unsigned char)(ca - 'A' + 'a');
+        if (cb >= 'A' && cb <= 'Z') cb = (unsigned char)(cb - 'A' + 'a');
+        if (ca != cb) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Return the trimmed value of the first matching HTTP header. */
+const char *api_header(const char *req, const char *name, size_t *len_out)
+{
+    const char *line;
+    const char *end;
+    size_t name_len;
+
+    if (len_out != NULL) {
+        *len_out = 0;
+    }
+    if (req == NULL || name == NULL || name[0] == '\0') {
+        return NULL;
+    }
+    name_len = strlen(name);
+    line = strstr(req, "\r\n");
+    if (line == NULL) {
+        return NULL;
+    }
+    line += 2;
+    while (*line != '\0') {
+        end = strstr(line, "\r\n");
+        if (end == NULL || end == line) {
+            return NULL;
+        }
+        if ((size_t)(end - line) > name_len && line[name_len] == ':' &&
+            api_ascii_ieq(line, name, name_len)) {
+            const char *value = line + name_len + 1;
+            const char *trim;
+
+            while (value < end && (*value == ' ' || *value == '\t')) {
+                ++value;
+            }
+            trim = end;
+            while (trim > value &&
+                   (trim[-1] == ' ' || trim[-1] == '\t')) {
+                --trim;
+            }
+            if (len_out != NULL) {
+                *len_out = (size_t)(trim - value);
+            }
+            return value;
+        }
+        line = end + 2;
+    }
+    return NULL;
+}
+
+static int api_host_header_loopback(const char *host, size_t len)
+{
+    static const char v4[] = "127.0.0.1";
+    size_t host_len = len;
+
+    if (len == 0) {
+        return 0;
+    }
+    if (len >= 9u && memcmp(host, "localhost", 9u) == 0) {
+        host_len = 9u;
+    } else if (len >= sizeof(v4) - 1u &&
+               memcmp(host, v4, sizeof(v4) - 1u) == 0) {
+        host_len = sizeof(v4) - 1u;
+    } else if (len >= 5u && memcmp(host, "[::1]", 5u) == 0) {
+        host_len = 5u;
+    } else {
+        return 0;
+    }
+    if (host_len == len) {
+        return 1;
+    }
+    if (host[host_len] != ':' || host_len + 1u >= len) {
+        return 0;
+    }
+    for (size_t i = host_len + 1u; i < len; ++i) {
+        if (host[i] < '0' || host[i] > '9') {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int api_origin_host_allowed(const char *host, size_t len)
+{
     unsigned a = 0;
     unsigned b = 0;
     unsigned c = 0;
     unsigned d = 0;
+    size_t i = 0;
 
-    p = strstr(req != NULL ? req : "", "\r\nOrigin: ");
-    if (p == NULL) {
-        p = strstr(req != NULL ? req : "", "\r\norigin: ");
+    if (api_host_header_loopback(host, len)) {
+        return 1;
     }
+    while (i < len && host[i] >= '0' && host[i] <= '9') {
+        a = a * 10u + (unsigned)(host[i] - '0');
+        ++i;
+    }
+    if (i >= len || host[i] != '.') {
+        return 0;
+    }
+    ++i;
+    while (i < len && host[i] >= '0' && host[i] <= '9') {
+        b = b * 10u + (unsigned)(host[i] - '0');
+        ++i;
+    }
+    if (i >= len || host[i] != '.') {
+        return 0;
+    }
+    ++i;
+    while (i < len && host[i] >= '0' && host[i] <= '9') {
+        c = c * 10u + (unsigned)(host[i] - '0');
+        ++i;
+    }
+    if (i >= len || host[i] != '.') {
+        return 0;
+    }
+    ++i;
+    while (i < len && host[i] >= '0' && host[i] <= '9') {
+        d = d * 10u + (unsigned)(host[i] - '0');
+        ++i;
+    }
+    if (i < len) {
+        if (host[i] != ':') {
+            return 0;
+        }
+        ++i;
+        if (i >= len) {
+            return 0;
+        }
+        for (; i < len; ++i) {
+            if (host[i] < '0' || host[i] > '9') {
+                return 0;
+            }
+        }
+    }
+    if (a > 255u || b > 255u || c > 255u || d > 255u) {
+        return 0;
+    }
+    return a == 127u || a == 10u || (a == 192u && b == 168u) ||
+           (a == 172u && b >= 16u && b <= 31u);
+}
+
+int api_origin_allowed(const char *req)
+{
+    const char *p;
+    const char *host;
+    size_t len;
+    size_t host_len;
+
+    p = api_header(req, "Origin", &len);
     if (p == NULL) {
         return 1; /* non-browser client: curl, jnetctl, tests */
     }
-    p += 10;
-    len = strcspn(p, "\r\n");
-    if (len == 0 || len >= sizeof(origin)) {
+    if (len == 0) {
         return 0;
     }
-    memcpy(origin, p, len);
-    origin[len] = '\0';
-    if (strncmp(origin, "http://", 7) == 0) {
-        host = origin + 7;
-    } else if (strncmp(origin, "https://", 8) == 0) {
-        host = origin + 8;
+    if (len > 7u && strncmp(p, "http://", 7) == 0) {
+        host = p + 7;
+        host_len = len - 7u;
+    } else if (len > 8u && strncmp(p, "https://", 8) == 0) {
+        host = p + 8;
+        host_len = len - 8u;
     } else {
         return 0;
     }
-    if ((strncmp(host, "127.0.0.1", 9) == 0 ||
-         strncmp(host, "localhost", 9) == 0) &&
-        (host[9] == ':' || host[9] == '\0')) {
-        return 1;
+    return api_origin_host_allowed(host, host_len);
+}
+
+int api_host_allowed(const char *req)
+{
+    size_t len = 0;
+    const char *host = api_header(req, "Host", &len);
+
+    return host != NULL && api_host_header_loopback(host, len);
+}
+
+int api_content_type_json(const char *req)
+{
+    size_t len = 0;
+    const char *value = api_header(req, "Content-Type", &len);
+
+    if (value == NULL || len < 16u ||
+        !api_ascii_ieq(value, "application/json", 16u)) {
+        return 0;
     }
-    if (strncmp(host, "[::1]", 5) == 0 &&
-        (host[5] == ':' || host[5] == '\0')) {
-        return 1;
-    }
-    if (sscanf(host, "%u.%u.%u.%u", &a, &b, &c, &d) == 4) {
-        if (a == 127 || a == 10 ||
-            (a == 192 && b == 168) ||
-            (a == 172 && b >= 16 && b <= 31)) {
-            return 1;
-        }
-    }
-    return 0;
+    return len == 16u || value[16] == ';' || value[16] == ' ' ||
+           value[16] == '\t';
 }
 
 void api_reply_type(api_conn *conn, int code, const char *reason,
@@ -158,7 +310,6 @@ void api_reply(api_conn *conn, int code, const char *reason,
 int api_token_ok(const jnet_api *api, const char *req)
 {
     const char *p;
-    const char *end;
     size_t len;
     size_t token_len;
     size_t i;
@@ -167,23 +318,12 @@ int api_token_ok(const jnet_api *api, const char *req)
     if (api->token[0] == '\0') {
         return 1;
     }
-    p = strstr(req, "\r\nAuthorization:");
-    if (p == NULL) {
-        p = strstr(req, "\r\nauthorization:");
-    }
-    if (p == NULL) {
-        return 0;
-    }
-    p += strlen("\r\nAuthorization:");
-    while (*p == ' ' || *p == '\t') {
-        ++p;
-    }
-    if (strncmp(p, "Bearer ", 7) != 0) {
+    p = api_header(req, "Authorization", &len);
+    if (p == NULL || len < 7u || api_ascii_ieq(p, "Bearer ", 7u) == 0) {
         return 0;
     }
     p += 7;
-    end = strstr(p, "\r\n");
-    len = end != NULL ? (size_t)(end - p) : strlen(p);
+    len -= 7u;
     token_len = strlen(api->token);
     if (len != token_len) {
         return 0;
@@ -194,21 +334,35 @@ int api_token_ok(const jnet_api *api, const char *req)
     return diff == 0;
 }
 
-size_t api_content_length(const char *req)
+int api_content_length(const char *req, size_t *out)
 {
-    const char *p = strstr(req, "Content-Length:");
+    const char *p;
+    size_t len = 0;
+    size_t value = 0;
+    size_t i;
 
-    if (p == NULL) {
-        p = strstr(req, "content-length:");
-    }
-    if (p == NULL) {
+    if (out == NULL) {
         return 0;
     }
-    p += strlen("Content-Length:");
-    while (*p == ' ' || *p == '\t') {
-        ++p;
+    *out = 0;
+    p = api_header(req, "Content-Length", &len);
+    if (p == NULL) {
+        return 1;
     }
-    return (size_t)strtoul(p, NULL, 10);
+    if (len == 0) {
+        return 0;
+    }
+    for (i = 0; i < len; ++i) {
+        if (p[i] < '0' || p[i] > '9') {
+            return 0;
+        }
+        if (value > (SIZE_MAX - (size_t)(p[i] - '0')) / 10u) {
+            return 0;
+        }
+        value = value * 10u + (size_t)(p[i] - '0');
+    }
+    *out = value;
+    return 1;
 }
 
 int api_parse_id(const char *text, jnet_node_id *id)

@@ -155,11 +155,21 @@ static void config_hook(lua_State *L, lua_Debug *ar)
     }
 }
 
+static int config_env_allowed(const char *name)
+{
+    return name != NULL && strncmp(name, "JNET_", 5) == 0;
+}
+
 static int lua_jnet_env(lua_State *L)
 {
     const char *name = luaL_checkstring(L, 1);
-    const char *value = getenv(name);
+    const char *value;
 
+    if (!config_env_allowed(name)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    value = getenv(name);
     if (value == NULL) {
         lua_pushnil(L);
     } else {
@@ -187,6 +197,14 @@ static void open_sandbox(lua_State *L)
     lua_setglobal(L, "jnet");
 }
 
+/* Config data is plain data: never invoke __index/__newindex metamethods. */
+static void raw_getfield(lua_State *L, int table, const char *key)
+{
+    table = lua_absindex(L, table);
+    lua_pushstring(L, key);
+    lua_rawget(L, table);
+}
+
 static int push_path(lua_State *L, int root, const char *path)
 {
     const char *dot = strchr(path, '.');
@@ -198,7 +216,7 @@ static int push_path(lua_State *L, int root, const char *path)
         return 0;
     }
     if (dot == NULL) {
-        lua_getfield(L, root, path);
+        raw_getfield(L, root, path);
         if (lua_isnil(L, -1)) {
             lua_pop(L, 1);
             return 0;
@@ -211,7 +229,7 @@ static int push_path(lua_State *L, int root, const char *path)
     }
     memcpy(key, path, key_len);
     key[key_len] = '\0';
-    lua_getfield(L, root, key);
+    raw_getfield(L, root, key);
     if (!lua_istable(L, -1)) {
         lua_pop(L, 1);
         return 0;
@@ -389,7 +407,7 @@ static int load_peers_lua(lua_State *L, int root, jnet_tool_config *cfg,
             lua_Integer p = 0;
             size_t len;
 
-            lua_getfield(L, entry, "host");
+            raw_getfield(L, entry, "host");
             if (lua_type(L, -1) != LUA_TSTRING) {
                 lua_pop(L, 2);
                 config_error(err, err_cap, "bad peers entry");
@@ -406,7 +424,7 @@ static int load_peers_lua(lua_State *L, int root, jnet_tool_config *cfg,
                 memcpy(host, s, len + 1u);
             }
             lua_pop(L, 1);
-            lua_getfield(L, entry, "port");
+            raw_getfield(L, entry, "port");
             if (!lua_isinteger(L, -1)) {
                 lua_pop(L, 2);
                 config_error(err, err_cap, "bad peers entry");
@@ -554,7 +572,6 @@ static lua_State *open_config_state(const char *path, char *err,
         lua_close(L);
         return NULL;
     }
-    lua_sethook(L, NULL, 0, 0);
     if (!lua_istable(L, -1)) {
         config_error(err, err_cap, "config must return a table");
         lua_close(L);
@@ -1111,7 +1128,7 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
         cfg->seconds = (int)value;
         cfg->have_seconds = 1;
     }
-    lua_getfield(L, root, "instances");
+    raw_getfield(L, root, "instances");
     if (lua_istable(L, -1)) {
         int list = lua_gettop(L);
         lua_Integer n = (lua_Integer)lua_rawlen(L, list);

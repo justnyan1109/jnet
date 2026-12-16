@@ -243,6 +243,7 @@ int main(void)
         reactor, port,
         "POST /v1/block HTTP/1.1\r\nHost: 127.0.0.1\r\n"
         "Authorization: Bearer secret\r\nConnection: close\r\n"
+        "Content-Type: application/json\r\n"
         "Content-Length: 2\r\n\r\n{}",
         response, sizeof(response), &len));
     CHECK(response_has(response, "400"));
@@ -260,9 +261,64 @@ int main(void)
         "POST /v1/block HTTP/1.1\r\nHost: 127.0.0.1\r\n"
         "Origin: https://evil.example\r\n"
         "Authorization: Bearer secret\r\nConnection: close\r\n"
+        "Content-Type: application/json\r\n"
         "Content-Length: 2\r\n\r\n{}",
         response, sizeof(response), &len));
     CHECK(response_has(response, "403"));
+
+    /* Private IPv4 prefix followed by attacker-controlled suffix is not a
+     * loopback/LAN origin. */
+    CHECK(http_request(
+        reactor, port,
+        "GET /v1/status HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Origin: http://192.168.1.1.evil.example\r\n"
+        "Authorization: Bearer secret\r\nConnection: close\r\n\r\n",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "200"));
+    CHECK(!response_has(response, "Access-Control-Allow-Origin"));
+
+    /* DNS-rebinding style Host header is rejected. */
+    CHECK(http_request(
+        reactor, port,
+        "GET /v1/status HTTP/1.1\r\nHost: evil.example\r\n"
+        "Authorization: Bearer secret\r\nConnection: close\r\n\r\n",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "403"));
+
+    /* Loopback Host without port and lowercase auth scheme are accepted. */
+    CHECK(http_request(
+        reactor, port,
+        "GET /v1/status HTTP/1.1\r\nHost: localhost\r\n"
+        "authorization: bearer secret\r\nConnection: close\r\n\r\n",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "200"));
+
+    /* POST requires a JSON content type. */
+    CHECK(http_request(
+        reactor, port,
+        "POST /v1/block HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Authorization: Bearer secret\r\nConnection: close\r\n"
+        "Content-Length: 2\r\n\r\n{}",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "415"));
+    CHECK(http_request(
+        reactor, port,
+        "POST /v1/block HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Authorization: Bearer secret\r\nConnection: close\r\n"
+        "Content-Type: text/plain\r\n"
+        "Content-Length: 2\r\n\r\n{}",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "415"));
+
+    /* Invalid Content-Length is rejected instead of being coerced. */
+    CHECK(http_request(
+        reactor, port,
+        "POST /v1/block HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Authorization: Bearer secret\r\nConnection: close\r\n"
+        "Content-Type: application/json\r\n"
+        "Content-Length: nope\r\n\r\n",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "400"));
 
     jnet_api_destroy(api);
     jnet_node_destroy(node);

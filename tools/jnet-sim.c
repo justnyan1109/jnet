@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "cli_parse.h"
+#include "jnet_http_util.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -315,19 +316,6 @@ static void http_json_error(http_conn *conn, int code, const char *message)
                "application/json; charset=utf-8", body);
 }
 
-static size_t http_content_length(const char *req)
-{
-    const char *p = strstr(req, "\r\nContent-Length:");
-    if (p == NULL) {
-        p = strstr(req, "\r\ncontent-length:");
-    }
-    if (p == NULL) {
-        return 0;
-    }
-    p += strlen("\r\nContent-Length:");
-    return (size_t)strtoul(p, NULL, 10);
-}
-
 static int http_request_line(const char *req, char *method, size_t mcap,
                              char *path, size_t pcap)
 {
@@ -472,7 +460,8 @@ static void serve_static(sim_state *st, http_conn *conn, const char *path)
         rel = "/index.html";
         rel_len = strlen(rel);
     }
-    if (strstr(path, "..") != NULL || rel_len >= sizeof(clean)) {
+    if (strstr(path, "..") != NULL || strchr(path, '\\') != NULL ||
+        strchr(path, ':') != NULL || rel_len >= sizeof(clean)) {
         http_json_error(conn, 400, "bad path");
         return;
     }
@@ -511,13 +500,21 @@ static void handle_state(sim_state *st, http_conn *conn)
     int node_emitted = 0;
     int link_emitted = 0;
     jnet_sim_stats stats;
+    int ok = 1;
+
+#define APPEND_STATE(...)                                                     \
+    do {                                                                      \
+        if (!appendf(buf, HTTP_RESP_MAX, &used, __VA_ARGS__)) {               \
+            ok = 0;                                                           \
+        }                                                                     \
+    } while (0)
 
     if (buf == NULL) {
         http_json_error(conn, 500, "out of memory");
         return;
     }
     stats = jnet_sim_get_stats(st->sim);
-    appendf(buf, HTTP_RESP_MAX, &used,
+    APPEND_STATE(
             "{\"now\":%llu,\"speed_pct\":%u,\"algo\":\"%s\","
             "\"crypto\":\"%s\",\"params\":{\"tick_ms\":%llu,"
             "\"latency_ms\":%llu,\"loss_ppm\":%u,\"jitter_ms\":%llu,"
@@ -536,13 +533,12 @@ static void handle_state(sim_state *st, http_conn *conn)
         }
         id_hex(&node.id, hex);
         if (node_emitted++ != 0) {
-            appendf(buf, HTTP_RESP_MAX, &used, ",");
+            APPEND_STATE(",");
         }
-        appendf(buf, HTTP_RESP_MAX, &used,
-                "{\"i\":%d,\"id\":\"%s\",\"parent\":%d}", i, hex,
-                node.parent);
+        APPEND_STATE("{\"i\":%d,\"id\":\"%s\",\"parent\":%d}", i, hex,
+                     node.parent);
     }
-    appendf(buf, HTTP_RESP_MAX, &used, "],\"links\":[");
+    APPEND_STATE("],\"links\":[");
     for (i = 0; i < jnet_sim_link_count(st->sim); ++i) {
         jnet_sim_link_info link;
 
@@ -550,15 +546,15 @@ static void handle_state(sim_state *st, http_conn *conn)
             continue;
         }
         if (link_emitted++ != 0) {
-            appendf(buf, HTTP_RESP_MAX, &used, ",");
+            APPEND_STATE(",");
         }
-        appendf(buf, HTTP_RESP_MAX, &used,
-                "{\"id\":%u,\"a\":%d,\"b\":%d,\"up\":%s,"
-                "\"latency_ms\":%llu,\"loss_ppm\":%u}",
-                (unsigned)link.id, link.a, link.b, link.up ? "true" : "false",
-                (unsigned long long)link.latency_ms, link.loss_ppm);
+        APPEND_STATE("{\"id\":%u,\"a\":%d,\"b\":%d,\"up\":%s,"
+                     "\"latency_ms\":%llu,\"loss_ppm\":%u}",
+                     (unsigned)link.id, link.a, link.b,
+                     link.up ? "true" : "false",
+                     (unsigned long long)link.latency_ms, link.loss_ppm);
     }
-    appendf(buf, HTTP_RESP_MAX, &used,
+    APPEND_STATE(
             "],\"stats\":{\"enqueued\":%llu,\"delivered\":%llu,"
             "\"dropped\":%llu,\"duplicated\":%llu,\"queue_dropped\":%llu,"
             "\"parent_changes\":%llu,\"lookup_started\":%llu,"
@@ -575,6 +571,12 @@ static void handle_state(sim_state *st, http_conn *conn)
             (unsigned long long)stats.lookup_timeout,
             (unsigned long long)stats.lookup_no_route,
             (unsigned long long)stats.nodes_without_parent);
+#undef APPEND_STATE
+    if (!ok) {
+        free(buf);
+        http_json_error(conn, 500, "response too large");
+        return;
+    }
     http_reply_raw(conn, 200, "OK", "application/json; charset=utf-8", buf,
                    used);
     free(buf);
@@ -590,6 +592,14 @@ static void handle_events(sim_state *st, http_conn *conn, const char *path)
     char *buf = (char *)malloc(HTTP_RESP_MAX);
     size_t used = 0;
     int count = 0;
+    int ok = 1;
+
+#define APPEND_EVENT(...)                                                     \
+    do {                                                                      \
+        if (!appendf(buf, HTTP_RESP_MAX, &used, __VA_ARGS__)) {               \
+            ok = 0;                                                           \
+        }                                                                     \
+    } while (0)
 
     (void)st;
     if (buf == NULL) {
@@ -607,8 +617,8 @@ static void handle_events(sim_state *st, http_conn *conn, const char *path)
     if (g_event_last >= 1000u && begin < g_event_last - 999u) {
         begin = g_event_last - 999u;
     }
-    appendf(buf, HTTP_RESP_MAX, &used, "{\"last\":%llu,\"events\":[",
-            (unsigned long long)g_event_last);
+    APPEND_EVENT("{\"last\":%llu,\"events\":[",
+                 (unsigned long long)g_event_last);
     for (seq = begin; seq <= g_event_last; ++seq) {
         const jnet_sim_event *ev = &g_events[seq % SIM_MAX_EVENTS];
 
@@ -616,21 +626,28 @@ static void handle_events(sim_state *st, http_conn *conn, const char *path)
             continue;
         }
         if (count++ != 0) {
-            appendf(buf, HTTP_RESP_MAX, &used, ",");
+            APPEND_EVENT(",");
         }
-        appendf(buf, HTTP_RESP_MAX, &used,
-                "{\"seq\":%llu,\"at\":%llu,\"type\":\"%s\",\"from\":%d,"
-                "\"to\":%d,\"link\":%u,\"len\":%zu,\"request_id\":%llu,"
-                "\"status\":%d,\"pkt\":%u}",
-                (unsigned long long)ev->seq, (unsigned long long)ev->at,
-                event_name(ev->type), ev->from, ev->to, (unsigned)ev->link,
-                ev->len, (unsigned long long)ev->request_id,
-                (int)ev->status, (unsigned)ev->packet_class);
-        if (count >= 1000) {
+        APPEND_EVENT("{\"seq\":%llu,\"at\":%llu,\"type\":\"%s\",\"from\":%d,"
+                     "\"to\":%d,\"link\":%u,\"len\":%zu,\"request_id\":%llu,"
+                     "\"status\":%d,\"pkt\":%u}",
+                     (unsigned long long)ev->seq,
+                     (unsigned long long)ev->at,
+                     event_name(ev->type), ev->from, ev->to,
+                     (unsigned)ev->link, ev->len,
+                     (unsigned long long)ev->request_id,
+                     (int)ev->status, (unsigned)ev->packet_class);
+        if (count >= 1000 || !ok) {
             break;
         }
     }
-    appendf(buf, HTTP_RESP_MAX, &used, "]}");
+    APPEND_EVENT("]}");
+#undef APPEND_EVENT
+    if (!ok) {
+        free(buf);
+        http_json_error(conn, 500, "response too large");
+        return;
+    }
     http_reply_raw(conn, 200, "OK", "application/json; charset=utf-8", buf,
                    used);
     free(buf);
@@ -1023,7 +1040,12 @@ static void http_conn_read(sim_state *st, http_conn *conn)
             continue;
         }
         header_len = (size_t)(end - conn->req) + 4u;
-        content_len = http_content_length(conn->req);
+        if (!jhu_content_length(conn->req, &content_len)) {
+            http_json_error(conn, 400, "bad content-length");
+            (void)jnet_reactor_update(st->reactor, conn->handle,
+                                      JNET_REACTOR_WRITE);
+            return;
+        }
         if (content_len > sizeof(conn->req) - 1u - header_len) {
             http_json_error(conn, 413, "body too large");
             (void)jnet_reactor_update(st->reactor, conn->handle,
@@ -1042,6 +1064,14 @@ static void http_conn_read(sim_state *st, http_conn *conn)
             if (!http_request_line(conn->req, method, sizeof(method), path,
                                    sizeof(path))) {
                 http_json_error(conn, 400, "bad request");
+            } else if (!jhu_host_allowed(conn->req)) {
+                http_json_error(conn, 403, "forbidden host");
+            } else if (strcmp(method, "POST") == 0 &&
+                       !jhu_origin_allowed(conn->req)) {
+                http_json_error(conn, 403, "forbidden origin");
+            } else if (strcmp(method, "POST") == 0 &&
+                       !jhu_content_type_json(conn->req)) {
+                http_json_error(conn, 415, "want application/json");
             } else {
                 size_t body_len = content_len;
 

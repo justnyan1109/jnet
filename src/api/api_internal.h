@@ -53,7 +53,10 @@ void api_reply(api_conn *conn, int code, const char *reason,
                const char *body);
 int api_token_ok(const jnet_api *api, const char *req);
 int api_origin_allowed(const char *req);
-size_t api_content_length(const char *req);
+int api_host_allowed(const char *req);
+int api_content_type_json(const char *req);
+int api_content_length(const char *req, size_t *out);
+const char *api_header(const char *req, const char *name, size_t *len_out);
 int api_parse_id(const char *text, jnet_node_id *id);
 
 /* Endpoint dispatch (api_state.c / api_control.c). */

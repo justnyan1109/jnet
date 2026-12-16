@@ -47,7 +47,13 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
             continue;
         }
         header_len = (size_t)(end - conn->req) + 4u;
-        content_len = api_content_length(conn->req);
+        if (!api_content_length(conn->req, &content_len)) {
+            api_reply(conn, 400, "Bad Request",
+                      "{\"ok\":false,\"error\":\"bad content-length\"}");
+            (void)jnet_reactor_update(api->reactor, conn->handle,
+                                      JNET_REACTOR_WRITE);
+            return;
+        }
         if (content_len > sizeof(conn->req) - 1u - header_len) {
             api_reply(conn, 413, "Payload Too Large",
                       "{\"ok\":false,\"error\":\"body too large\"}");
@@ -69,6 +75,9 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
         if (sscanf(conn->req, "%7s %511s", method, target) != 2) {
             api_reply(conn, 400, "Bad Request",
                       "{\"ok\":false,\"error\":\"bad request line\"}");
+        } else if (!api_host_allowed(conn->req)) {
+            api_reply(conn, 403, "Forbidden",
+                      "{\"ok\":false,\"error\":\"forbidden host\"}");
         } else if (strcmp(method, "OPTIONS") == 0) {
             api_reply_type(conn, 204, "No Content", "text/plain", "");
         } else if (!api_token_ok(api, conn->req)) {
@@ -87,6 +96,9 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
                 if (!api_origin_allowed(conn->req)) {
                     api_reply(conn, 403, "Forbidden",
                               "{\"ok\":false,\"error\":\"forbidden origin\"}");
+                } else if (!api_content_type_json(conn->req)) {
+                    api_reply(conn, 415, "Unsupported Media Type",
+                              "{\"ok\":false,\"error\":\"want application/json\"}");
                 } else {
                     api_handle_post(api, conn, target, request_body);
                 }

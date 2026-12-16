@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "jnet/address.h"
 #include "jnet/profile.h"
 
 #ifdef _WIN32
@@ -58,6 +59,7 @@ struct jnet_netstack {
     jnet_node *node;
     netstack_map maps[NETSTACK_MAX_MAPS];
     size_t map_count;
+    uint8_t tx_buf[NETSTACK_MTU];
 };
 
 static int g_netstack_lwip_ready;
@@ -93,7 +95,10 @@ static jnet_status ns_map_add(jnet_netstack *ns, const uint8_t ipv6[16],
 
     for (i = 0; i < ns->map_count; ++i) {
         if (memcmp(ns->maps[i].ipv6, ipv6, 16) == 0) {
-            ns->maps[i].id = *id;
+            if (memcmp(ns->maps[i].id.bytes, id->bytes,
+                       JNET_NODE_ID_SIZE) != 0) {
+                return JNET_ERR_INVALID;
+            }
             return JNET_OK;
         }
     }
@@ -123,12 +128,12 @@ static err_t ns_netif_output6(struct netif *netif, struct pbuf *p,
                               const ip6_addr_t *ipaddr)
 {
     jnet_netstack *ns = (jnet_netstack *)netif->state;
-    uint8_t buf[NETSTACK_MTU];
+    uint8_t *buf = ns->tx_buf;
     const jnet_node_id *id;
     size_t len = p->tot_len;
 
     (void)ipaddr;
-    if (len > sizeof(buf) || len < 40u) {
+    if (len > sizeof(ns->tx_buf) || len < 40u) {
         return ERR_BUF;
     }
     if (pbuf_copy_partial(p, buf, (u16_t)len, 0) != len) {
@@ -220,10 +225,19 @@ void jnet_netstack_input(jnet_netstack *ns, const uint8_t *data, size_t len,
         return;
     }
     if (from != NULL) {
-        uint8_t src[16];
+        uint8_t expected[16];
 
-        memcpy(src, data + 8, 16);
-        (void)ns_map_add(ns, src, from);
+        /*
+         * The packet source must belong to the authenticated overlay sender.
+         * Without this check a peer could claim another node's IPv6 address
+         * and poison the netstack output map.
+         */
+        if (jnet_address_ipv6(from, expected) != JNET_OK ||
+            memcmp(expected, data + 8, 16) != 0 ||
+            ns_map_add(ns, expected, from) != JNET_OK) {
+            JNET_PROF_ADD(JNET_PROF_NETSTACK_DROP, 1, len);
+            return;
+        }
     }
     p = pbuf_alloc(PBUF_RAW, (u16_t)len, PBUF_RAM);
     if (p == NULL) {

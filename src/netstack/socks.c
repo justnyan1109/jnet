@@ -9,6 +9,7 @@
 
 #include "lwip/ip6_addr.h"
 #include "lwip/pbuf.h"
+#include "lwip/sys.h"
 #include "lwip/tcp.h"
 #include "lwip/priv/tcp_priv.h"
 
@@ -38,6 +39,7 @@ typedef int sk_sock;
  * credited back after they have been written to the local socket. */
 #define SOCKS_S2C (640 * 1024)
 #define SOCKS_HDR 262
+#define SOCKS_HANDSHAKE_TIMEOUT_MS 30000u
 
 enum {
     SK_GREETING = 1,
@@ -66,6 +68,7 @@ typedef struct sk_conn {
     int local_eof;
     int local_shut;
     int remote_eof;
+    uint32_t opened_ms;
 } sk_conn;
 
 struct jnet_socks {
@@ -418,6 +421,9 @@ static void sk_cb_err(void *arg, err_t err)
 
     (void)err;
     if (c != NULL) {
+        if (c->stage == SK_CONNECTING) {
+            sk_reply(c, 5); /* connection refused */
+        }
         c->pcb = NULL;
         c->dead = 1;
     }
@@ -443,10 +449,14 @@ static err_t sk_cb_connected(void *arg, struct tcp_pcb *pcb, err_t err)
         return ERR_OK;
     }
     if (err != ERR_OK) {
+        if (c->stage == SK_CONNECTING) {
+            sk_reply(c, 5); /* connection refused */
+        }
         c->dead = 1;
         return ERR_OK;
     }
     c->stage = SK_OPEN;
+    sk_reply(c, 0);
     sk_flush_c2s(c);
     return ERR_OK;
 }
@@ -492,8 +502,7 @@ static int sk_resolve(jnet_socks *s, const uint8_t *host, size_t hlen,
     if (jnet_address_ipv6(&id, out) != JNET_OK) {
         return 0;
     }
-    (void)jnet_netstack_map(s->ns, out, &id);
-    return 1;
+    return jnet_netstack_map(s->ns, out, &id) == JNET_OK;
 }
 
 static void sk_start_connect(jnet_socks *s, sk_conn *c)
@@ -530,7 +539,6 @@ static void sk_start_connect(jnet_socks *s, sk_conn *c)
     }
     c->pcb = pcb;
     c->stage = SK_CONNECTING;
-    sk_reply(c, 0);
 }
 
 static void sk_handle(jnet_socks *s, sk_conn *c)
@@ -673,6 +681,7 @@ static void sk_accept(jnet_socks *s)
                 c->used = 1;
                 c->fd = fd;
                 c->stage = SK_GREETING;
+                c->opened_ms = sys_now();
                 fd = SK_INVALID;
                 break;
             }
@@ -731,16 +740,25 @@ jnet_socks *jnet_socks_create(jnet_netstack *ns, const char *host,
 void jnet_socks_poll(jnet_socks *s)
 {
     size_t i;
+    uint32_t now;
 
     if (s == NULL) {
         return;
     }
     sk_accept(s);
+    now = sys_now();
     for (i = 0; i < SOCKS_MAX_CONNS; ++i) {
         sk_conn *c = &s->conns[i];
 
         if (!c->used) {
             continue;
+        }
+        if (!c->dead && c->stage != SK_OPEN &&
+            (uint32_t)(now - c->opened_ms) > SOCKS_HANDSHAKE_TIMEOUT_MS) {
+            if (c->stage == SK_CONNECTING) {
+                sk_reply(c, 5);
+            }
+            c->dead = 1;
         }
         if (!c->dead) {
             sk_handle(s, c);

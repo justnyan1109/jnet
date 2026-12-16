@@ -32,7 +32,8 @@ jnet -c scenario.lua --instances-file /tmp/live.json
 
 ### `jnet.identity(opts)`
 
-Создаёт или загружает identity.
+Создаёт или загружает identity (в сценарии `path`/`identity` — только
+относительный путь внутри рабочего каталога).
 
 ```lua
 local id = jnet.identity{
@@ -44,8 +45,9 @@ local id = jnet.identity{
 print(id:hex(), id:node(), id:ipv6(), id:path())
 ```
 
-Без `path` создаётся временная identity в памяти. Методы: `hex()`, `node()`
-(`jnet:<hex>`), `ipv6()`, `path()`.
+Без `path` создаётся временная identity в памяти. `path` должен быть
+относительным путём внутри рабочего каталога (без `..`, абсолютных путей и
+дисков). Методы: `hex()`, `node()` (`jnet:<hex>`), `ipv6()`, `path()`.
 
 ### `jnet.instance(opts)`
 

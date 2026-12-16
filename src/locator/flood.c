@@ -292,7 +292,7 @@ static void handle_lookup(flood_state *s, flood_link *in,
     }
     if (!r.ok || !jnet_node_id_equal(&route[route_len - 1], &in->peer) ||
         coords_contains(route, route_len, &s->cfg.self) ||
-        seen_test(s, &origin, req)) {
+        (!(flags & 1u) && seen_test(s, &origin, req))) {
         return;
     }
     seen_put(s, &origin, req);
