@@ -46,6 +46,7 @@ struct jnet_sim {
     int node_count;
     sim_link links[SIM_MAX_LINKS];
     int link_count;
+    uint64_t next_link_id;
     sim_packet queue[SIM_MAX_QUEUE];
     size_t queue_len;
     uint64_t seq;
@@ -160,6 +161,11 @@ static jnet_status sim_send_cb(void *ctx, jnet_link_id link,
     if (sim->jitter_ms != 0) {
         p->at += sim->seq % (sim->jitter_ms + 1);
     }
+    p->to = (l->a == n->index) ? l->b : l->a;
+    p->link = link;
+    p->len = len;
+    p->packet_class = packet_class;
+    memcpy(p->data, data, len);
     if (sim->duplicate_ppm != 0 &&
         (uint32_t)((sim->seq * 2246822519u) % 1000000u) < sim->duplicate_ppm &&
         sim->queue_len < SIM_MAX_QUEUE) {
@@ -172,11 +178,6 @@ static jnet_status sim_send_cb(void *ctx, jnet_link_id link,
                  l->a == n->index ? l->b : l->a, link,
                  len + sim->crypto_overhead, 0, JNET_OK, packet_class);
     }
-    p->to = (l->a == n->index) ? l->b : l->a;
-    p->link = link;
-    p->len = len;
-    p->packet_class = packet_class;
-    memcpy(p->data, data, len);
     sim_emit(sim, JNET_SIM_EVENT_PACKET_SENT, n->index, p->to, link,
              len + sim->crypto_overhead, 0, JNET_OK, packet_class);
     return JNET_OK;
@@ -418,7 +419,11 @@ int jnet_sim_add_link_ex(jnet_sim *sim, int a, int b,
             return (int)l->id;
         }
     }
-    id = sim->link_count + 1;
+    sim->next_link_id++;
+    if (sim->next_link_id == 0 || sim->next_link_id > 0xffffffffu) {
+        sim->next_link_id = 1;
+    }
+    id = (int)sim->next_link_id;
     l = &sim->links[sim->link_count++];
     memset(l, 0, sizeof(*l));
     l->used = 1;

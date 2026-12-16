@@ -783,7 +783,7 @@ int main(int argc, char **argv)
             }
             st.have_exit = 1;
         }
-        if (file_cfg.have_exit_secret) {
+        if (file_cfg.have_exit_secret && file_cfg.exit_secret[0] != '\0') {
             snprintf(st.exit_secret, sizeof(st.exit_secret), "%s",
                      file_cfg.exit_secret);
             st.have_exit_secret = 1;
@@ -923,8 +923,13 @@ int main(int argc, char **argv)
             }
             st.have_exit = 1;
         } else if (strcmp(argv[i], "--exit-secret") == 0 && i + 1 < argc) {
-            snprintf(st.exit_secret, sizeof(st.exit_secret), "%s",
-                     argv[++i]);
+            const char *secret = argv[++i];
+
+            if (secret[0] == '\0' || strlen(secret) >= sizeof(st.exit_secret)) {
+                fprintf(stderr, "bad --exit-secret\n");
+                return 2;
+            }
+            snprintf(st.exit_secret, sizeof(st.exit_secret), "%s", secret);
             st.have_exit_secret = 1;
         } else if (strcmp(argv[i], "--exit-allow") == 0 && i + 1 < argc) {
             if (!exit_rule_add(st.exit_allow, &st.exit_allow_count,

@@ -63,7 +63,7 @@ void api_conn_forget(jnet_api *api, api_conn *conn)
     conn->fd = JNET_SOCKET_INVALID;
 }
 
-static int api_origin_allowed(const char *req)
+int api_origin_allowed(const char *req)
 {
     const char *p;
     const char *host;

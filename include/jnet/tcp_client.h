@@ -47,6 +47,8 @@ JNET_API void jnet_tcp_client_destroy(jnet_tcp_client *client);
 JNET_API jnet_status jnet_tcp_client_send(jnet_tcp_client *client,
                                           const uint8_t *data, size_t len);
 JNET_API uint16_t jnet_tcp_client_epoch(const jnet_tcp_client *client);
+JNET_API const jnet_node_id *jnet_tcp_client_peer_id(
+    const jnet_tcp_client *client);
 JNET_API jnet_status jnet_tcp_client_peer_key(const jnet_tcp_client *client,
                                               uint8_t *sig_pk, size_t *sig_len,
                                               uint8_t *pq_pk, size_t *pq_len);

@@ -328,6 +328,9 @@ static const jnet_node_id *tcp_transport_peer_id(
         return NULL;
     }
     state = (const tcp_transport_conn *)conn->state;
+    if (state->client != NULL) {
+        return jnet_tcp_client_peer_id(state->client);
+    }
     return state->conn != NULL ? jnet_tcp_conn_peer_id(state->conn) : NULL;
 }
 

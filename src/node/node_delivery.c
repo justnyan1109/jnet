@@ -279,7 +279,11 @@ static jnet_time_ms node_path_delay(const jnet_node *node)
     if (jnet_crypto_random((uint8_t *)&r, sizeof(r)) != JNET_OK) {
         return 0;
     }
-    return (jnet_time_ms)(r % (uint32_t)(max + 1u));
+    if (max >= (jnet_time_ms)UINT32_MAX) {
+        /* Avoid max+1 wrapping to zero in uint32_t. */
+        return (jnet_time_ms)((uint64_t)r % ((uint64_t)UINT32_MAX + 1u));
+    }
+    return (jnet_time_ms)(r % ((uint32_t)max + 1u));
 }
 
 static jnet_status node_path_send(jnet_node *node,

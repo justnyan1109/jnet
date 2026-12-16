@@ -9,7 +9,7 @@
 #
 set -u
 
-BIN=${1:-./build/jnet-tun}
+BIN=${1:-./build/jnet-daemon}
 if [ ! -x "$BIN" ]; then
     echo "jnet-tun not found: $BIN" >&2
     exit 1
@@ -20,7 +20,9 @@ if [ "$(id -u)" != "0" ]; then
 fi
 
 cleanup() {
-    kill "$APID" "$BPID" "$SPID" 2>/dev/null
+    if [ -n "${SPID:-}" ]; then kill "$SPID" 2>/dev/null; fi
+    if [ -n "${BPID:-}" ]; then kill "$BPID" 2>/dev/null; fi
+    if [ -n "${APID:-}" ]; then kill "$APID" 2>/dev/null; fi
     ip netns del nsA 2>/dev/null
     ip netns del nsB 2>/dev/null
 }

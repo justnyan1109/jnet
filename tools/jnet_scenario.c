@@ -1271,7 +1271,6 @@ static void sim_http_reply_raw(scenario_sim_conn *conn, int code,
                  "Content-Type: %s\r\n"
                  "Content-Length: %zu\r\n"
                  "Cache-Control: no-store\r\n"
-                 "Access-Control-Allow-Origin: *\r\n"
                  "Connection: close\r\n"
                  "\r\n",
                  code, reason, type, len);
@@ -2024,6 +2023,17 @@ static void scenario_load_global_instances(lua_State *L)
     lua_pop(L, 1);
 }
 
+static int l_process_declarative(lua_State *L)
+{
+    if (lua_istable(L, 1)) {
+        scenario_create_declarative(L, 1);
+    }
+    if (g_state->instance_count == 0) {
+        scenario_load_global_instances(L);
+    }
+    return 0;
+}
+
 static void usage(const char *prog)
 {
     fprintf(stderr,
@@ -2117,11 +2127,20 @@ int jnet_scenario_run(int argc, char **argv)
         g_state = NULL;
         return 1;
     }
-    if (lua_istable(L, -1)) {
-        scenario_create_declarative(L, lua_gettop(L));
-    }
-    if (st.instance_count == 0) {
-        scenario_load_global_instances(L);
+    {
+        int have_table = lua_istable(L, -1);
+
+        lua_pushcfunction(L, l_process_declarative);
+        if (have_table) {
+            lua_pushvalue(L, -2);
+        } else {
+            lua_pushnil(L);
+        }
+        if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
+            err_msg = lua_tostring(L, -1);
+            snprintf(st.error, sizeof(st.error), "%s",
+                     err_msg != NULL ? err_msg : "scenario processing failed");
+        }
     }
     if (st.error[0] != '\0') {
         fprintf(stderr, "scenario: %s\n", st.error);

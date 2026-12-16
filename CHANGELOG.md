@@ -1,7 +1,32 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-16
 
+- Аудит всего проекта (`docs/audit-2026-12-16.md`); релиз 0.3.0:
+- compose KEM decapsulation проверяет `*ss_len` (overflow/limit);
+- QUIC inbound close/таймауты проходят через `quic_fail`/`on_close`,
+  замкнутые inbound-соединения освобождаются из timer;
+- TCP: outbound `peer_id` (`tcp_client` branch), без double close сокета при
+  ошибке создания conn;
+- Ironwood/full: `ANNOUNCE` sender должен совпадать с peer линка; `root_seq`
+  при становлении root не перетирается; stale parent исключается из
+  recompute; `announce_seq` сбрасывается на `LINK_UP`;
+- `node_has_peer_link()` учитывает `link->up`, `packet_class` копируется в
+  `jnet_node_event_list`, `node_path_delay` без division-by-zero;
+- `route_tree`: 32-bit overflow при разборе frame, утечка bloom при ошибке
+  locator create, освобождение просроченного pending-data;
+- `sim.c`: duplicate-пакет копируется после полной инициализации, link id
+  монотонный;
+- API: POST с неразрешённым `Origin` → 403; Unix-сокет `0600` и не удаляет
+  не-сокет; live-UI экранирует данные API; sim-серверы без wildcard CORS;
+- Config: пустой `exit_secret` не включает exit-auth; `--exit-secret`
+  проверяет пустоту/длину; ошибки декларативного сценария ловятся `pcall`;
+- Release/CI: версия 0.3.0; release workflow проверяет тег == версия сборки,
+  licenses (Lua/ed25519/Ironwood/OpenSSL/ngtcp2/liboqs), все MinGW DLL через
+  `ldd`, наличие `docs/sim`; CI job `tools`; hardening применяется к ядру;
+  fuzz инструментирует `libjnet`; Lua не собирается без tools/tests;
+  `cmake --install` ставит `jnet-attach`; `.gitignore` для identity/registry/
+  ключей; Python `remove-peer` и `[IPv6]:PORT`; fix `tun-selftest.sh`.
 - Lua-конфиг вместо JSON: вендорен Lua 5.4.7, песочница без
   `os/io/package/debug/require/load*`, `jnet.env`, лимит инструкций, BOM;
 - `jnet config gen` / `jnet -genconf` — аннотированный шаблон с дефолтами,

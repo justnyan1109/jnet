@@ -41,6 +41,7 @@ size_t jnet_node_event_list(const jnet_node *node, uint64_t since,
             dst->link = ev->link;
             dst->status = ev->status;
             dst->len = ev->len;
+            dst->packet_class = ev->packet_class;
         }
         ++count;
     }

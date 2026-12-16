@@ -927,11 +927,7 @@ static void quic_flush(quic_conn *conn)
                 break;
             }
             if (n == NGTCP2_ERR_CLOSING || n == NGTCP2_ERR_DRAINING) {
-                if (conn->outbound) {
-                    quic_fail(conn, JNET_ERR_IO);
-                } else {
-                    conn->closed = 1;
-                }
+                quic_fail(conn, JNET_ERR_IO);
                 break;
             }
             quic_fail(conn, JNET_ERR_PROTOCOL);
@@ -1027,11 +1023,7 @@ static void quic_process_packet(quic_conn *conn, const uint8_t *data,
                               quic_now_ts());
     if (rv != 0) {
         if (rv == NGTCP2_ERR_DRAINING || rv == NGTCP2_ERR_CLOSING) {
-            if (conn->outbound) {
-                quic_fail(conn, JNET_ERR_IO);
-            } else {
-                conn->closed = 1;
-            }
+            quic_fail(conn, JNET_ERR_IO);
         } else {
             conn->failed = 1;
         }
@@ -1235,14 +1227,23 @@ static void quic_timer_cb(void *ctx, jnet_reactor_handle handle)
         if (quic_start_handshake(conn) != JNET_OK) {
             quic_fail(conn, JNET_ERR_IO);
         }
+        if (!conn->outbound && conn->closed) {
+            quic_conn_destroy(conn);
+        }
         return;
     }
     if (conn->conn == NULL) {
+        if (!conn->outbound && conn->closed) {
+            quic_conn_destroy(conn);
+        }
         return;
     }
     if (!conn->established && conn->handshake_deadline != 0 &&
         quic_now_ms() >= conn->handshake_deadline) {
         quic_fail(conn, JNET_ERR_TIMEOUT);
+        if (!conn->outbound && conn->closed) {
+            quic_conn_destroy(conn);
+        }
         return;
     }
     if (ngtcp2_conn_get_expiry(conn->conn) <= quic_now_ts()) {
@@ -1250,6 +1251,9 @@ static void quic_timer_cb(void *ctx, jnet_reactor_handle handle)
 
         if (rv != 0) {
             quic_fail(conn, JNET_ERR_TIMEOUT);
+            if (!conn->outbound && conn->closed) {
+                quic_conn_destroy(conn);
+            }
             return;
         }
     }

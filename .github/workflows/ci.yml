@@ -49,6 +49,44 @@ jobs:
           path: build/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
+  tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libssl-dev pkg-config
+          sudo apt-get install -y libngtcp2-dev libngtcp2-crypto-ossl-dev || true
+      - name: Configure tools
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DJNET_BUILD_TESTS=OFF
+          -DJNET_BUILD_TOOLS=ON
+          -DJNET_BUILD_NETSTACK=ON
+          -DJNET_CRYPTO_OPENSSL=ON
+          -DJNET_HARDENING=ON
+          -DJNET_WARNINGS_AS_ERRORS=ON
+      - name: Build tools
+        run: >
+          cmake --build build -j4 --target
+          jnet-tun jnet-cli jnet-stack jnetctl jnet-mesh jnet-node jnet-socks
+          jnet-sim jnet-attach
+      - name: Tool smoke tests
+        run: |
+          test -x build/jnet
+          test -x build/jnet-daemon
+          test -x build/jnet-stack
+          test -x build/jnet-sim
+          test -x build/jnet-attach
+          ./build/jnet version
+          ./build/jnet config gen /tmp/jnet.lua
+          ./build/jnet config check --config /tmp/jnet.lua
+          test -f docs/sim/index.html
+
   io_uring:
     runs-on: ubuntu-latest
     steps:

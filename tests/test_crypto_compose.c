@@ -109,6 +109,15 @@ static int composed_kem_roundtrip(void)
                                  ss2, &ss2_len) == JNET_OK);
     CHECK(ss1_len == 32 && ss2_len == 32);
     CHECK(memcmp(ss1, ss2, 32) == 0);
+    {
+        uint8_t small[8];
+        size_t small_len = sizeof(small);
+
+        CHECK(jnet_crypto_kem_decaps(JNET_ALG_KEM_X25519_MLKEM768_COMPOSED,
+                                     sk, sk_len, ct, ct_len,
+                                     small, &small_len) == JNET_ERR_LIMIT);
+        CHECK(small_len == 32);
+    }
     jnet_secure_zero(sk, sizeof(sk));
     printf("ok composed hybrid (%zu/%zu/%zu)\n", pk_len, sk_len, ct_len);
     return 0;

@@ -667,6 +667,7 @@ jnet_status jnet_tcp_conn_create(const jnet_tcp_conn_config *config,
     }
     conn->out = (uint8_t *)malloc(conn->out_cap);
     if (conn->out == NULL) {
+        conn->socket = JNET_SOCKET_INVALID;
         tcp_conn_free(conn);
         return JNET_ERR_NOMEM;
     }
@@ -675,6 +676,7 @@ jnet_status jnet_tcp_conn_create(const jnet_tcp_conn_config *config,
                                            : (size_t)TCP_IO_READ_CAP +
                                                  2u * JNET_LINK_MAX_FRAME) !=
         JNET_OK) {
+        conn->socket = JNET_SOCKET_INVALID;
         tcp_conn_free(conn);
         return JNET_ERR_NOMEM;
     }
@@ -693,6 +695,7 @@ jnet_status jnet_tcp_conn_create(const jnet_tcp_conn_config *config,
     }
     status = jnet_link_create(&lc, &conn->link);
     if (status != JNET_OK) {
+        conn->socket = JNET_SOCKET_INVALID;
         tcp_conn_free(conn);
         return status;
     }
@@ -701,6 +704,7 @@ jnet_status jnet_tcp_conn_create(const jnet_tcp_conn_config *config,
                                         tcp_conn_io_complete,
                                         tcp_conn_io_rearm, &conn->io_ctx);
         if (status != JNET_OK) {
+            conn->socket = JNET_SOCKET_INVALID;
             tcp_conn_free(conn);
             return status;
         }
@@ -708,11 +712,13 @@ jnet_status jnet_tcp_conn_create(const jnet_tcp_conn_config *config,
     if (config->initiator) {
         status = jnet_link_start(conn->link, hello, &hello_len);
         if (status != JNET_OK) {
+            conn->socket = JNET_SOCKET_INVALID;
             tcp_conn_free(conn);
             return status;
         }
         status = tcp_conn_enqueue(conn, hello, hello_len);
         if (status != JNET_OK) {
+            conn->socket = JNET_SOCKET_INVALID;
             tcp_conn_free(conn);
             return status;
         }
@@ -723,6 +729,7 @@ jnet_status jnet_tcp_conn_create(const jnet_tcp_conn_config *config,
         status = jnet_reactor_add(conn->reactor, conn->socket, JNET_REACTOR_READ,
                                   tcp_conn_event, conn, &conn->handle);
         if (status != JNET_OK) {
+            conn->socket = JNET_SOCKET_INVALID;
             tcp_conn_free(conn);
             return status;
         }

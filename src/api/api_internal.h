@@ -52,6 +52,7 @@ void api_reply_type(api_conn *conn, int code, const char *reason,
 void api_reply(api_conn *conn, int code, const char *reason,
                const char *body);
 int api_token_ok(const jnet_api *api, const char *req);
+int api_origin_allowed(const char *req);
 size_t api_content_length(const char *req);
 int api_parse_id(const char *text, jnet_node_id *id);
 

@@ -387,6 +387,14 @@ uint16_t jnet_tcp_client_epoch(const jnet_tcp_client *client)
     return client != NULL ? jnet_tcp_conn_epoch(client->conn) : 0;
 }
 
+const jnet_node_id *jnet_tcp_client_peer_id(const jnet_tcp_client *client)
+{
+    if (client == NULL || client->conn == NULL) {
+        return NULL;
+    }
+    return jnet_tcp_conn_peer_id(client->conn);
+}
+
 jnet_status jnet_tcp_client_peer_key(const jnet_tcp_client *client,
                                      uint8_t *sig_pk, size_t *sig_len,
                                      uint8_t *pq_pk, size_t *pq_len)

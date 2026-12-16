@@ -254,6 +254,16 @@ int main(void)
         response, sizeof(response), &len));
     CHECK(response_has(response, "204"));
 
+    /* POST from a public web origin must be rejected (CSRF hardening). */
+    CHECK(http_request(
+        reactor, port,
+        "POST /v1/block HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        "Origin: https://evil.example\r\n"
+        "Authorization: Bearer secret\r\nConnection: close\r\n"
+        "Content-Length: 2\r\n\r\n{}",
+        response, sizeof(response), &len));
+    CHECK(response_has(response, "403"));
+
     jnet_api_destroy(api);
     jnet_node_destroy(node);
     jnet_reactor_destroy(reactor);

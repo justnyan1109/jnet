@@ -9,6 +9,7 @@
 
 #ifndef _WIN32
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 #endif
@@ -83,7 +84,12 @@ static void api_conn_read(jnet_api *api, api_conn *conn)
                 api_handle_get(api, conn, target,
                                query != NULL ? query + 1 : "");
             } else if (strcmp(method, "POST") == 0) {
-                api_handle_post(api, conn, target, request_body);
+                if (!api_origin_allowed(conn->req)) {
+                    api_reply(conn, 403, "Forbidden",
+                              "{\"ok\":false,\"error\":\"forbidden origin\"}");
+                } else {
+                    api_handle_post(api, conn, target, request_body);
+                }
             } else {
                 api_reply(conn, 405, "Method Not Allowed",
                           "{\"ok\":false,\"error\":\"GET/POST only\"}");
@@ -280,9 +286,19 @@ jnet_status jnet_api_create(const jnet_api_config *config, jnet_api **out,
         memset(&addr, 0, sizeof(addr));
         addr.sun_family = AF_UNIX;
         snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", config->unix_path);
+        {
+            struct stat st;
+
+            if (lstat(config->unix_path, &st) == 0 && !S_ISSOCK(st.st_mode)) {
+                close(fd);
+                jnet_api_destroy(api);
+                return JNET_ERR_INVALID;
+            }
+        }
         (void)unlink(config->unix_path);
         if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 ||
             listen(fd, 16) != 0 ||
+            chmod(config->unix_path, 0600) != 0 ||
             jnet_socket_set_nonblock((jnet_socket)fd, 1) != JNET_OK ||
             jnet_reactor_add(api->reactor, (jnet_socket)fd, JNET_REACTOR_READ,
                              api_listener_event, api, &api->unix_handle) !=

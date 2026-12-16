@@ -33,6 +33,7 @@
 - [performance-audit-2026-12-14.md](performance-audit-2026-12-14.md) — замеры
   idle-трафика, per-message overhead, памяти и маршрутизации.
 - [../SECURITY.md](../SECURITY.md) — как сообщать об уязвимостях.
+- [audit-2026-12-16.md](audit-2026-12-16.md) — аудит проекта, находки и план 0.3.x.
 - [plan-0.4.md](plan-0.4.md) — актуальный план развития.
 - [plan.md](plan.md) — архив плана 0.2.x.
 - [plan-0.3.md](plan-0.3.md) — архив плана 0.3.x: трафик, безопасность, NAT.

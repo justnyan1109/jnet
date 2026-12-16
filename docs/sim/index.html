@@ -509,6 +509,9 @@
   }
 
   const hexShort = (id) => (id || "").slice(0, 8);
+  const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;",
+              '"': "&quot;", "'": "&#39;" })[c]);
   function fmtEndpoint(p) {
     if (!p || !p.remote_ip || !p.remote_port) return "—";
     const ip = String(p.remote_ip).includes(":")
@@ -889,13 +892,13 @@
     const node = state.selfId ? hexShort(state.selfId) : "?";
     const names = (state.liveNames && state.liveNames.length)
       ? state.liveNames.join(", ") : node;
-    box.innerHTML = `<span>instances</span><b>${names}</b>
-      <span>node</span><b>${node}</b>
-      <span>ipv6</span><b>${state.selfIpv6 || "—"}</b>
-      <span>routing</span><b>${routing}</b>
-      <span>transport</span><b>${cfg.transport || "?"}</b>
-      <span>kem</span><b>${cfg.kem || "?"}</b>
-      <span>aead</span><b>${cfg.aead || "?"}</b>`;
+    box.innerHTML = `<span>instances</span><b>${escapeHtml(names)}</b>
+      <span>node</span><b>${escapeHtml(node)}</b>
+      <span>ipv6</span><b>${escapeHtml(state.selfIpv6 || "—")}</b>
+      <span>routing</span><b>${escapeHtml(routing)}</b>
+      <span>transport</span><b>${escapeHtml(cfg.transport || "?")}</b>
+      <span>kem</span><b>${escapeHtml(cfg.kem || "?")}</b>
+      <span>aead</span><b>${escapeHtml(cfg.aead || "?")}</b>`;
   }
 
   async function refresh() {
@@ -1377,7 +1380,7 @@
     const direct = state.live
       ? (state.livePeers || []).find((p) => p.id === node.id) : null;
     const endpointLine = direct
-      ? `<span>endpoint</span><b>${fmtEndpoint(direct)}</b>` : "";
+      ? `<span>endpoint</span><b>${escapeHtml(fmtEndpoint(direct))}</b>` : "";
     const knownLine = known
       ? `<span>link</span><b>not direct — known via routing</b>` : "";
     const kv = document.createElement("div");

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(jnet VERSION 0.2.9 LANGUAGES C)
+project(jnet VERSION 0.3.0 LANGUAGES C)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     # Debug builds are not needed for the normal test/bench loop and are
@@ -49,10 +49,6 @@ endif()
 # -std=c17 unless the feature-test macro is set.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_compile_definitions(_POSIX_C_SOURCE=200809L)
-endif()
-
-if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
-    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
 endif()
 
 add_library(jnet
@@ -347,11 +343,14 @@ endif()
 
 if(JNET_HARDENING)
     if(MSVC)
+        target_compile_options(jnet PRIVATE /GS /guard:cf)
         add_compile_options(/GS /guard:cf)
         add_link_options(/DYNAMICBASE /NXCOMPAT /guard:cf)
     else()
+        target_compile_options(jnet PRIVATE -fstack-protector-strong)
         add_compile_options(-fstack-protector-strong)
         if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+            target_compile_options(jnet PRIVATE -D_FORTIFY_SOURCE=2)
             add_compile_options(-D_FORTIFY_SOURCE=2)
         endif()
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -375,6 +374,7 @@ function(jnet_add_test name source)
     add_test(NAME ${name} COMMAND test_${name})
 endfunction()
 
+if(JNET_BUILD_TOOLS OR JNET_BUILD_TESTS)
 add_library(lua54 STATIC
     third_party/lua/src/lapi.c
     third_party/lua/src/lauxlib.c
@@ -421,9 +421,10 @@ else()
         target_link_libraries(lua54 PUBLIC m)
     endif()
 endif()
+endif()
 
 if(JNET_BUILD_NETSTACK)
-    file(GLOB JNET_LWIP_SOURCES
+    file(GLOB JNET_LWIP_SOURCES CONFIGURE_DEPENDS
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lwip/src/core/*.c
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lwip/src/core/ipv6/*.c
     )
@@ -912,6 +913,8 @@ if(JNET_BUILD_FUZZERS)
         message(FATAL_ERROR "JNET_BUILD_FUZZERS requires Clang/libFuzzer")
     endif()
     target_compile_definitions(jnet PRIVATE JNET_FUZZING)
+    target_compile_options(jnet PRIVATE
+        -fsanitize=fuzzer-no-link,address,undefined -fno-omit-frame-pointer)
     add_executable(fuzz_wire fuzz/fuzz_wire.c)
     target_link_libraries(fuzz_wire PRIVATE jnet)
     target_compile_options(fuzz_wire PRIVATE -fsanitize=fuzzer,address,undefined)
@@ -968,7 +971,7 @@ install(TARGETS jnet
 )
 if(JNET_BUILD_TOOLS)
     install(TARGETS jnet-cli jnet-tun jnetctl jnet-mesh jnet-node jnet-socks
-        jnet-sim RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+        jnet-sim jnet-attach RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     if(JNET_BUILD_NETSTACK)
         install(TARGETS jnet-stack
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

@@ -39,9 +39,21 @@ compile_commands.json
 Thumbs.db
 desktop.ini
 
-# Local notes and secrets
+# Local notes, identities and runtime state
 .env
+.env.*
 *.local
+*.id
+node*.id
+jnet-instances.json
+*.key
+*.pem
+*.p12
+*.pfx
+*.log
+*.pid
+__pycache__/
+*.pyc
 
 # ESP-IDF local configuration
 examples/esp32-*/sdkconfig

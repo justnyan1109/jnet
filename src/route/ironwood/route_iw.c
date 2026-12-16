@@ -645,6 +645,7 @@ static void iw_recompute(iw_state *s)
     int changed = 0;
     size_t i;
     uint8_t new_depth;
+    uint32_t new_root_seq = best_seq;
     int new_has_parent;
     jnet_link_id new_parent_link;
     jnet_node_id new_parent_id;
@@ -653,6 +654,10 @@ static void iw_recompute(iw_state *s)
         iw_neighbor *n = &s->links[i];
 
         if (!n->used || !n->up) {
+            continue;
+        }
+        if (s->now >= n->last_seen &&
+            s->now - n->last_seen > s->cfg.parent_timeout_ms) {
             continue;
         }
         if (iw_id_less(&n->root, &best_root) ||
@@ -668,6 +673,10 @@ static void iw_recompute(iw_state *s)
             if (!n->used || !n->up || n->announce_bad ||
                 !iw_id_equal(&n->root, &best_root) || n->depth >= 254u ||
                 iw_id_equal(&n->parent_id, &s->self)) {
+                continue;
+            }
+            if (s->now >= n->last_seen &&
+                s->now - n->last_seen > s->cfg.parent_timeout_ms) {
                 continue;
             }
             /*
@@ -700,7 +709,8 @@ static void iw_recompute(iw_state *s)
             changed = 1;
         }
         if (changed) {
-            s->root_seq = (best_seq > s->root_seq ? best_seq : s->root_seq) + 1;
+            new_root_seq =
+                (best_seq > s->root_seq ? best_seq : s->root_seq) + 1;
         }
     } else {
         new_has_parent = 1;
@@ -713,7 +723,7 @@ static void iw_recompute(iw_state *s)
         }
     }
     s->root = best_root;
-    s->root_seq = best_seq;
+    s->root_seq = new_root_seq;
     s->has_parent = new_has_parent;
     s->parent_link = new_parent_link;
     s->parent_id = new_parent_id;
@@ -1889,6 +1899,9 @@ static void iw_handle_announce(iw_state *s, jnet_link_id link,
         coord_len * IW_TAG_BYTES > len - pos) {
         return;
     }
+    if (!jnet_node_id_equal(&sender, &n->peer)) {
+        return; /* announce sender must match the authenticated link peer */
+    }
     for (i = 0; i < (size_t)coord_len; ++i) {
         coord[i] = iw_get_tag(body, &pos);
     }
@@ -2541,6 +2554,7 @@ static jnet_status iw_event(void *state_ptr, const jnet_route_event *event)
         n->root = event->peer;
         memset(&n->parent_id, 0, sizeof(n->parent_id));
         n->root_seq = 0;
+        n->announce_seq = 0;
         n->depth = 255u;
         n->announce_hash_valid = 0;
         n->announce_bad = 0;

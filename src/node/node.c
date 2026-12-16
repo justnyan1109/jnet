@@ -169,7 +169,7 @@ int node_has_peer_link(const jnet_node *node,
     for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
         const node_link *link = &node->links[i];
 
-        if (link->used && link->has_peer &&
+        if (link->used && link->up && link->has_peer &&
             jnet_node_id_equal(&link->peer, peer)) {
             return 1;
         }

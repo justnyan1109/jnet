@@ -280,7 +280,6 @@ static void http_reply_raw(http_conn *conn, int code, const char *reason,
                  "Content-Type: %s\r\n"
                  "Content-Length: %zu\r\n"
                  "Cache-Control: no-store\r\n"
-                 "Access-Control-Allow-Origin: *\r\n"
                  "Connection: close\r\n"
                  "\r\n",
                  code, reason, type, len);

@@ -61,6 +61,11 @@ jobs:
           VERSION="${{ inputs.tag }}"
           [ -n "$VERSION" ] || VERSION="${GITHUB_REF_NAME}"
           VERSION="${VERSION#v}"
+          BUILT="$(./build/jnet version | awk '{print $2}')"
+          if [ "$VERSION" != "$BUILT" ]; then
+            echo "release tag v${VERSION} does not match built version ${BUILT}" >&2
+            exit 1
+          fi
           NAME="jnet-${VERSION}-linux-x86_64"
           mkdir -p "dist/${NAME}"
           cp build/jnet build/jnet-daemon build/jnet-stack build/jnetctl \
@@ -73,17 +78,30 @@ jobs:
             patchelf --set-rpath '$ORIGIN' "$f" 2>/dev/null || true
           done
           cp -r examples docs LICENSE COPYING README.md CHANGELOG.md "dist/${NAME}/"
+          test -f "dist/${NAME}/docs/sim/index.html"
           mkdir -p "dist/${NAME}/licenses"
+          cp third_party/lua/LICENSE "dist/${NAME}/licenses/lua.txt"
+          cp third_party/ed25519/LICENSE.txt "dist/${NAME}/licenses/ed25519.txt"
           cp third_party/lwip/COPYING "dist/${NAME}/licenses/lwip.txt"
           cp third_party/ironwood/LICENSE "dist/${NAME}/licenses/ironwood.txt"
+          cp third_party/ironwood/COPYRIGHT "dist/${NAME}/licenses/ironwood-copyright.txt"
           cp third_party/wintun/COPYING "dist/${NAME}/licenses/wintun.txt"
           cp third_party/wintun/prebuilt-binaries-license.txt \
              "dist/${NAME}/licenses/wintun-binaries.txt"
-          cp /tmp/liboqs/LICENSE.txt "dist/${NAME}/licenses/liboqs.txt" 2>/dev/null || true
-          cp /usr/share/doc/libngtcp2*/copyright \
-             "dist/${NAME}/licenses/ngtcp2.txt" 2>/dev/null || true
-          cp /usr/share/doc/libssl3/copyright \
-             "dist/${NAME}/licenses/openssl.txt" 2>/dev/null || true
+          test -f /tmp/liboqs/LICENSE.txt
+          cp /tmp/liboqs/LICENSE.txt "dist/${NAME}/licenses/liboqs.txt"
+          OPENSSL_LIC="$(find /usr/share/doc -maxdepth 2 \
+             -path '/usr/share/doc/libssl*/copyright' -type f 2>/dev/null | head -n1 || true)"
+          if [ -z "$OPENSSL_LIC" ]; then
+            echo "OpenSSL license file not found" >&2
+            exit 1
+          fi
+          cp "$OPENSSL_LIC" "dist/${NAME}/licenses/openssl.txt"
+          NG_LIC="$(find /usr/share/doc -maxdepth 2 \
+             -path '/usr/share/doc/libngtcp2*/copyright' -type f 2>/dev/null | head -n1 || true)"
+          if [ -n "$NG_LIC" ]; then
+            cp "$NG_LIC" "dist/${NAME}/licenses/ngtcp2.txt"
+          fi
           tar -C dist -czf "dist/${NAME}.tar.gz" "${NAME}"
       - name: Smoke test package
         run: |
@@ -144,24 +162,52 @@ jobs:
           VERSION="${{ inputs.tag }}"
           [ -n "$VERSION" ] || VERSION="${GITHUB_REF_NAME}"
           VERSION="${VERSION#v}"
+          BUILT="$(./build/jnet.exe version | awk '{print $2}')"
+          if [ "$VERSION" != "$BUILT" ]; then
+            echo "release tag v${VERSION} does not match built version ${BUILT}" >&2
+            exit 1
+          fi
           NAME="jnet-${VERSION}-windows-x86_64"
           mkdir -p "dist/${NAME}"
           cp build/jnet.exe build/jnet-daemon.exe build/jnet-stack.exe \
              build/jnetctl.exe build/jnet-mesh.exe build/jnet-node.exe \
              build/jnet-socks.exe build/jnet-sim.exe build/jnet-attach.exe \
              "dist/${NAME}/"
-          cp /mingw64/bin/libcrypto-*.dll "dist/${NAME}/" 2>/dev/null || true
-          cp /mingw64/bin/libssl-*.dll "dist/${NAME}/" 2>/dev/null || true
-          cp /mingw64/bin/libngtcp2*.dll "dist/${NAME}/" 2>/dev/null || true
+          for exe in "dist/${NAME}"/*.exe; do
+            ldd "$exe" | awk '$2 == "=>" && $3 ~ /^\/mingw64\/bin\// {print $3}'
+          done | sort -u | while read -r dll; do
+            [ -n "$dll" ] && cp -f "$dll" "dist/${NAME}/"
+          done
           cp -r examples docs LICENSE COPYING README.md CHANGELOG.md "dist/${NAME}/"
+          test -f "dist/${NAME}/docs/sim/index.html"
           mkdir -p "dist/${NAME}/licenses"
+          cp third_party/lua/LICENSE "dist/${NAME}/licenses/lua.txt"
+          cp third_party/ed25519/LICENSE.txt "dist/${NAME}/licenses/ed25519.txt"
           cp third_party/lwip/COPYING "dist/${NAME}/licenses/lwip.txt"
           cp third_party/ironwood/LICENSE "dist/${NAME}/licenses/ironwood.txt"
+          cp third_party/ironwood/COPYRIGHT "dist/${NAME}/licenses/ironwood-copyright.txt"
           cp third_party/wintun/COPYING "dist/${NAME}/licenses/wintun.txt"
           cp third_party/wintun/prebuilt-binaries-license.txt \
              "dist/${NAME}/licenses/wintun-binaries.txt"
-          cp /mingw64/share/licenses/ngtcp2 \
-             "dist/${NAME}/licenses/ngtcp2.txt" 2>/dev/null || true
+          copy_first() {
+            dest="$1"; shift
+            for src in "$@"; do
+              if [ -d "$src" ]; then
+                f="$(find "$src" -maxdepth 1 -type f 2>/dev/null | head -n1 || true)"
+                if [ -n "$f" ]; then cp "$f" "$dest"; return 0; fi
+              elif [ -f "$src" ]; then
+                cp "$src" "$dest"; return 0
+              fi
+            done
+            return 1
+          }
+          copy_first "dist/${NAME}/licenses/openssl.txt" \
+            /mingw64/share/licenses/openssl /mingw64/share/doc/openssl
+          copy_first "dist/${NAME}/licenses/ngtcp2.txt" \
+            /mingw64/share/licenses/ngtcp2 /mingw64/share/doc/ngtcp2
+          copy_first "dist/${NAME}/licenses/libwinpthread.txt" \
+            /mingw64/share/licenses/libwinpthread \
+            /mingw64/share/licenses/winpthreads
           cat > "dist/${NAME}/WINTUN.txt" <<'EOF'
           Windows TUN needs the official wintun.dll from https://www.wintun.net/.
           It is not bundled in this archive. Put wintun.dll next to jnet-daemon.exe.
@@ -176,6 +222,7 @@ jobs:
           cmake -E tar xf *.zip
           ./jnet-*/jnet.exe version
           ./jnet-*/jnet.exe crypto check
+          test -f ./jnet-*/docs/sim/index.html
       - uses: actions/upload-artifact@v4
         with:
           name: jnet-windows-x86_64

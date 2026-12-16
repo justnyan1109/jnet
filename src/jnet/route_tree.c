@@ -314,7 +314,7 @@ static int tree_frame_parse(const uint8_t *data, size_t len,
     }
     n = ((uint32_t)data[4] << 24) | ((uint32_t)data[5] << 16) |
         ((uint32_t)data[6] << 8) | (uint32_t)data[7];
-    if ((size_t)n + TREE_HEADER_SIZE != len) {
+    if ((size_t)n != len - TREE_HEADER_SIZE) {
         return 0;
     }
     *type = data[0];
@@ -1263,7 +1263,6 @@ static void tree_handle_announce(tree_state *state, tree_link *link,
     if (!jnet_node_id_equal(&a.coords[a.count - 1], &link->peer)) {
         return;
     }
-
     link->has_ann = 1;
     link->ann_seq = a.seq;
     link->ann_root = a.coords[0];
@@ -1608,9 +1607,17 @@ static jnet_status tree_on_send(tree_state *state, const jnet_route_event *event
     }
 
     for (i = 0; i < TREE_MAX_PENDING_DATA; ++i) {
-        if (!state->pending_data[i].used ||
-            state->pending_data[i].expires <= state->now) {
-            pending = &state->pending_data[i];
+        tree_pending_data *slot = &state->pending_data[i];
+
+        if (!slot->used) {
+            pending = slot;
+            break;
+        }
+        if (slot->expires <= state->now) {
+            state->host.alloc.free(state->host.alloc.ctx, slot->data);
+            slot->data = NULL;
+            slot->used = 0;
+            pending = slot;
             break;
         }
     }
@@ -2157,6 +2164,7 @@ static jnet_status tree_init(void *state_ptr, const jnet_route_config *config,
         lh.best_child = tree_locator_best_child;
         if (jnet_locator_create(lops, &lc, &lh,
                                 &state->locator) != JNET_OK) {
+            jnet_bloom_free(&state->subtree);
             return JNET_ERR_UNSUPPORTED;
         }
     }

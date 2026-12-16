@@ -71,13 +71,8 @@ class Client:
             return _UnixHTTPConnection(self.unix, self.timeout)
         if not self.http:
             raise ValueError("no http or unix endpoint configured")
-        host, sep, port = self.http.rpartition(":")
-        if not sep:
-            host = "127.0.0.1"
-            port = self.http
-        elif not host:
-            host = "127.0.0.1"
-        return http.client.HTTPConnection(host, int(port), timeout=self.timeout)
+        host, port = parse_endpoint(self.http)
+        return http.client.HTTPConnection(host, port, timeout=self.timeout)
 
     def _request(
         self, method: str, path: str, payload: Optional[dict[str, Any]] = None,
@@ -124,17 +119,42 @@ class Client:
             "POST", "/v1/peers", {"host": host, "port": int(port)}
         )
 
+    def remove_peer(self, peer: str, block: bool = False) -> dict[str, Any]:
+        payload: dict[str, Any] = {"peer": peer}
+        if block:
+            payload["block"] = True
+        return self._request("POST", "/v1/peers/remove", payload)
+
     def close_session(self, peer: str) -> dict[str, Any]:
         return self._request(
             "POST", "/v1/sessions/close", {"peer": peer}
         )
 
 
+def parse_endpoint(text: str) -> tuple[str, int]:
+    text = text.strip()
+    if text.startswith("["):
+        host, sep, rest = text[1:].partition("]")
+        if not sep or not rest.startswith(":"):
+            raise ValueError("want [IPv6]:PORT or HOST:PORT")
+        port = rest[1:]
+    else:
+        host, sep, port = text.rpartition(":")
+        if not sep or not host:
+            raise ValueError("want HOST:PORT")
+    if not host or not port.isdigit():
+        raise ValueError("want HOST:PORT")
+    value = int(port)
+    if value < 1 or value > 65535:
+        raise ValueError("port out of range")
+    return host, value
+
+
 def _split_endpoint(text: str) -> tuple[str, int]:
-    host, sep, port = text.rpartition(":")
-    if not sep or not host:
-        raise argparse.ArgumentTypeError("want HOST:PORT")
-    return host, int(port)
+    try:
+        return parse_endpoint(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -147,6 +167,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         sub.add_parser(name)
     add = sub.add_parser("add-peer")
     add.add_argument("endpoint")
+    remove = sub.add_parser("remove-peer")
+    remove.add_argument("peer")
+    remove.add_argument("--block", action="store_true")
     close = sub.add_parser("close-session")
     close.add_argument("peer")
     args = parser.parse_args(argv)
@@ -162,6 +185,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         if args.command == "add-peer":
             host, port = _split_endpoint(args.endpoint)
             result = api.add_peer(host, port)
+        elif args.command == "remove-peer":
+            result = api.remove_peer(args.peer, block=args.block)
         elif args.command == "close-session":
             result = api.close_session(args.peer)
         else:

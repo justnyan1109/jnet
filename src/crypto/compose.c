@@ -195,6 +195,10 @@ static jnet_status compose_kem_decaps(void *ctx, jnet_alg alg,
     if (sk_len != COMPOSE_SK || ct_len != COMPOSE_CT) {
         return JNET_ERR_INVALID;
     }
+    if (*ss_len < COMPOSE_SS) {
+        *ss_len = COMPOSE_SS;
+        return JNET_ERR_LIMIT;
+    }
     status = jnet_crypto_kem_decaps(JNET_ALG_KEM_X25519,
                                     sk, COMPOSE_X_SK, ct, COMPOSE_X_CT,
                                     ss_x, &ss_x_len);

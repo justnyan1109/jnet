@@ -745,7 +745,7 @@ int jnet_tool_config_from_lua(lua_State *L, int root, jnet_tool_config *cfg,
         goto done;
     }
     if (rc > 0) {
-        cfg->have_exit_secret = 1;
+        cfg->have_exit_secret = cfg->exit_secret[0] != '\0';
     }
     if (!load_string_array_lua(L, root, "tun.exit_allow", cfg->exit_allow,
                                &cfg->exit_allow_count, JNET_TOOL_MAX_MAPS, err,
