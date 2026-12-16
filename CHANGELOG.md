@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.3 — 2026-12-16
 
 - Lua: кастомный allocator с лимитом памяти 16 MiB для конфига и 32 MiB для
   сценария, ошибки allocation возвращаются как Lua error без падения;
