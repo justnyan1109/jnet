@@ -47,6 +47,7 @@ typedef struct node_link {
     uint8_t peer_pq_pk[JNET_SIG_MAX_PUBLIC_KEY];
     size_t peer_pq_pk_len;
     int blocked;
+    int duplicate;
 } node_link;
 
 #define NODE_IW_MAGIC 0xA7u
@@ -531,6 +532,7 @@ int node_send_ctrl(node_link *link, uint8_t type, uint64_t nonce);
 jnet_status node_send_cb(void *ctx, jnet_link_id link, const uint8_t *data,
                          size_t len);
 void node_close_blocked(jnet_node *node);
+void node_close_duplicates(jnet_node *node);
 uint16_t node_get_u16(const uint8_t *p);
 int node_has_peer_link(const jnet_node *node, const jnet_node_id *peer);
 void node_nat_input(jnet_node *node, const jnet_node_id *peer,

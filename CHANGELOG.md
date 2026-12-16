@@ -26,6 +26,10 @@
   линка (`up`), а не по абсолютной метке `last_rx_ms`; `/v1/peers` отдаёт
   `remote_ip`/`remote_port`/`inbound` реального endpoint прямого соединения
   (и live-UI показывает его в списке пиров и inspector);
+- дедупликация прямых линков: при одновременном взаимном connect/discovery
+  на пира остаётся один активный link; узлы, известные только через gossip
+  (`JNET_MAP_FLAG_KNOWN`), в live-UI помечаются `known` и не рисуются
+  подключёнными к локальному узлу;
 - discovery: отправка beacon'ов на subnet-broadcast интерфейсов,
   `--no-discover`/`discovery = false`, примеры на Lua;
 - `JNET_HARDENING=ON`: stack protector, FORTIFY, RELRO/NOW, NX stack,

@@ -240,7 +240,7 @@ static void node_link_up(jnet_node *node, node_link *link,
     jnet_time_ms now = node_now(node);
     int was_up = link->up;
 
-    if (peer == NULL) {
+    if (peer == NULL || link->duplicate) {
         return;
     }
     if (jnet_node_peer_blocked(node, peer)) {
@@ -250,6 +250,28 @@ static void node_link_up(jnet_node *node, node_link *link,
     if (was_up && link->has_peer && !jnet_node_id_equal(&link->peer, peer)) {
         node_link_down(node, link, now);
         was_up = 0;
+    }
+    /* Keep at most one active direct link per peer. Both sides of a
+     * simultaneous connect/discovery can race; reject the later transport
+     * and let node_close_duplicates() tear it down outside the callback. */
+    {
+        size_t j;
+
+        for (j = 0; j < JNET_NODE_MAX_LINKS; ++j) {
+            node_link *other = &node->links[j];
+
+            if (other == link || !other->used || !other->up ||
+                !other->has_peer) {
+                continue;
+            }
+            if (jnet_node_id_equal(&other->peer, peer)) {
+                if (was_up) {
+                    node_link_down(node, link, now);
+                }
+                link->duplicate = 1;
+                return;
+            }
+        }
     }
     if (!was_up) {
         link->ping_pending = 0;
@@ -535,6 +557,27 @@ jnet_status jnet_node_remove_peer(jnet_node *node, const char *host,
     return JNET_ERR_NOT_FOUND;
 }
 
+
+void node_close_duplicates(jnet_node *node)
+{
+    size_t i;
+
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        node_link *link = &node->links[i];
+
+        if (!link->used || !link->duplicate) {
+            continue;
+        }
+        if (link->conn != NULL) {
+            jnet_transport_conn *conn = link->conn;
+
+            link->conn = NULL;
+            jnet_transport_conn_destroy(conn);
+        }
+        link->duplicate = 0;
+        node_link_release(link);
+    }
+}
 
 void node_close_blocked(jnet_node *node)
 {

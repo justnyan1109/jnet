@@ -155,6 +155,25 @@ int main(void)
     CHECK(eb.ups >= 2);
     CHECK(jnet_node_peer_count(node_b) == 1);
 
+    /* Simultaneous opposite-direction connects must collapse to one direct
+     * link per peer instead of producing duplicate peers. */
+    {
+        uint16_t port_b = 0;
+        jnet_time_ms end;
+
+        CHECK(jnet_node_listen(node_b, 0, &port_b) == JNET_OK);
+        CHECK(port_b != 0);
+        CHECK(jnet_node_add_peer(node_a, "127.0.0.1", port_b) == JNET_OK);
+        end = test_now_ms() + 1200;
+        while (test_now_ms() < end) {
+            pump(node_a, node_b, reactor_a, reactor_b, 20);
+        }
+        CHECK(jnet_node_peer_stats_count(node_a) == 1);
+        CHECK(jnet_node_peer_stats_count(node_b) == 1);
+        CHECK(jnet_node_peer_count(node_a) == 1);
+        CHECK(jnet_node_peer_count(node_b) == 1);
+    }
+
     jnet_node_destroy(node_b);
     jnet_node_destroy(node_a);
     jnet_io_destroy(io_b);

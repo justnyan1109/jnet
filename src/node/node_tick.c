@@ -17,6 +17,7 @@ jnet_status jnet_node_tick(jnet_node *node, jnet_time_ms now_ms)
     node->now_ms = now_ms;
     node->tick_seen = 1;
     node_close_blocked(node);
+    node_close_duplicates(node);
     memset(&event, 0, sizeof(event));
     event.kind = JNET_ROUTE_EV_TICK;
     event.now_ms = now_ms;

@@ -160,6 +160,9 @@
   .node-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 8px rgba(82,229,255,.7); }
   .node-row.root .node-dot { background: var(--amber); box-shadow: 0 0 10px rgba(255,199,107,.85); }
   .node-row.root { color: #f4d79d; }
+  .node-row.known { opacity: .68; }
+  .node-row.known .node-dot { background: #7f8fb3; box-shadow: 0 0 6px rgba(127,143,179,.45); }
+  .root-badge.known-badge { border-color: rgba(160,175,200,.45); color: #a9b8d4; }
   body.live #topologyCard,
   body.live #networkCard,
   body.live #cryptoCard,
@@ -673,7 +676,7 @@
     for (const n of state.nodes) {
       const row = document.createElement("div");
       row.className = "node-row" + (isSelected(n.i) ? " selected" : "") +
-        (n.parent < 0 ? " root" : "");
+        (n.known ? " known" : (n.parent < 0 ? " root" : ""));
       const dot = document.createElement("span");
       dot.className = "node-dot";
       const text = document.createElement("span");
@@ -689,17 +692,25 @@
         text.appendChild(addr);
       }
       row.append(dot, text);
-      if (state.live && n.id === state.selfId) {
+      if (state.live && n.known) {
         const badge = document.createElement("span");
-        badge.className = "root-badge";
-        badge.textContent = "you";
+        badge.className = "root-badge known-badge";
+        badge.textContent = "known";
+        badge.title = "known via routing, not a direct peer";
         row.appendChild(badge);
-      }
-      if (state.live ? n.root : n.parent < 0) {
-        const badge = document.createElement("span");
-        badge.className = "root-badge";
-        badge.textContent = "root";
-        row.appendChild(badge);
+      } else {
+        if (state.live && n.id === state.selfId) {
+          const badge = document.createElement("span");
+          badge.className = "root-badge";
+          badge.textContent = "you";
+          row.appendChild(badge);
+        }
+        if (state.live ? n.root : n.parent < 0) {
+          const badge = document.createElement("span");
+          badge.className = "root-badge";
+          badge.textContent = "root";
+          row.appendChild(badge);
+        }
       }
       row.onclick = (ev) => selectNode(n.i, ev.ctrlKey || ev.metaKey || ev.shiftKey);
       list.appendChild(row);
@@ -964,6 +975,11 @@
     state.liveConfig = cfg;
     state.selfId = ident.node_id || "";
     state.selfIpv6 = ident.ipv6 || "";
+    const directIds = new Set();
+    peerLists.forEach((data) => {
+      for (const p of (data.peers || [])) directIds.add(p.id);
+    });
+    if (state.selfId) directIds.add(state.selfId);
     const entries = map.map || [];
     const idIndex = new Map();
     entries.forEach((e, i) => idIndex.set(e.id, i));
@@ -977,6 +993,8 @@
       ipv6: e.ipv6 || (e.id === state.selfId ? state.selfIpv6 : ""),
       parent: idIndex.has(e.parent) ? idIndex.get(e.parent) : -1,
       root: e.root === e.id,
+      known: e.id !== state.selfId && !directIds.has(e.id) &&
+             !(Number(e.flags) & 2),
     }));
     const links = [];
     const seen = new Set();
@@ -993,11 +1011,14 @@
     const rootIndex = nodes.findIndex((n) => n.parent < 0 &&
       entries[n.i] && entries[n.i].root === n.id);
     for (let i = 0; i < nodes.length; ++i) {
+      if (nodes[i].known) {
+        continue;
+      }
       if (nodes[i].parent >= 0) {
         addLink(nodes[i].parent, i, entries[i].latency_ms);
       } else if (i !== state.selfIndex && i !== rootIndex) {
-        /* A peer may not have published a parent yet; keep the chain visible
-         * by attaching it to the tree root. */
+        /* A direct peer may not have published a parent yet; keep the chain
+         * visible by attaching it to the tree root. */
         addLink(rootIndex >= 0 ? rootIndex : state.selfIndex, i,
                 entries[i].latency_ms);
       }
@@ -1315,6 +1336,7 @@
     }
     const degree = state.links.filter((l) => l.a === node.i || l.b === node.i).length;
     const isRoot = state.live ? !!node.root : node.parent < 0;
+    const known = !!node.known;
     const title = document.createElement("div");
     title.style.cssText = "font-family:var(--mono);font-size:13px;color:var(--cyan)";
     title.textContent = "#" + node.i + "  " + hexShort(node.id);
@@ -1328,12 +1350,14 @@
       ? (state.livePeers || []).find((p) => p.id === node.id) : null;
     const endpointLine = direct
       ? `<span>endpoint</span><b>${fmtEndpoint(direct)}</b>` : "";
+    const knownLine = known
+      ? `<span>link</span><b>not direct — known via routing</b>` : "";
     const kv = document.createElement("div");
     kv.className = "kv";
     kv.innerHTML = `<span>parent</span><b>${node.parent >= 0 ? "#" + node.parent : "root / none"}</b>
       <span>links</span><b>${degree}</b>
-      <span>role</span><b>${isRoot ? "root" : degree > 3 ? "backbone" : degree > 1 ? "relay" : "leaf"}</b>
-      ${endpointLine}`;
+      <span>role</span><b>${known ? "known" : isRoot ? "root" : degree > 3 ? "backbone" : degree > 1 ? "relay" : "leaf"}</b>
+      ${endpointLine}${knownLine}`;
     if (isRoot) {
       const badge = document.createElement("span");
       badge.className = "root-badge";
@@ -1872,13 +1896,16 @@
     const hover = state.hover === node.i;
     const root = state.live ? !!node.root : node.parent < 0;
     const self = state.live && node.id === state.selfId;
-    const r = selected ? 18 : hover ? 16 : 14;
+    const known = !!node.known;
+    const r = selected ? 18 : hover ? 16 : (known ? 11 : 14);
     ctx.save();
     const glow = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, r * 2.6);
     glow.addColorStop(0, self
       ? "rgba(85,242,168,.48)"
       : (root ? "rgba(255,199,107,.42)"
-              : (selected ? "rgba(82,229,255,.45)" : "rgba(157,123,255,.22)")));
+              : (known ? "rgba(140,155,180,.18)"
+                       : (selected ? "rgba(82,229,255,.45)"
+                                   : "rgba(157,123,255,.22)"))));
     glow.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = glow;
     ctx.beginPath(); ctx.arc(p.x, p.y, r * 2.6, 0, Math.PI * 2); ctx.fill();
@@ -1889,6 +1916,9 @@
     } else if (root) {
       grad.addColorStop(0, selected ? "#ffe7a8" : "#ffd77d");
       grad.addColorStop(1, selected ? "#e0a84e" : "#b97a2c");
+    } else if (known) {
+      grad.addColorStop(0, "#9fb0d0");
+      grad.addColorStop(1, "#5f6f8f");
     } else {
       grad.addColorStop(0, selected ? "#8ff6ff" : "#6fa8ff");
       grad.addColorStop(1, selected ? "#6e8cff" : "#9d7bff");
@@ -1908,6 +1938,11 @@
       ctx.font = "8px ui-monospace, Menlo, Consolas, monospace";
       ctx.textAlign = "center";
       ctx.fillText(self ? "YOU" : "ROOT", p.x, p.y - r - 10);
+    } else if (known) {
+      ctx.fillStyle = "rgba(169,184,212,.9)";
+      ctx.font = "8px ui-monospace, Menlo, Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("known", p.x, p.y - r - 8);
     }
     if (p.flash && now - p.flash.at < 650) {
       const t = (now - p.flash.at) / 650;
