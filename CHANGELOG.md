@@ -33,7 +33,8 @@
 - удаление пира из live-UI и API: `POST /v1/peers/remove` (`peer` или
   `host`+`port`, опциональный `block` для inbound), кнопка `remove` в списке
   пиров;
-- `jnet -c` теперь поднимает TUN, если в инстансе задан блок `tun`
+- `jnet -c` теперь поднимает TUN, если в инстансе задан `tun.enabled = true`
+  или `install_routes = true`/`exit*`/`map`/`map4` в блоке `tun`
   (`name`, `mtu`, `install_routes`, `exit*`, `map`/`map4`): открытие TUN,
   маршруты через `ip`, обмен IPv6/IPv4-пакетами и exit-ACL/auth как в
   `jnet-tun`; нужны `root`/`CAP_NET_ADMIN` (в WSL — `sudo -E`); входящий

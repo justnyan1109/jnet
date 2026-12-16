@@ -535,7 +535,12 @@ int scenario_tun_configured(const jnet_tool_config *cfg)
     if (cfg == NULL) {
         return 0;
     }
-    return cfg->have_tun_name || cfg->have_mtu || cfg->have_install_routes ||
+    if (cfg->have_tun_enabled) {
+        return cfg->tun_enabled;
+    }
+    /* Generated configs carry a default tun block with install_routes=false;
+     * do not open TUN for those unless the script actually asks for it. */
+    return (cfg->have_install_routes && cfg->install_routes) ||
            cfg->have_exit || cfg->have_exit_secret ||
            cfg->exit_allow_count != 0 || cfg->exit_deny_count != 0 ||
            cfg->map_count != 0 || cfg->map4_count != 0;

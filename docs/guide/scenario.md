@@ -59,11 +59,13 @@ print(id:hex(), id:node(), id:ipv6(), id:path())
 - `bind_any` — слушать на всех интерфейсах (по умолчанию `true`; для
   loopback-сценариев ставьте `false`).
 
-Если в таблице инстанса задан блок `tun` (`name`, `mtu`, `install_routes`,
-`exit`, `exit_secret`, `exit_allow`, `exit_deny`, а также `map`/`map4`),
-сценарий открывает TUN-устройство, поднимает маршрут (на POSIX при
-`install_routes = true`, через `ip`) и гоняет IPv6/IPv4-пакеты между TUN и
-узлом — так же, как `jnet tun`. Для открытия TUN нужны права
+Если сценарий запрашивает TUN (`tun.enabled = true`, либо `install_routes =
+true`, либо заданы `exit`/`exit_secret`/`exit_allow`/`exit_deny`/`map`/`map4`),
+он открывает TUN-устройство (`tun.name`, `tun.mtu`), поднимает маршрут (на
+POSIX при `install_routes = true`, через `ip`) и гоняет IPv6/IPv4-пакеты
+между TUN и узлом — так же, как `jnet tun`. Пустой/сгенерированный блок
+`tun` с `install_routes = false` и `mtu = 1280` сам по себе TUN в `jnet -c`
+не открывает; для TUN без маршрутов укажите `tun.enabled = true`. Для открытия TUN нужны права
 `root`/`CAP_NET_ADMIN`: в WSL запускайте с `sudo` (и сохраняйте окружение,
 если нужен `JNET_PASSPHRASE`, например `sudo -E ./build-linux/jnet -c config.lua`).
 При нехватке прав сценарий завершается ошибкой

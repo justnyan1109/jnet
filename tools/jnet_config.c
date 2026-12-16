@@ -690,6 +690,19 @@ int jnet_tool_config_from_lua(lua_State *L, int root, jnet_tool_config *cfg,
         cfg->have_tun_name = cfg->tun_name[0] != '\0';
     }
     {
+        int tun_enabled = 0;
+
+        rc = lua_cfg_bool(L, root, "tun.enabled", &tun_enabled, err,
+                          err_cap);
+        if (rc < 0) {
+            goto done;
+        }
+        if (rc > 0) {
+            cfg->tun_enabled = tun_enabled;
+            cfg->have_tun_enabled = 1;
+        }
+    }
+    {
         int install_routes = 0;
 
         rc = lua_cfg_bool(L, root, "tun.install_routes", &install_routes, err,
@@ -1617,8 +1630,11 @@ void jnet_tool_config_write_default(FILE *out)
           "      },\n"
           "\n",
           out);
-    fputs("      -- TUN-настройки (использует jnet tun):\n"
+    fputs("      -- TUN-настройки (jnet tun; в сценарии jnet -c TUN включается\n"
+          "      -- при install_routes=true, exit/map или enabled=true):\n"
           "      tun = {\n"
+          "        -- true | false: явно включить/выключить TUN в jnet -c\n"
+          "        -- enabled = true,\n"
           "        -- имя интерфейса (строка, обычно до 15 символов)\n"
           "        name = \"jnet0\",\n",
           out);

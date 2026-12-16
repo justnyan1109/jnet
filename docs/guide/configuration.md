@@ -114,6 +114,7 @@ return {
 
 | Поле | Тип | По умолчанию | Что делает |
 |---|---|---|---|
+| `tun.enabled` | bool | авто | явно включить/выключить TUN в `jnet -c`; по умолчанию включается при `install_routes=true`, `exit*` или `map`/`map4`. `jnet tun` TUN открывает всегда |
 | `tun.name` | строка | `jnet0` | имя TUN-интерфейса |
 | `tun.mtu` | число | `1280` | MTU, допустимо `1280..65000` (`JNET_SESSION_MAX_PAYLOAD`) |
 | `tun.install_routes` | bool | `false` | после открытия TUN добавить `600::/7 dev <tun>` через `ip` |
