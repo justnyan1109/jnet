@@ -42,10 +42,10 @@
 #ifndef JNET_VERSION_MAJOR
 #define JNET_VERSION_MAJOR 0
 #define JNET_VERSION_MINOR 3
-#define JNET_VERSION_PATCH 0
+#define JNET_VERSION_PATCH 1
 #endif
 #ifndef JNET_VERSION_STRING
-#define JNET_VERSION_STRING "0.3.0"
+#define JNET_VERSION_STRING "0.3.1"
 #endif
 
 #endif /* JNET_H */

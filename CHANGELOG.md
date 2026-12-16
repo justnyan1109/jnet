@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 — 2026-12-16
 
+- CI/build: исправлен warning `format-truncation` в `src/node/node.c`
+  (Debug/Windows `-Werror`);
 - netstack: входящий IPv6 source обязан совпадать с аутентифицированным
   отправителем, конфликтующие записи map отклоняются, TX-буфер перенесён из
   стека в heap;
