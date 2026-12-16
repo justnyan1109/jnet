@@ -22,7 +22,7 @@ jnet_status jnet_node_create(const jnet_node_config *config, jnet_node **out)
         return JNET_ERR_INVALID;
     }
     if ((int)config->routing < JNET_NODE_ROUTING_TREE_DHT ||
-        (int)config->routing > JNET_NODE_ROUTING_IRONWOOD ||
+        (int)config->routing > JNET_NODE_ROUTING_IRONWOOD_MESH ||
         jnet_transport_ops_for(config->transport) == NULL) {
         return JNET_ERR_INVALID;
     }
@@ -99,9 +99,13 @@ jnet_status jnet_node_create(const jnet_node_config *config, jnet_node **out)
     host.deliver = node_deliver_cb;
     host.lookup_result = node_lookup_cb;
 
-    algo = config->routing == JNET_NODE_ROUTING_IRONWOOD
-               ? node_ironwood_algo()
-               : jnet_route_algo_tree();
+    if (config->routing == JNET_NODE_ROUTING_IRONWOOD) {
+        algo = node_ironwood_algo();
+    } else if (config->routing == JNET_NODE_ROUTING_IRONWOOD_MESH) {
+        algo = jnet_route_algo_ironwood_mesh();
+    } else {
+        algo = jnet_route_algo_tree();
+    }
     status = jnet_route_create(algo, &route_config, &host, &node->route);
     if (status != JNET_OK) {
         free(node);

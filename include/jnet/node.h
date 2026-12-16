@@ -148,9 +148,10 @@ typedef void (*jnet_node_lookup_cb)(void *ctx, const jnet_node_id *dst,
 typedef enum jnet_node_routing {
     JNET_NODE_ROUTING_TREE_DHT = 0,   /* legacy reference: tree + DHT locator */
     JNET_NODE_ROUTING_TREE_FLOOD = 1, /* tree + flood locator, for comparison */
-    JNET_NODE_ROUTING_IRONWOOD = 2    /* compact Ironwood (default); the
+    JNET_NODE_ROUTING_IRONWOOD = 2,   /* compact Ironwood (default); the
                                        * exact behavior-port is selected with
                                        * JNET_BACKEND_FULL=1 */
+    JNET_NODE_ROUTING_IRONWOOD_MESH = 3 /* separate mesh-stable Ironwood copy */
 } jnet_node_routing;
 
 typedef struct jnet_node_peer_config {

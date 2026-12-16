@@ -239,6 +239,9 @@ JNET_API const jnet_route_algo_ops *jnet_route_algo_ironwood(void);
  * port coordinates. Opt-in (JNET_BACKEND_FULL=1) and wire-incompatible with
  * the compact backend; jnet wire and security layers still apply. */
 JNET_API const jnet_route_algo_ops *jnet_route_algo_ironwood_full(void);
+/* Copy of compact Ironwood with sticky parent hold/hysteresis for sparse
+ * degree 3-5 mesh overlays. Wire-compatible with jnet_route_algo_ironwood. */
+JNET_API const jnet_route_algo_ops *jnet_route_algo_ironwood_mesh(void);
 
 #ifdef __cplusplus
 }

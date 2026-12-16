@@ -10,9 +10,13 @@
 const jnet_route_algo_ops *node_ironwood_algo(void)
 {
     const char *full = getenv("JNET_BACKEND_FULL");
+    const char *mesh = getenv("JNET_BACKEND_MESH");
 
     if (full != NULL && full[0] != '\0' && full[0] != '0') {
         return jnet_route_algo_ironwood_full();
+    }
+    if (mesh != NULL && mesh[0] != '\0' && mesh[0] != '0') {
+        return jnet_route_algo_ironwood_mesh();
     }
     return jnet_route_algo_ironwood();
 }

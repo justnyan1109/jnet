@@ -76,6 +76,7 @@ add_library(jnet
     src/route/ironwood/iw_bloom.c
     src/route/ironwood/route_iw.c
     src/route/ironwood/route_iw_full.c
+    src/route/ironwood/route_iw_mesh.c
     src/jnet/route_tree.c
     src/session/session.c
     src/session/identity_file.c
@@ -444,6 +445,7 @@ if(JNET_BUILD_TESTS)
         abi types crypto crypto_backends crypto_compose sigpipe route wire stream
         stream_ooo stream_loss transport stun node_policy reactor io completion locator ironwood_codec sim path_seq
         lookup_throttle route_full bloom dht dht_lookup dht_iter dht_msg
+        sim_mesh_stability
         fuzz_wire fuzz_route fuzz_session)
     foreach(test_name ${JNET_FAST_TESTS})
         add_executable(test_${test_name} tests/test_${test_name}.c)
