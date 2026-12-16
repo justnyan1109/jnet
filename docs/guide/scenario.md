@@ -96,18 +96,44 @@ seconds = N }`) ограничивает время работы; `0` — раб
 
 ## Декларативный вариант
 
-Скрипт может просто вернуть таблицу — тогда `jnet -c` создаст один инстанс
-из неё (как `jnet tun --config`), либо несколько через `instances`:
+Скрипт может просто вернуть таблицу — тогда `jnet -c` создаст инстансы
+из `instances` (именованная map или массив). Именно этот формат генерирует
+`jnet config gen` / `jnet -genconf`:
 
 ```lua
 return {
   seconds = 5,
   instances = {
-    { name = "x", identity = "x.id", listen = 17555, bind_any = false },
-    { name = "y", identity = "y.id", listen = 17556, bind_any = false,
-      peers = { "127.0.0.1:17555" } },
+    node1 = {
+      identity = "node1.id", listen = 17555, bind_any = false,
+      socks = "127.0.0.1:11080",
+    },
+    node2 = {
+      identity = "node2.id", listen = 17556, bind_any = false,
+      peers = { "127.0.0.1:17555" },
+    },
   },
 }
 ```
+
+Массивный вариант тоже поддержан:
+`instances = { { name = "x", ... }, { name = "y", ... } }`.
+Можно и без `return`, глобальными присваиваниями:
+
+```lua
+seconds = 5
+a = { identity = "a.id", classic = true, listen = 17557, bind_any = false }
+b = { identity = "b.id", classic = true, listen = 17558, bind_any = false,
+      peers = { "127.0.0.1:17557" } }
+```
+
+или `instances = { a = {...}, b = {...} }`. Имена глобальных таблиц/ключей
+используются как `name` инстанса. Для сложных сценариев (динамические
+порты, методы `:connect()`, несколько SOCKS) используйте императивный
+`jnet.instance`.
+
+`jnet config check --config config.lua` проверяет файл; для `jnet tun` /
+`jnet stack --config` можно использовать как плоский формат, так и
+сгенерированный `instances` (будет взят первый инстанс).
 
 Пример сценария: [`examples/jnet-scenario.lua`](../../examples/jnet-scenario.lua).

@@ -420,12 +420,12 @@ static int load_peers_lua(lua_State *L, int root, jnet_tool_config *cfg,
             }
             port = (uint16_t)p;
             lua_pop(L, 1);
-            lua_pop(L, 1);
         } else {
             lua_pop(L, 1);
             config_error(err, err_cap, "bad peers entry");
             goto done;
         }
+        lua_pop(L, 1);
         snprintf(cfg->peers[cfg->peer_count].host,
                  sizeof(cfg->peers[cfg->peer_count].host), "%s", host);
         cfg->peers[cfg->peer_count].port = port;
@@ -1073,7 +1073,10 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
                           size_t err_cap)
 {
     lua_State *L;
+    int root;
     int ok;
+    lua_Integer value = 0;
+    int rc;
 
     if (path == NULL || cfg == NULL) {
         config_error(err, err_cap, "no config path");
@@ -1083,7 +1086,54 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
     if (L == NULL) {
         return 0;
     }
-    ok = jnet_tool_config_from_lua(L, lua_absindex(L, -1), cfg, err, err_cap);
+    root = lua_absindex(L, -1);
+    /* Scenario configs put one instance under `instances`. Parse top-level
+     * seconds first, then use the first instance for single-node tools. */
+    rc = lua_cfg_int(L, root, "seconds", 0, 31536000, &value, err, err_cap);
+    if (rc < 0) {
+        lua_close(L);
+        return 0;
+    }
+    if (rc > 0) {
+        cfg->seconds = (int)value;
+        cfg->have_seconds = 1;
+    }
+    lua_getfield(L, root, "instances");
+    if (lua_istable(L, -1)) {
+        int list = lua_gettop(L);
+        lua_Integer n = (lua_Integer)lua_rawlen(L, list);
+
+        if (n > 0) {
+            lua_rawgeti(L, list, 1);
+            if (!lua_istable(L, -1)) {
+                config_error(err, err_cap,
+                             "instances entry must be a table");
+                lua_close(L);
+                return 0;
+            }
+            lua_remove(L, list);
+            root = lua_absindex(L, -1);
+        } else {
+            lua_pushnil(L);
+            if (lua_next(L, list) == 0) {
+                config_error(err, err_cap, "instances is empty");
+                lua_close(L);
+                return 0;
+            }
+            if (!lua_istable(L, -1)) {
+                config_error(err, err_cap,
+                             "instances entry must be a table");
+                lua_close(L);
+                return 0;
+            }
+            lua_remove(L, -2);
+            lua_remove(L, list);
+            root = lua_absindex(L, -1);
+        }
+    } else {
+        lua_pop(L, 1);
+    }
+    ok = jnet_tool_config_from_lua(L, root, cfg, err, err_cap);
     lua_close(L);
     return ok;
 }
@@ -1481,11 +1531,11 @@ void jnet_tool_config_write_default(FILE *out)
     fputs("-- jnet configuration (Lua). Сгенерировано `jnet config gen` / `jnet -genconf`.\n"
           "--\n"
           "-- Использование:\n"
-          "--   jnet tun   --config config.lua [флаги]   TUN-узел (jnet-daemon)\n"
-          "--   jnet stack --config config.lua [флаги]   userspace TCP/IP + SOCKS5\n"
+          "--   jnet -c config.lua [--seconds N]        сценарий instances:\n"
+          "--                                            несколько инстансов в одном процессе\n"
+          "--   jnet tun   --config FLAT.lua [флаги]    одиночный плоский конфиг (без instances)\n"
+          "--   jnet stack --config FLAT.lua [флаги]    одиночный плоский конфиг (без instances)\n"
           "--   jnet config check|show --config config.lua\n"
-          "--   jnet -c scenario.lua [--seconds N]        сценарий с несколькими\n"
-          "--                                               инстансами в одном процессе\n"
           "--\n",
           out);
     fputs("-- Реализованные команды `jnet`:\n"
@@ -1503,7 +1553,7 @@ void jnet_tool_config_write_default(FILE *out)
           "-- JNET_CRYPTO и JNET_CRYPTO_PROVIDER также имеют приоритет над crypto.*.\n",
           out);
     fputs("--\n"
-          "-- Для сценария `jnet -c` доступен императивный API (несколько инстансов,\n"
+          "-- Для сценария `jnet -c` доступен и императивный API (несколько инстансов,\n"
           "-- in-process через libjnet):\n"
           "--   local id = jnet.identity{ path = \"node.id\", classic = false }\n"
           "--   local a = jnet.instance{ name = \"a\", identity = id, listen = 7500,\n"
@@ -1515,192 +1565,205 @@ void jnet_tool_config_write_default(FILE *out)
           "-- Доп. поля jnet.instance: name, identity (userdata или путь), bind_any\n"
           "-- (по умолчанию true), passphrase, classic. Поля этого конфига также\n"
           "-- поддерживаются в таблице opts.\n"
-          "return {\n",
+          "--\n"
+          "-- Ниже один инстанс node1 в instances; чтобы добавить ещё, скопируйте\n"
+          "-- блок под другим именем и поменяйте identity/listen/socks/api.\n"
+          "return {\n"
+          "  seconds = 0, -- 0..31536000; 0 = до остановки процесса\n"
+          "  instances = {\n"
+          "    node1 = {\n",
           out);
-    fputs("  -- Путь к файлу identity. Если файла нет, он создаётся при первом старте;\n"
-          "-- для jnet tun/stack пароль берётся из JNET_PASSPHRASE (или встроенный\n"
-          "-- дефолт), формат файла — зашифрованный Argon2id+ChaCha20-Poly1305.\n"
-          "  identity = \"node.id\",\n"
+    fputs("      -- Путь к файлу identity. Если файла нет, он создаётся при первом старте;\n"
+          "      -- для jnet tun/stack пароль берётся из JNET_PASSPHRASE (или встроенный\n"
+          "      -- дефолт), формат файла — зашифрованный Argon2id+ChaCha20-Poly1305.\n"
+          "      -- Для нескольких инстансов используйте разные файлы identity.\n"
+          "      identity = \"node1.id\",\n"
           "\n"
-          "  -- TCP-порт для входящих соседей: 0..65535; 0 = не слушать (в tun/stack).\n"
-          "-- В сценарии ephemeral-порт включается методом inst:listen(0).\n"
-          "  listen = 7500,\n"
+          "      -- TCP-порт для входящих соседей: 0..65535; 0 = не слушать (в tun/stack).\n"
+          "      -- В сценарии ephemeral-порт включается методом inst:listen(0).\n"
+          "      -- Для нескольких инстансов на одном хосте порты должны быть разными.\n"
+          "      listen = 7500,\n"
           "\n"
-          "  -- Начальные соседи. Элементы: \"host:port\" или { host = \"...\", port = 7500 }.\n"
-          "-- Максимум 16 пиров.\n"
-          "  peers = {},\n"
+          "      -- Начальные соседи. Элементы: \"host:port\" или { host = \"...\", port = 7500 }.\n"
+          "      -- Максимум 16 пиров.\n"
+          "      peers = {},\n"
           "\n"
-          "  -- LAN discovery (UDP-маячок на порту 7602): true | false.\n"
-          "-- В шаблоне включён; отключается discovery = false или --no-discover.\n"
-          "  discovery = true,\n"
-          "\n"
-          "  -- Время работы в секундах: 0..31536000; 0 = до остановки процесса.\n"
-          "  seconds = 0,\n"
+          "      -- LAN discovery (UDP-маячок на порту 7602): true | false.\n"
+          "      -- В шаблоне включён; отключается discovery = false или --no-discover.\n"
+          "      discovery = true,\n"
           "\n",
           out);
-    fputs("  -- Криптография. Все поля строковые:\n"
-          "  crypto = {\n"
-          "    -- default (PQ-first) | classic | composed (JNET_CRYPTO имеет приоритет)\n"
-          "    mode = \"default\",\n"
-          "    -- auto | openssl | liboqs | libsodium | compose\n"
-          "    -- (доступность зависит от сборки; JNET_CRYPTO_PROVIDER имеет приоритет)\n"
-          "    provider = \"auto\",\n"
-          "    -- auto | x25519 | mlkem768 | mlkem1024 | hybrid_x25519_mlkem768\n"
-          "    -- | composed_x25519_mlkem768 (auto = гибрид с fallback на composed)\n"
-          "    kem = \"auto\",\n"
-          "    -- auto | chacha20-poly1305 | aes256-gcm\n"
-          "    aead = \"chacha20-poly1305\",\n"
-          "    -- auto | sha256 | sha512 | sha3-256\n"
-          "    hash = \"sha256\",\n"
-          "    -- auto | hkdf-sha256 | hkdf-sha512\n"
-          "    kdf = \"hkdf-sha256\",\n"
-          "  },\n"
+    fputs("      -- Криптография. Все поля строковые:\n"
+          "      crypto = {\n"
+          "        -- default (PQ-first) | classic | composed (JNET_CRYPTO имеет приоритет)\n"
+          "        mode = \"default\",\n"
+          "        -- auto | openssl | liboqs | libsodium | compose\n"
+          "        -- (доступность зависит от сборки; JNET_CRYPTO_PROVIDER имеет приоритет)\n"
+          "        provider = \"auto\",\n"
+          "        -- auto | x25519 | mlkem768 | mlkem1024 | hybrid_x25519_mlkem768\n"
+          "        -- | composed_x25519_mlkem768 (auto = гибрид с fallback на composed)\n"
+          "        kem = \"auto\",\n"
+          "        -- auto | chacha20-poly1305 | aes256-gcm\n"
+          "        aead = \"chacha20-poly1305\",\n"
+          "        -- auto | sha256 | sha512 | sha3-256\n"
+          "        hash = \"sha256\",\n"
+          "        -- auto | hkdf-sha256 | hkdf-sha512\n"
+          "        kdf = \"hkdf-sha256\",\n"
+          "      },\n"
           "\n",
           out);
-    fputs("  -- TUN-настройки (использует jnet tun):\n"
-          "  tun = {\n"
-          "    -- имя интерфейса (строка, обычно до 15 символов)\n"
-          "    name = \"jnet0\",\n",
+    fputs("      -- TUN-настройки (использует jnet tun):\n"
+          "      tun = {\n"
+          "        -- имя интерфейса (строка, обычно до 15 символов)\n"
+          "        name = \"jnet0\",\n",
           out);
-    fprintf(out, "    -- MTU: 1280..%u\n", (unsigned)JNET_SESSION_MAX_PAYLOAD);
-    fputs("    mtu = 1280,\n"
-          "    -- true | false: установить маршрут overlay-префикса на TUN\n"
-          "    install_routes = false,\n"
-          "    -- node id exit-узла для IPv4: 64 hex-символа или \"\" (выключено)\n"
-          "    exit = \"\",\n"
-          "    -- общий секрет с exit (строка); задайте длинный случайный\n"
-          "    exit_secret = \"\",\n"
-          "    -- списки node id (64 hex): кому можно/нельзя через exit; deny > allow\n"
-          "    exit_allow = {},\n"
-          "    exit_deny = {},\n"
-          "  },\n"
+    fprintf(out, "        -- MTU: 1280..%u\n",
+            (unsigned)JNET_SESSION_MAX_PAYLOAD);
+    fputs("        mtu = 1280,\n"
+          "        -- true | false: установить маршрут overlay-префикса на TUN\n"
+          "        install_routes = false,\n"
+          "        -- node id exit-узла для IPv4: 64 hex-символа или \"\" (выключено)\n"
+          "        exit = \"\",\n"
+          "        -- общий секрет с exit (строка); задайте длинный случайный\n"
+          "        exit_secret = \"\",\n"
+          "        -- списки node id (64 hex): кому можно/нельзя через exit; deny > allow\n"
+          "        exit_allow = {},\n"
+          "        exit_deny = {},\n"
+          "      },\n"
           "\n",
           out);
-    fputs("  -- Локальный SOCKS5 для jnet stack (и сценариев): \"host:port\" или \"\".\n"
-          "  socks = \"127.0.0.1:1080\",\n"
-          "  -- Локальный HTTP/Unix API (только loopback для HTTP):\n"
-          "  api = {\n"
-          "    -- \"127.0.0.1:7600\" / \"localhost:7600\" / \"[::1]:7600\" или \"\"\n"
-          "    http = \"\",\n"
-          "    -- путь Unix-сокета (POSIX) или \"\"\n"
-          "    unix = \"\",\n"
-          "    -- Bearer-токен для Authorization или \"\"\n"
-          "    token = \"\",\n"
-          "  },\n"
+    fputs("      -- Локальный SOCKS5 для jnet stack (и сценариев): \"host:port\" или \"\".\n"
+          "      -- У каждого инстанса с SOCKS должен быть свой порт.\n"
+          "      socks = \"127.0.0.1:1080\",\n"
+          "      -- Локальный HTTP/Unix API (только loopback для HTTP):\n"
+          "      api = {\n"
+          "        -- \"127.0.0.1:7600\" / \"localhost:7600\" / \"[::1]:7600\" или \"\"\n"
+          "        http = \"\",\n"
+          "        -- путь Unix-сокета (POSIX) или \"\"\n"
+          "        unix = \"\",\n"
+          "        -- Bearer-токен для Authorization или \"\"\n"
+          "        token = \"\",\n"
+          "      },\n"
           "\n",
           out);
-    fputs("  -- Cover-трафик (opt-in): interval_ms 0..4294967295; 0 = выключено.\n"
-          "  cover = {\n",
+    fputs("      -- Cover-трафик (opt-in): interval_ms 0..4294967295; 0 = выключено.\n"
+          "      cover = {\n",
           out);
-    fprintf(out, "    interval_ms = %llu,\n",
+    fprintf(out, "        interval_ms = %llu,\n",
             (unsigned long long)n.cover_interval_ms);
-    fprintf(out, "    -- размер cover-пакета: 1..4096, по умолчанию 512\n"
-                 "    size = %u,\n"
-                 "  },\n"
-                 "  -- Случайная задержка relay-хопа: 0..4294967295 мс; 0 = выключено.\n"
-                 "  path_delay_max_ms = %llu,\n"
-                 "\n",
-            (unsigned)cover_size, (unsigned long long)n.path_delay_max_ms);
-    fputs("  -- Таймеры в миллисекундах (0..4294967295):\n"
-          "  -- keepalive линка\n",
+    fputs("        -- размер cover-пакета: 1..4096, по умолчанию 512\n",
           out);
-    fprintf(out, "  keepalive_ms = %llu,\n",
+    fprintf(out, "        size = %u,\n", (unsigned)cover_size);
+    fputs("      },\n"
+          "      -- Случайная задержка relay-хопа: 0..4294967295 мс; 0 = выключено.\n",
+          out);
+    fprintf(out, "      path_delay_max_ms = %llu,\n\n",
+            (unsigned long long)n.path_delay_max_ms);
+    fputs("      -- Таймеры в миллисекундах (0..4294967295):\n"
+          "      -- keepalive линка\n",
+          out);
+    fprintf(out, "      keepalive_ms = %llu,\n",
             (unsigned long long)n.keepalive_ms);
-    fputs("  -- период RTT-проб; 0 = выключить\n", out);
-    fprintf(out, "  rtt_interval_ms = %llu,\n",
+    fputs("      -- период RTT-проб; 0 = выключить\n", out);
+    fprintf(out, "      rtt_interval_ms = %llu,\n",
             (unsigned long long)n.rtt_interval_ms);
-    fputs("  -- полный announce (изменения анонсируются сразу)\n", out);
-    fprintf(out, "  announce_interval_ms = %llu,\n",
+    fputs("      -- полный announce (изменения анонсируются сразу)\n", out);
+    fprintf(out, "      announce_interval_ms = %llu,\n",
             (unsigned long long)n.announce_interval_ms);
-    fputs("  -- лёгкий heartbeat без Bloom; 0 = выключить\n", out);
-    fprintf(out, "  heartbeat_interval_ms = %llu,\n",
+    fputs("      -- лёгкий heartbeat без Bloom; 0 = выключить\n", out);
+    fprintf(out, "      heartbeat_interval_ms = %llu,\n",
             (unsigned long long)n.heartbeat_interval_ms);
-    fputs("  -- таймаут parent при отсутствии announce/heartbeat\n", out);
-    fprintf(out, "  parent_timeout_ms = %llu,\n",
+    fputs("      -- таймаут parent при отсутствии announce/heartbeat\n", out);
+    fprintf(out, "      parent_timeout_ms = %llu,\n",
             (unsigned long long)n.parent_timeout_ms);
-    fputs("  -- закрыть idle-поток; 0 = не закрывать\n", out);
-    fprintf(out, "  stream_idle_ms = %llu,\n",
+    fputs("      -- закрыть idle-поток; 0 = не закрывать\n", out);
+    fprintf(out, "      stream_idle_ms = %llu,\n",
             (unsigned long long)n.stream_idle_ms);
-    fputs("  -- таймаут поиска пути\n", out);
-    fprintf(out, "  lookup_timeout_ms = %llu,\n",
+    fputs("      -- таймаут поиска пути\n", out);
+    fprintf(out, "      lookup_timeout_ms = %llu,\n",
             (unsigned long long)lookup_timeout_ms);
-    fputs("  -- таймаут receipt для tracked channel\n", out);
-    fprintf(out, "  delivery_timeout_ms = %llu,\n",
+    fputs("      -- таймаут receipt для tracked channel\n", out);
+    fprintf(out, "      delivery_timeout_ms = %llu,\n",
             (unsigned long long)n.delivery_timeout_ms);
-    fputs("  -- idle timeout линка; 0 = выключить\n", out);
-    fprintf(out, "  idle_timeout_ms = %llu,\n",
+    fputs("      -- idle timeout линка; 0 = выключить\n", out);
+    fprintf(out, "      idle_timeout_ms = %llu,\n",
             (unsigned long long)n.idle_timeout_ms);
-    fputs("  -- таймаут handshake\n", out);
-    fprintf(out, "  handshake_timeout_ms = %llu,\n",
+    fputs("      -- таймаут handshake\n", out);
+    fprintf(out, "      handshake_timeout_ms = %llu,\n",
             (unsigned long long)n.handshake_timeout_ms);
-    fputs("  -- период rekey\n", out);
-    fprintf(out, "  rekey_interval_ms = %llu,\n\n",
+    fputs("      -- период rekey\n", out);
+    fprintf(out, "      rekey_interval_ms = %llu,\n\n",
             (unsigned long long)n.rekey_interval_ms);
-    fputs("  -- Мягкие rate limit'ы (0..65535 пакетов/с; 0 = выключено):\n"
-          "  rate_limit = {\n"
-          "    -- входящие NAT candidates\n",
+    fputs("      -- Мягкие rate limit'ы (0..65535 пакетов/с; 0 = выключено):\n"
+          "      rate_limit = {\n"
+          "        -- входящие NAT candidates\n",
           out);
-    fprintf(out, "    candidate_pps = %u,\n",
+    fprintf(out, "        candidate_pps = %u,\n",
             (unsigned)n.rate_limit_candidate_pps);
-    fputs("    -- входящие key-записи\n", out);
-    fprintf(out, "    key_pps = %u,\n", (unsigned)n.rate_limit_key_pps);
-    fputs("    -- lookup-кадры Ironwood на линк\n", out);
-    fprintf(out, "    lookup_pps = %u,\n",
+    fputs("        -- входящие key-записи\n", out);
+    fprintf(out, "        key_pps = %u,\n", (unsigned)n.rate_limit_key_pps);
+    fputs("        -- lookup-кадры Ironwood на линк\n", out);
+    fprintf(out, "        lookup_pps = %u,\n",
             (unsigned)n.rate_limit_lookup_pps);
-    fputs("    -- announce-кадры Ironwood на линк\n", out);
-    fprintf(out, "    announce_pps = %u,\n  },\n\n",
+    fputs("        -- announce-кадры Ironwood на линк\n", out);
+    fprintf(out, "        announce_pps = %u,\n      },\n\n",
             (unsigned)n.rate_limit_announce_pps);
-    fprintf(out, "  -- Максимум direct-линков: 1..%lu\n"
-                 "  max_links = %lu,\n",
-            (unsigned long)JNET_NODE_MAX_LINKS, (unsigned long)max_links);
-    fputs("  -- Максимум одновременных потоков: 1..64 (MCU-профиль: 8)\n", out);
-    fprintf(out, "  max_streams = %lu,\n", (unsigned long)max_streams);
-    fputs("  -- Размер key cache: 1..64\n", out);
-    fprintf(out, "  max_keys = %lu,\n", (unsigned long)max_keys);
-    fputs("  -- TTL записи key cache, мс: 0..4294967295\n", out);
-    fprintf(out, "  key_ttl_ms = %llu,\n",
+    fprintf(out, "      -- Максимум direct-линков: 1..%lu\n",
+            (unsigned long)JNET_NODE_MAX_LINKS);
+    fprintf(out, "      max_links = %lu,\n", (unsigned long)max_links);
+    fputs("      -- Максимум одновременных потоков: 1..64 (MCU-профиль: 8)\n",
+          out);
+    fprintf(out, "      max_streams = %lu,\n", (unsigned long)max_streams);
+    fputs("      -- Размер key cache: 1..64\n", out);
+    fprintf(out, "      max_keys = %lu,\n", (unsigned long)max_keys);
+    fputs("      -- TTL записи key cache, мс: 0..4294967295\n", out);
+    fprintf(out, "      key_ttl_ms = %llu,\n",
             (unsigned long long)n.key_ttl_ms);
-    fputs("  -- TTL lookup: 1..255\n", out);
-    fprintf(out, "  lookup_ttl = %lu,\n", (unsigned long)lookup_ttl);
-    fputs("  -- Максимум hop'ов: 1..255\n", out);
-    fprintf(out, "  max_hops = %lu,\n\n", (unsigned long)max_hops);
-    fputs("  -- Флаги (true | false):\n"
-          "  -- отключить Bloom-подсказки\n"
-          "  disable_bloom_data = false,\n"
-          "  -- не ждать route-level DATA_ACK\n"
-          "  disable_route_ack = false,\n"
-          "  -- автоматически punch'ить по входящему candidate\n"
-          "  auto_punch = false,\n"
-          "  -- raw payload без E2E-сессий\n"
-          "  disable_e2e = false,\n"
-          "  -- не создавать E2E-сессии\n"
-          "  disable_sessions = false,\n"
+    fputs("      -- TTL lookup: 1..255\n", out);
+    fprintf(out, "      lookup_ttl = %lu,\n", (unsigned long)lookup_ttl);
+    fputs("      -- Максимум hop'ов: 1..255\n", out);
+    fprintf(out, "      max_hops = %lu,\n\n", (unsigned long)max_hops);
+    fputs("      -- Флаги (true | false):\n"
+          "      -- отключить Bloom-подсказки\n"
+          "      disable_bloom_data = false,\n"
+          "      -- не ждать route-level DATA_ACK\n"
+          "      disable_route_ack = false,\n"
+          "      -- автоматически punch'ить по входящему candidate\n"
+          "      auto_punch = false,\n"
+          "      -- raw payload без E2E-сессий\n"
+          "      disable_e2e = false,\n"
+          "      -- не создавать E2E-сессии\n"
+          "      disable_sessions = false,\n"
           "\n"
-          "  -- Маршрутизация: \"ironwood\" | \"tree_dht\" | \"tree_flood\"\n"
-          "-- (legacy alias: \"tree\" = \"tree_dht\")\n",
+          "      -- Маршрутизация: \"ironwood\" | \"tree_dht\" | \"tree_flood\"\n"
+          "      -- (legacy alias: \"tree\" = \"tree_dht\")\n",
           out);
-    fprintf(out, "  routing = \"%s\",\n", routing_name(n.routing));
-    fputs("  -- Транспорт: \"tcp\" | \"udp\" | \"quic\"\n"
-          "-- (quic доступен только если проект собран с ngtcp2)\n",
+    fprintf(out, "      routing = \"%s\",\n", routing_name(n.routing));
+    fputs("      -- Транспорт: \"tcp\" | \"udp\" | \"quic\"\n"
+          "      -- (quic доступен только если проект собран с ngtcp2)\n",
           out);
-    fprintf(out, "  transport = \"%s\",\n\n", transport_name(n.transport));
-    fputs("  -- Токен служебного JCTL-канала или \"\"\n"
-          "  control_token = \"\",\n"
-          "  -- Путь к файлу persistent blocklist/revocations или \"\"\n"
-          "  blocklist_file = \"\",\n"
-          "  -- Overlay IPv6-префикс: \"<ipv6>/<bits>\" (1..128) или \"\"\n"
-          "-- (\"\" = встроенный 600::/7)\n"
-          "  address = {\n"
-          "    prefix = \"\",\n"
-          "  },\n"
-          "  -- Статические привязки: \"<IPv6>=<64-hex-node-id>\"\n"
-          "  map = {},\n"
-          "  -- \"<IPv4>=<64-hex-node-id>\"\n"
-          "  map4 = {},\n"
+    fprintf(out, "      transport = \"%s\",\n\n", transport_name(n.transport));
+    fputs("      -- Токен служебного JCTL-канала или \"\"\n"
+          "      control_token = \"\",\n"
+          "      -- Путь к файлу persistent blocklist/revocations или \"\"\n"
+          "      blocklist_file = \"\",\n"
+          "      -- Overlay IPv6-префикс: \"<ipv6>/<bits>\" (1..128) или \"\"\n"
+          "      -- (\"\" = встроенный 600::/7)\n"
+          "      address = {\n"
+          "        prefix = \"\",\n"
+          "      },\n"
+          "      -- Статические привязки: \"<IPv6>=<64-hex-node-id>\"\n"
+          "      map = {},\n"
+          "      -- \"<IPv4>=<64-hex-node-id>\"\n"
+          "      map4 = {},\n"
+          "    }, -- node1\n"
+          "    -- node2 = { ... скопируйте блок выше ... },\n"
+          "  }, -- instances\n"
           "}\n"
           "\n"
-          "-- Для сценария `jnet -c` верните эту таблицу (один инстанс), либо\n"
-          "-- { seconds = N, instances = { { ... }, { ... } } }, либо используйте\n"
-          "-- императивный API jnet.identity/jnet.instance/jnet.run (см. выше).\n",
+          "-- Можно использовать именованные instances (как выше) или массив\n"
+          "-- `instances = { { ... }, { ... } }`; также поддерживаются глобальные\n"
+          "-- присваивания `instances = { a = {...}, b = {...} }` или `a = {...}`,\n"
+          "-- либо императивный API jnet.identity/jnet.instance/jnet.run.\n",
           out);
 }

@@ -1145,6 +1145,64 @@ static void scenario_register_lua(lua_State *L)
     lua_setglobal(L, "jnet");
 }
 
+static int scenario_create_instances_table(lua_State *L, int list)
+{
+    lua_Integer n;
+    int abs_list = lua_absindex(L, list);
+
+    n = (lua_Integer)lua_rawlen(L, abs_list);
+    if (n > 0) {
+        lua_Integer i;
+
+        for (i = 1; i <= n; ++i) {
+            lua_rawgeti(L, abs_list, i);
+            if (!lua_istable(L, -1)) {
+                lua_pop(L, 1);
+                return luaL_error(L, "instances[%u] must be a table",
+                                  (unsigned)i);
+            }
+            (void)scenario_instance_from_table(L, lua_gettop(L), NULL);
+            lua_pop(L, 1);
+        }
+        return 1;
+    }
+    lua_pushnil(L);
+    while (lua_next(L, abs_list) != 0) {
+        const char *key;
+
+        if (lua_type(L, -2) != LUA_TSTRING || !lua_istable(L, -1)) {
+            lua_pop(L, 2);
+            return luaL_error(L,
+                              "instances must be a list or a map of tables");
+        }
+        key = lua_tostring(L, -2);
+        (void)scenario_instance_from_table(L, lua_gettop(L), key);
+        lua_pop(L, 1);
+    }
+    return 1;
+}
+
+static int scenario_looks_like_instance(lua_State *L, int table)
+{
+    static const char *const keys[] = {
+        "identity", "listen", "socks", "api", "peers", "discovery",
+        "bind_any", "classic", "routing", "transport", "crypto",
+        "tun", "cover", "rate_limit", "name"
+    };
+    size_t i;
+    int t = lua_absindex(L, table);
+
+    for (i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+        lua_getfield(L, t, keys[i]);
+        if (!lua_isnil(L, -1)) {
+            lua_pop(L, 1);
+            return 1;
+        }
+        lua_pop(L, 1);
+    }
+    return 0;
+}
+
 static int scenario_create_declarative(lua_State *L, int table)
 {
     int t = lua_absindex(L, table);
@@ -1156,20 +1214,7 @@ static int scenario_create_declarative(lua_State *L, int table)
     }
     lua_getfield(L, t, "instances");
     if (lua_istable(L, -1)) {
-        int list = lua_gettop(L);
-        size_t n = lua_rawlen(L, list);
-        size_t i;
-
-        for (i = 0; i < n; ++i) {
-            lua_rawgeti(L, list, (lua_Integer)(i + 1u));
-            if (!lua_istable(L, -1)) {
-                lua_pop(L, 2);
-                return luaL_error(L, "instances[%u] must be a table",
-                                  (unsigned)(i + 1u));
-            }
-            (void)scenario_instance_from_table(L, lua_gettop(L), NULL);
-            lua_pop(L, 1);
-        }
+        (void)scenario_create_instances_table(L, lua_gettop(L));
         lua_pop(L, 1);
         return 1;
     }
@@ -1178,6 +1223,50 @@ static int scenario_create_declarative(lua_State *L, int table)
         (void)scenario_instance_from_table(L, t, NULL);
     }
     return 1;
+}
+
+/* Fallback for scripts that assign globals instead of returning a table:
+ *   instances = { a = {...}, b = {...} }
+ * or simply:
+ *   a = { identity = "a.id", listen = 7500, ... }
+ *   b = { identity = "b.id", listen = 7501, ... }
+ */
+static void scenario_load_global_instances(lua_State *L)
+{
+    lua_getglobal(L, "seconds");
+    if (lua_isinteger(L, -1)) {
+        lua_Integer value = lua_tointeger(L, -1);
+
+        if (value >= 0 && value <= 31536000) {
+            g_state->default_seconds = (int)value;
+        }
+    }
+    lua_pop(L, 1);
+
+    lua_getglobal(L, "instances");
+    if (lua_istable(L, -1)) {
+        (void)scenario_create_instances_table(L, lua_gettop(L));
+        lua_pop(L, 1);
+        return;
+    }
+    lua_pop(L, 1);
+    if (g_state->instance_count != 0) {
+        return;
+    }
+    lua_pushglobaltable(L);
+    lua_pushnil(L);
+    while (lua_next(L, -2) != 0) {
+        if (lua_type(L, -2) == LUA_TSTRING && lua_istable(L, -1)) {
+            const char *key = lua_tostring(L, -2);
+
+            if (strcmp(key, "_G") != 0 && strcmp(key, "jnet") != 0 &&
+                scenario_looks_like_instance(L, lua_gettop(L))) {
+                (void)scenario_instance_from_table(L, lua_gettop(L), key);
+            }
+        }
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
 }
 
 static void usage(const char *prog)
@@ -1261,6 +1350,9 @@ int jnet_scenario_run(int argc, char **argv)
     }
     if (lua_istable(L, -1)) {
         scenario_create_declarative(L, lua_gettop(L));
+    }
+    if (st.instance_count == 0) {
+        scenario_load_global_instances(L);
     }
     lua_close(L);
     st.L = NULL;

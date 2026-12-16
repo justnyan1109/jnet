@@ -324,13 +324,15 @@ jnet config gen /etc/jnet/jnet.lua        # refuses to overwrite an existing fil
 jnet config gen /etc/jnet/jnet.lua --force
 ```
 
-`config gen` (как `yggdrasil -genconf`) записывает полный Lua-конфиг со всеми
+`config gen` (как `yggdrasil -genconf`) записывает Lua-сценарий в формате
+`return { seconds = 0, instances = { node1 = { ... } } }` со всеми
 поддерживаемыми параметрами, значениями по умолчанию и комментариями:
 назначение полей, допустимые значения/диапазоны, реализованные команды `jnet`
 и пример императивного API для `jnet -c`. `jnet -genconf` и
-`jnet config gen -` печатают тот же конфиг в stdout. `identity` в шаблоне
-указывает на `node.id` — при необходимости поправьте путь, `identity` и
-`peers`.
+`jnet config gen -` печатают тот же конфиг в stdout. Чтобы добавить ещё
+инстанс, скопируйте блок `node1` под другим именем и поменяйте
+`identity`/`listen`/`socks`/`api`. `jnet tun`/`jnet stack --config` с таким
+файлом берут первый инстанс.
 
 LAN discovery (UDP-маячок, порт 7602) включён в шаблоне (`discovery = true`)
 и отключается через `discovery = false` в конфиге или флагом

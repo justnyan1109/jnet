@@ -50,7 +50,7 @@ int main(void)
     }
     remove(path);
 
-    CHECK(cfg.have_identity && strcmp(cfg.identity, "node.id") == 0);
+    CHECK(cfg.have_identity && strcmp(cfg.identity, "node1.id") == 0);
     CHECK(cfg.have_listen && cfg.listen_port == 7500);
     CHECK(cfg.have_seconds && cfg.seconds == 0);
     CHECK(cfg.have_discovery && cfg.discovery == 1);
