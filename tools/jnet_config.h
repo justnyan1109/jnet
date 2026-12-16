@@ -159,6 +159,10 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
 /* Apply supported settings to a node config. */
 void jnet_tool_config_apply_node(const jnet_tool_config *cfg,
                                  jnet_node_config *node_cfg);
+/* Parse an already-evaluated config table on L's stack at absolute index
+ * root into cfg. Returns 1 on success, 0 on error. */
+int jnet_tool_config_from_lua(lua_State *L, int root, jnet_tool_config *cfg,
+                              char *err, size_t err_cap);
 /* Evaluate a Lua config file and copy the returned table into dst's stack.
  * Returns 1 on success (table pushed), 0 on error (nothing pushed). */
 int jnet_tool_config_eval(const char *path, lua_State *dst, char *err,

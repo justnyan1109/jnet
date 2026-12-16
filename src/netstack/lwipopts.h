@@ -68,4 +68,11 @@
 
 #define LWIP_RAND()                     ((u32_t)rand())
 
+/* Multi-instance netstack support: select the netif by the local source
+ * overlay address instead of relying on a single global default netif. */
+struct netif;
+struct netif *jnet_netstack_route_hook(const void *src, const void *dest);
+#define LWIP_HOOK_IP6_ROUTE(src, dest) \
+    jnet_netstack_route_hook((const void *)(src), (const void *)(dest))
+
 #endif /* JNET_LWIPOPTS_H */

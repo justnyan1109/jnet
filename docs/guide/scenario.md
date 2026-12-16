@@ -1,0 +1,113 @@
+# Lua-сценарий запуска (`jnet -c`)
+
+На ветке `exp/lua` конфиг — это Lua-скрипт. Кроме одиночного конфига для
+`jnet tun --config config.lua` / `jnet stack --config config.lua`, CLI `jnet`
+умеет выполнять сценарий запуска **внутри процесса**, через `libjnet`:
+
+```sh
+jnet -c scenario.lua
+jnet -c scenario.lua --seconds 30
+jnet --scenario scenario.lua --seconds 0
+```
+
+Сценарий не запускает внешние бинарники (`jnet-daemon`, `jnet-stack` и т.д.):
+он создаёт узлы, identity, SOCKS-прокси и API в одном процессе и обслуживает
+их общим event loop. Несколько инстансов живут одновременно.
+
+Скрипт исполняется в песочнице: доступны базовые функции Lua, `string`,
+`table`, `math`, `utf8`, `print` и `jnet.*`; `os`, `io`, `package`, `debug`,
+`require`, `load*` и `collectgarbage` недоступны.
+
+## API
+
+### `jnet.identity(opts)`
+
+Создаёт или загружает identity.
+
+```lua
+local id = jnet.identity{
+  path = "node.id",       -- если файла нет, он будет создан
+  passphrase = "secret",  -- иначе JNET_PASSPHRASE или "jnet"
+  classic = false,        -- true: Ed25519 без ML-DSA-65
+  save = true,            -- сохранять новый файл по path
+}
+print(id:hex(), id:node(), id:ipv6(), id:path())
+```
+
+Без `path` создаётся временная identity в памяти. Методы: `hex()`, `node()`
+(`jnet:<hex>`), `ipv6()`, `path()`.
+
+### `jnet.instance(opts)`
+
+Создаёт полноценный узел (`jnet_node`) и возвращает handle. Поля `opts` —
+те же, что у обычного Lua-конфига (`listen`, `peers`, `discovery`, `crypto`,
+`routing`, `transport`, таймеры, лимиты, `api`, `socks`, `tun`, ...), плюс:
+
+- `name` — имя для логов;
+- `identity` — userdata из `jnet.identity(...)` **или** путь к файлу;
+- `passphrase`, `classic` — для загрузки/генерации identity;
+- `bind_any` — слушать на всех интерфейсах (по умолчанию `true`; для
+  loopback-сценариев ставьте `false`).
+
+```lua
+local node = jnet.instance{
+  name = "client",
+  identity = "client.id",
+  listen = 7500,
+  bind_any = true,
+  peers = { "203.0.113.10:7500" },
+  routing = "ironwood",
+  transport = "tcp",
+  socks = "127.0.0.1:1080",
+  api = { http = "127.0.0.1:7600", token = jnet.env("JNET_API_TOKEN") },
+}
+```
+
+Методы handle:
+
+- `node:listen(port)` — начать слушать порт (можно `0` — ephemeral);
+  возвращает фактический порт;
+- `node:connect("host:port")` или `node:connect("host", port)` — добавить
+  пира;
+- `node:socks("host:port")` или `node:socks("host", port)` — поднять ещё один
+  SOCKS5-прокси на userspace-netstack этого инстанса (netstack создаётся
+  лениво и общий для прокси одного инстанса; для работы нужна сборка с
+  `-DJNET_BUILD_NETSTACK=ON`);
+- `node:id()`, `node:node()`, `node:ipv6()`, `node:name()`.
+
+Несколько инстансов в одном сценарии:
+
+```lua
+local a = jnet.instance{ name = "a", identity = "a.id", listen = 7510,
+                         bind_any = false }
+local port = a:listen(0)
+local b = jnet.instance{ name = "b", identity = jnet.identity{ path = "b.id" } }
+b:connect("127.0.0.1", port)
+b:socks("127.0.0.1:11081")
+```
+
+### `jnet.run(seconds)` и `--seconds`
+
+Если сценарий не вызвал `jnet.run`, event loop запускается автоматически
+после выполнения скрипта. `--seconds N` (или `jnet.run(N)` / `jnet.run{
+seconds = N }`) ограничивает время работы; `0` — работать до остановки
+процесса. Если сценарий вызвал `jnet.run` сам, повторный запуск после
+скрипта не происходит.
+
+## Декларативный вариант
+
+Скрипт может просто вернуть таблицу — тогда `jnet -c` создаст один инстанс
+из неё (как `jnet tun --config`), либо несколько через `instances`:
+
+```lua
+return {
+  seconds = 5,
+  instances = {
+    { name = "x", identity = "x.id", listen = 17555, bind_any = false },
+    { name = "y", identity = "y.id", listen = 17556, bind_any = false,
+      peers = { "127.0.0.1:17555" } },
+  },
+}
+```
+
+Пример сценария: [`examples/jnet-scenario.lua`](../../examples/jnet-scenario.lua).

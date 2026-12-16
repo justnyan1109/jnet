@@ -10,6 +10,7 @@
 #include <jnet/identity_file.h>
 
 #include "jnet_config.h"
+#include "jnet_scenario.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -52,15 +53,17 @@ static void usage(const char *prog)
         "  stun           discover the external IP:PORT via STUN\n"
         "  config         check, show or generate a Lua config\n"
         "  -genconf       print a default config to stdout\n"
+        "  -c FILE        run a Lua launch scenario in-process\n"
         "  version        print version\n"
         "\n"
         "examples:\n"
         "  %s tun --config /etc/jnet/jnet.lua --install-routes\n"
         "  %s config gen /etc/jnet/jnet.lua   # write default config\n"
+        "  %s -c /etc/jnet/scenario.lua --seconds 0\n"
         "  %s identity --id /var/lib/jnet/node.id\n"
         "  %s route install --tun jnet0\n"
         "  %s ctl --http 127.0.0.1:7601 map\n",
-        prog, prog, prog, prog, prog, prog);
+        prog, prog, prog, prog, prog, prog, prog);
 }
 
 static void sibling_path(const char *argv0, const char *name, char *out,
@@ -437,6 +440,10 @@ int main(int argc, char **argv)
         return 2;
     }
     command = argv[1];
+    if (strcmp(command, "-c") == 0 ||
+        strcmp(command, "--scenario") == 0) {
+        return jnet_scenario_run(argc - 2, &argv[2]);
+    }
     if (strcmp(command, "version") == 0 ||
         strcmp(command, "--version") == 0 ||
         strcmp(command, "-V") == 0) {

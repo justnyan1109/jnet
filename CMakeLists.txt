@@ -20,7 +20,7 @@ option(JNET_CRYPTO_LIBSODIUM "Build the libsodium classic backend" OFF)
 option(JNET_CRYPTO_MBEDTLS "Build the mbedTLS classic backend" OFF)
 set(JNET_MBEDTLS_DIR "" CACHE PATH "mbedTLS source/build prefix for host builds")
 option(JNET_BUILD_TOOLS "Build demo tools" ON)
-option(JNET_BUILD_NETSTACK "Build jnet-stack (userspace lwIP netstack)" OFF)
+option(JNET_BUILD_NETSTACK "Build jnet-stack (userspace lwIP netstack)" ON)
 option(JNET_BUILD_FUZZERS "Build libFuzzer targets (Clang)" OFF)
 option(JNET_IO_URING "Build the liburing io_uring backend (Linux only)" OFF)
 option(JNET_MCU "Build the reduced microcontroller profile" OFF)
@@ -426,6 +426,21 @@ else()
     endif()
 endif()
 
+if(JNET_BUILD_NETSTACK)
+    file(GLOB JNET_LWIP_SOURCES
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lwip/src/core/*.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lwip/src/core/ipv6/*.c
+    )
+    add_library(jnet_lwip STATIC EXCLUDE_FROM_ALL ${JNET_LWIP_SOURCES})
+    target_include_directories(jnet_lwip PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lwip/src/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/netstack
+    )
+    if(NOT MSVC)
+        target_compile_options(jnet_lwip PRIVATE -w)
+    endif()
+endif()
+
 if(JNET_BUILD_TESTS)
     enable_testing()
     set(JNET_FAST_TESTS
@@ -751,10 +766,26 @@ if(JNET_BUILD_TOOLS)
     endif()
 
     add_executable(jnet-cli EXCLUDE_FROM_ALL tools/jnet.c
-        tools/jnet_config.c)
+        tools/jnet_config.c
+        tools/jnet_scenario.c)
     set_target_properties(jnet-cli PROPERTIES OUTPUT_NAME jnet)
     target_compile_definitions(jnet-cli PRIVATE JNET_VERSION="${PROJECT_VERSION}")
     target_link_libraries(jnet-cli PRIVATE jnet lua54)
+    if(JNET_BUILD_NETSTACK)
+        target_sources(jnet-cli PRIVATE
+            src/netstack/netstack.c
+            src/netstack/socks.c)
+        target_compile_definitions(jnet-cli PRIVATE JNET_SCENARIO_NETSTACK=1)
+        target_include_directories(jnet-cli PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lwip/src/include
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/netstack
+        )
+        target_link_libraries(jnet-cli PRIVATE jnet_lwip)
+        if(WIN32)
+            target_compile_definitions(jnet-cli PRIVATE
+                LWIP_DONT_PROVIDE_BYTEORDER_FUNCTIONS)
+        endif()
+    endif()
     if(NOT MSVC)
         target_compile_options(jnet-cli PRIVATE
             -Wall -Wextra -Wpedantic -Wshadow
@@ -783,37 +814,6 @@ if(JNET_BUILD_TOOLS)
         )
         if(JNET_WARNINGS_AS_ERRORS)
             target_compile_options(jnet-mesh PRIVATE -Werror)
-        endif()
-    endif()
-
-    add_executable(jnet-lua EXCLUDE_FROM_ALL tools/jnet-lua.c
-        tools/jnet_config.c)
-    set_target_properties(jnet-lua PROPERTIES OUTPUT_NAME jnet-lua)
-    target_compile_definitions(jnet-lua PRIVATE
-        JNET_VERSION="${PROJECT_VERSION}"
-        JNET_LUA_SCRIPT_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/tools/lua/jnet.lua")
-    target_link_libraries(jnet-lua PRIVATE jnet lua54)
-    add_custom_target(jnet-lua-scripts ALL
-        COMMAND ${CMAKE_COMMAND} -E make_directory
-            "$<TARGET_FILE_DIR:jnet-lua>/lua"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/lua"
-            "$<TARGET_FILE_DIR:jnet-lua>/lua"
-    )
-    add_dependencies(jnet-lua jnet-lua-scripts)
-    add_custom_command(TARGET jnet-lua POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory
-            "$<TARGET_FILE_DIR:jnet-lua>/lua"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/lua"
-            "$<TARGET_FILE_DIR:jnet-lua>/lua"
-    )
-    if(NOT MSVC)
-        target_compile_options(jnet-lua PRIVATE
-            -Wall -Wextra -Wpedantic -Wshadow
-        )
-        if(JNET_WARNINGS_AS_ERRORS)
-            target_compile_options(jnet-lua PRIVATE -Werror)
         endif()
     endif()
 
@@ -881,19 +881,6 @@ if(JNET_BUILD_TOOLS)
     endif()
 
     if(JNET_BUILD_NETSTACK)
-        file(GLOB JNET_LWIP_SOURCES
-            ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lwip/src/core/*.c
-            ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lwip/src/core/ipv6/*.c
-        )
-        add_library(jnet_lwip STATIC ${JNET_LWIP_SOURCES})
-        target_include_directories(jnet_lwip PUBLIC
-            ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lwip/src/include
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/netstack
-        )
-        if(NOT MSVC)
-            target_compile_options(jnet_lwip PRIVATE -w)
-        endif()
-
         add_executable(jnet-stack EXCLUDE_FROM_ALL
             tools/jnet-stack.c
             tools/jnet_config.c
@@ -983,10 +970,8 @@ install(TARGETS jnet
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 if(JNET_BUILD_TOOLS)
-    install(TARGETS jnet-cli jnet-lua jnet-tun jnetctl jnet-mesh jnet-node jnet-socks
+    install(TARGETS jnet-cli jnet-tun jnetctl jnet-mesh jnet-node jnet-socks
         jnet-sim RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-    install(DIRECTORY tools/lua/
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/jnet/lua)
     if(JNET_BUILD_NETSTACK)
         install(TARGETS jnet-stack
             RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

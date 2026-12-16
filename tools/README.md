@@ -6,8 +6,7 @@
 
 | Программа | Назначение |
 |---|---|
-| `jnet` | универсальный CLI: `tun`, `stack`, `socks`, `ctl`, `identity`, `route` |
-| `jnet-lua` | экспериментальный Lua-лаунчер (config/rules/doctor, запуск демонов) |
+| `jnet` | универсальный CLI: `tun`, `stack`, `socks`, `ctl`, `identity`, `route`, `-c scenario.lua` |
 | `jnet-stack` | userspace TCP/IP + SOCKS5 без root |
 | `jnetctl` | клиент локального HTTP/Unix API |
 | `jnet-mesh` | демонстрационная mesh-сеть |
@@ -16,17 +15,18 @@
 | `jnet-attach` | companion-peer gateway для classic/ESP attachment |
 
 ```sh
-jnet-lua config gen jnet.lua
-jnet-lua config check --config jnet.lua
-jnet-lua rules plan --config jnet.lua
-jnet-lua doctor --config jnet.lua
-jnet-lua tun --config jnet.lua
-jnet-lua stack --config jnet.lua
-jnet-lua ctl status
+jnet -c examples/jnet-scenario.lua --seconds 10
+jnet config gen jnet.lua
+jnet config check --config jnet.lua
+jnet tun --config jnet.lua
+jnet stack --config jnet.lua
+jnet ctl status
 ```
 
-Документация по лаунчеру, Lua-конфигу и `system`-правилам:
-[`docs/guide/lua.md`](../docs/guide/lua.md).
+Сценарий `jnet -c` исполняет Lua-скрипт внутри процесса через `libjnet`:
+можно создавать несколько инстансов, генерировать identity, поднимать SOCKS
+и API без запуска внешних бинарников. Документация:
+[`docs/guide/scenario.md`](../docs/guide/scenario.md).
 
 ## jnet-node demo
 

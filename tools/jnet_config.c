@@ -563,24 +563,12 @@ static lua_State *open_config_state(const char *path, char *err,
     return L;
 }
 
-int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
-                          size_t err_cap)
+int jnet_tool_config_from_lua(lua_State *L, int root, jnet_tool_config *cfg,
+                              char *err, size_t err_cap)
 {
-    lua_State *L;
-    int root;
     int ok = 0;
     int rc;
     lua_Integer value = 0;
-
-    if (path == NULL || cfg == NULL) {
-        config_error(err, err_cap, "no config path");
-        return 0;
-    }
-    L = open_config_state(path, err, err_cap);
-    if (L == NULL) {
-        return 0;
-    }
-    root = lua_absindex(L, -1);
 
     rc = lua_cfg_string(L, root, "identity", cfg->identity,
                         sizeof(cfg->identity), err, err_cap);
@@ -1078,6 +1066,24 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
     }
     ok = 1;
 done:
+    return ok;
+}
+
+int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
+                          size_t err_cap)
+{
+    lua_State *L;
+    int ok;
+
+    if (path == NULL || cfg == NULL) {
+        config_error(err, err_cap, "no config path");
+        return 0;
+    }
+    L = open_config_state(path, err, err_cap);
+    if (L == NULL) {
+        return 0;
+    }
+    ok = jnet_tool_config_from_lua(L, lua_absindex(L, -1), cfg, err, err_cap);
     lua_close(L);
     return ok;
 }

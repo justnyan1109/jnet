@@ -60,6 +60,32 @@ struct jnet_netstack {
     size_t map_count;
 };
 
+static int g_netstack_lwip_ready;
+
+struct netif *jnet_netstack_route_hook(const void *src, const void *dest)
+{
+    const ip6_addr_t *s = (const ip6_addr_t *)src;
+    struct netif *n;
+    s8_t i;
+
+    (void)dest;
+    if (s == NULL) {
+        return NULL;
+    }
+    NETIF_FOREACH(n) {
+        if (!netif_is_up(n) || !netif_is_link_up(n)) {
+            continue;
+        }
+        for (i = 0; i < LWIP_IPV6_NUM_ADDRESSES; ++i) {
+            if (ip6_addr_isvalid(netif_ip6_addr_state(n, i)) &&
+                ip6_addr_eq(s, netif_ip6_addr(n, i))) {
+                return n;
+            }
+        }
+    }
+    return NULL;
+}
+
 static jnet_status ns_map_add(jnet_netstack *ns, const uint8_t ipv6[16],
                               const jnet_node_id *id)
 {
@@ -152,7 +178,10 @@ jnet_netstack *jnet_netstack_create(jnet_node *node,
         return NULL;
     }
     ns->node = node;
-    lwip_init();
+    if (!g_netstack_lwip_ready) {
+        lwip_init();
+        g_netstack_lwip_ready = 1;
+    }
     if (netif_add(&ns->netif, ns, ns_netif_init, ip6_input) == NULL) {
         free(ns);
         return NULL;
