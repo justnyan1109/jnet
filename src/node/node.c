@@ -624,8 +624,13 @@ jnet_status jnet_node_peer_stats_get(const jnet_node *node, size_t index,
             }
         }
         if (out->remote_ip[0] == '\0' && link->host[0] != '\0') {
-            snprintf(out->remote_ip, sizeof(out->remote_ip), "%s",
-                     link->host);
+            size_t n = strlen(link->host);
+
+            if (n >= sizeof(out->remote_ip)) {
+                n = sizeof(out->remote_ip) - 1;
+            }
+            memcpy(out->remote_ip, link->host, n);
+            out->remote_ip[n] = '\0';
             out->remote_port = link->port;
         }
         return JNET_OK;
