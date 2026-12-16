@@ -13,9 +13,12 @@ jnet -c scenario.lua --instances-file /tmp/live.json
 
 `jnet -c` также пишет список инстансов с HTTP API (`api.http`) в
 `jnet-instances.json` (или путь из `--instances-file PATH` /
-`JNET_INSTANCES_FILE`); отдельный процесс `jnet sim` / `jnet-sim` читает его и
-автоматически открывает live-карту всех инстансов. Сами инстансы симуляцию не
-запускают; инстансы без `api.http` в реестр не попадают.
+`JNET_INSTANCES_FILE`). Live-симуляцию реальной сети можно поднять прямо из
+сценария — `jnet.sim{...}` / `jnet.sim()` (императивно) или полем `sim` в
+декларативной таблице (см. ниже). Она обслуживается тем же event loop и
+открывает карту по адресу `listen` (по умолчанию `http://127.0.0.1:7600`).
+Отдельный процесс `jnet sim` / `jnet-sim` читает тот же реестр и тоже
+подходит; инстансы без `api.http` в реестр не попадают.
 
 Сценарий не запускает внешние бинарники (`jnet-daemon`, `jnet-stack` и т.д.):
 он создаёт узлы, identity, SOCKS-прокси и API в одном процессе и обслуживает
@@ -96,6 +99,28 @@ b:connect("127.0.0.1", port)
 b:socks("127.0.0.1:11081")
 ```
 
+### `jnet.sim([opts])`
+
+Поднимает live-симуляцию реальной сети в текущем процессе на loopback:
+отдаёт HTML-карту из `web_root` и `GET /api/live` со списком инстансов из
+`jnet-instances.json` (путь из `--instances-file` / `JNET_INSTANCES_FILE`).
+Возвращает фактический порт; реестр читается на каждый запрос `/api/live`.
+
+```lua
+jnet.sim()                       -- 127.0.0.1:7600, web_root = "docs/sim"
+jnet.sim(true)                   -- то же
+local port = jnet.sim{
+  listen = "127.0.0.1:7610",     -- только loopback
+  web_root = "docs/sim",         -- каталог со статикой
+}
+jnet.sim{ enabled = false }      -- выключено (порт 0)
+```
+
+Симуляцию можно вызвать до или после `jnet.instance(...)`. В live-режиме UI
+сам подхватывает инстансы с `api.http` из реестра, показывает трафик в
+байтах и список пиров, позволяет добавлять пиров. Если симуляция включена,
+`jnet -c` работает до `seconds`, даже когда инстансов нет.
+
 ### `jnet.run(seconds)` и `--seconds`
 
 Если сценарий не вызвал `jnet.run`, event loop запускается автоматически
@@ -113,9 +138,14 @@ seconds = N }`) ограничивает время работы; `0` — раб
 ```lua
 return {
   seconds = 5,
+  -- live-симуляция реальной сети в этом же процессе:
+  -- sim = true                       -- 127.0.0.1:7600, docs/sim
+  -- sim = { listen = "127.0.0.1:7600", web_root = "docs/sim" }
+  sim = true,
   instances = {
     node1 = {
       identity = "node1.id", listen = 17555, bind_any = false,
+      api = { http = "127.0.0.1:17615" },
       socks = "127.0.0.1:11080",
     },
     node2 = {
@@ -126,12 +156,18 @@ return {
 }
 ```
 
+Поле `sim` принимает `true` (loopback `127.0.0.1:7600`, статика из
+`docs/sim`), таблицу `{ enabled, listen, web_root }` или `false`/`nil`.
+Вместе с `sim` `jnet -c` сам обслуживает live-карту и `/api/live`, отдельный
+`jnet-sim` не нужен.
+
 Массивный вариант тоже поддержан:
 `instances = { { name = "x", ... }, { name = "y", ... } }`.
 Можно и без `return`, глобальными присваиваниями:
 
 ```lua
 seconds = 5
+sim = true
 a = { identity = "a.id", classic = true, listen = 17557, bind_any = false }
 b = { identity = "b.id", classic = true, listen = 17558, bind_any = false,
       peers = { "127.0.0.1:17557" } }

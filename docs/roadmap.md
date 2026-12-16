@@ -96,8 +96,9 @@ CI:
 - channel batching: 8×32B в одном frame — 72.9 B/msg;
 - `disable_route_ack` для small-message трафика;
 - `jnet_node_poll()` и очередь ответов из callbacks;
-- live-симуляция `jnet sim`/`jnet-sim` с Bearer-токенами и авто-подхватом
-  списка инстансов;
+- live-симуляция из Lua-сценария (`jnet.sim{...}` / `sim = true`) или
+  отдельным `jnet sim`/`jnet-sim` с Bearer-токенами и авто-подхватом списка
+  инстансов;
 - strict CLI parsing во всех tools.
 
 ## 3. Главные архитектурные риски

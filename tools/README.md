@@ -27,10 +27,14 @@ jnet ctl status
 
 Сценарий `jnet -c` исполняет Lua-скрипт внутри процесса через `libjnet`:
 можно создавать несколько инстансов, генерировать identity, поднимать SOCKS
-и API без запуска внешних бинарников. `jnet -c` пишет список инстансов с HTTP
-API в `jnet-instances.json`; отдельный `jnet sim` автоматически открывает
-live-карту, показывает трафик в байтах и список пиров (alive/dead,
-соединение) и позволяет добавлять пиров. Документация:
+и API без запуска внешних бинарников. Live-симуляция реальной сети
+запускается прямо из сценария — `jnet.sim{ listen = "127.0.0.1:7600",
+web_root = "docs/sim" }` / `jnet.sim()` или `sim = true` в декларативном
+конфиге. `jnet -c` пишет список инстансов с HTTP API в
+`jnet-instances.json`; встроенный сервер симуляции (или отдельный
+`jnet sim`/`jnet-sim`) автоматически открывает live-карту, показывает трафик
+в байтах и список пиров (alive/dead, соединение) и позволяет добавлять
+пиров. Документация:
 [`docs/guide/scenario.md`](../docs/guide/scenario.md),
 [`docs/sim/README.md`](../docs/sim/README.md).
 
@@ -71,7 +75,8 @@ jnet-attach --listen 7500 --attach-listen 7610 \
 
 `jnet tun` и `jnet stack` принимают `--config PATH` (см.
 `docs/guide/configuration.md`) и умеют поднять локальный HTTP/Unix JSON API
-без HTML-фронтенда (live-визуализация — отдельный `jnet sim`):
+без HTML-фронтенда (live-визуализация — `jnet.sim` в Lua-сценарии или
+отдельный `jnet sim`):
 
 ```sh
 jnet tun --config examples/jnet-tun.lua

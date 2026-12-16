@@ -12,7 +12,7 @@
    потоки и явные пути.
 5. [Lua-конфиг](guide/configuration.md) — поля, значения, генерация.
 6. [Lua-сценарий запуска](guide/scenario.md) — `jnet -c`, несколько
-   инстансов in-process, `instances`, SOCKS/API.
+   инстансов in-process, `instances`, SOCKS/API, `jnet.sim`.
 7. [API и метрики](guide/api.md) — HTTP/Unix API, `jnetctl`, live-симуляция.
 8. [Exit-узлы](guide/exit.md) — доступ в интернет и списки доступа.
 9. [Приватность](guide/privacy.md) — что скрыто, что видно.

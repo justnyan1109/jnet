@@ -14,10 +14,14 @@
   `JNET_BUILD_NETSTACK=ON` по умолчанию;
 - API очищен от встроенного HTML-фронтенда (`/`/`/ui` — 404, токен нужен для
   всех endpoint'ов);
-- live-симуляция `jnet sim` отделена: `jnet -c` пишет реестр
-  `jnet-instances.json`, `jnet-sim` читает его через `/api/live` и сам
-  включает live-режим; в UI добавлены добавление пира и список пиров с
-  трафиком в байтах (`B/KB/MB/GB`), состоянием соединения и alive/dead;
+- live-симуляция реальной сети запускается из Lua-сценария: `jnet.sim{...}` /
+  `jnet.sim()` и поля `sim = true` / `sim = { listen, web_root }` в
+  декларативном конфиге; сервер симуляции работает в том же процессе и
+  event loop, отдаёт статику и `GET /api/live`;
+- `jnet -c` пишет реестр `jnet-instances.json`, `jnet-sim` (отдельный процесс)
+  читает его через `/api/live` и сам включает live-режим; в UI добавлены
+  добавление пира и список пиров с трафиком в байтах (`B/KB/MB/GB`),
+  состоянием соединения и alive/dead;
 - discovery: отправка beacon'ов на subnet-broadcast интерфейсов,
   `--no-discover`/`discovery = false`, примеры на Lua;
 - `JNET_HARDENING=ON`: stack protector, FORTIFY, RELRO/NOW, NX stack,

@@ -17,6 +17,10 @@ forwarding и не попадает на ESP/MCU.
   `jnet.identity`, `jnet.instance`, `listen/connect/socks`, несколько
   инстансов в одном процессе, общий reactor/event loop, SOCKS/API/discovery;
   сценарии пишут реестр `jnet-instances.json` для live-симуляции.
+- Live-симуляция реальной сети запускается из Lua-сценария: `jnet.sim{...}` /
+  `jnet.sim()` и поля `sim = true` / `sim = { listen, web_root }` (в том числе
+  глобальный `sim = ...`); сервер симуляции работает в том же процессе и
+  event loop, отдаёт статику и `GET /api/live`.
 - Multi-netstack: один `lwip_init`, маршрутизация lwIP по source IPv6;
   `JNET_BUILD_NETSTACK=ON` по умолчанию.
 - `jnet tun`/`jnet stack --config` понимают `instances` (берут первый инстанс)

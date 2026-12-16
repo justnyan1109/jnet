@@ -43,6 +43,9 @@
 
 #define SCENARIO_MAX_NAME 64
 #define SCENARIO_MAX_FILE 512
+#define SCENARIO_SIM_MAX_CONNS 16
+#define SCENARIO_SIM_REQ_MAX 8192
+#define SCENARIO_SIM_RESP_MAX (256u * 1024u)
 
 #define IDENTITY_MT "jnet.identity"
 #define INSTANCE_MT "jnet.instance"
@@ -58,6 +61,17 @@ typedef struct identity_ud {
 typedef struct instance_ud {
     scenario_instance *inst;
 } instance_ud;
+
+typedef struct scenario_sim_conn {
+    jnet_socket fd;
+    jnet_reactor_handle handle;
+    char req[SCENARIO_SIM_REQ_MAX];
+    size_t req_len;
+    char *resp;
+    size_t resp_len;
+    size_t resp_off;
+    int replied;
+} scenario_sim_conn;
 
 struct scenario_instance {
     scenario_state *state;
@@ -95,6 +109,12 @@ struct scenario_state {
     int cli_seconds;
     jnet_time_ms last_maps;
     char instances_file[SCENARIO_MAX_FILE];
+    int sim_enabled;
+    jnet_socket sim_fd;
+    jnet_reactor_handle sim_handle;
+    uint16_t sim_port;
+    char sim_web_root[SCENARIO_MAX_FILE];
+    scenario_sim_conn sim_conns[SCENARIO_SIM_MAX_CONNS];
 };
 
 static scenario_state *g_state;
@@ -567,6 +587,7 @@ static void scenario_instance_destroy(scenario_instance *inst)
 static void scenario_state_destroy(scenario_state *st)
 {
     scenario_instance *inst = st->instances;
+    size_t i;
 
     while (inst != NULL) {
         scenario_instance *next = inst->next;
@@ -575,6 +596,28 @@ static void scenario_state_destroy(scenario_state *st)
         inst = next;
     }
     st->instances = NULL;
+    for (i = 0; i < SCENARIO_SIM_MAX_CONNS; ++i) {
+        scenario_sim_conn *conn = &st->sim_conns[i];
+
+        if (conn->fd == JNET_SOCKET_INVALID) {
+            continue;
+        }
+        if (conn->handle != 0 && st->reactor != NULL) {
+            (void)jnet_reactor_remove(st->reactor, conn->handle);
+        }
+        jnet_socket_close(conn->fd);
+        free(conn->resp);
+        memset(conn, 0, sizeof(*conn));
+        conn->fd = JNET_SOCKET_INVALID;
+    }
+    if (st->sim_handle != 0 && st->reactor != NULL) {
+        (void)jnet_reactor_remove(st->reactor, st->sim_handle);
+        st->sim_handle = 0;
+    }
+    if (st->sim_fd != JNET_SOCKET_INVALID) {
+        jnet_socket_close(st->sim_fd);
+        st->sim_fd = JNET_SOCKET_INVALID;
+    }
     jnet_io_destroy(st->io);
     jnet_reactor_destroy(st->reactor);
     st->io = NULL;
@@ -1098,11 +1141,514 @@ static void scenario_prepare_instances(scenario_state *st)
     }
 }
 
+static int sim_http_read_file(const char *path, char **out, size_t *out_len)
+{
+    FILE *f = fopen(path, "rb");
+    long len;
+    char *buf;
+
+    if (f == NULL) {
+        return 0;
+    }
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return 0;
+    }
+    len = ftell(f);
+    if (len < 0 || len > (long)SCENARIO_SIM_RESP_MAX) {
+        fclose(f);
+        return 0;
+    }
+    rewind(f);
+    buf = (char *)malloc((size_t)len + 1u);
+    if (buf == NULL) {
+        fclose(f);
+        return 0;
+    }
+    if (len != 0 && fread(buf, 1, (size_t)len, f) != (size_t)len) {
+        free(buf);
+        fclose(f);
+        return 0;
+    }
+    buf[len] = '\0';
+    fclose(f);
+    *out = buf;
+    *out_len = (size_t)len;
+    return 1;
+}
+
+static const char *sim_http_mime_type(const char *path)
+{
+    const char *dot = strrchr(path, '.');
+
+    if (dot == NULL) {
+        return "application/octet-stream";
+    }
+    if (strcmp(dot, ".html") == 0 || strcmp(dot, ".htm") == 0) {
+        return "text/html; charset=utf-8";
+    }
+    if (strcmp(dot, ".js") == 0) {
+        return "text/javascript; charset=utf-8";
+    }
+    if (strcmp(dot, ".css") == 0) {
+        return "text/css; charset=utf-8";
+    }
+    if (strcmp(dot, ".svg") == 0) {
+        return "image/svg+xml";
+    }
+    if (strcmp(dot, ".json") == 0) {
+        return "application/json; charset=utf-8";
+    }
+    if (strcmp(dot, ".png") == 0) {
+        return "image/png";
+    }
+    return "application/octet-stream";
+}
+
+static void sim_http_forget(scenario_state *st, scenario_sim_conn *conn)
+{
+    if (conn->handle != 0) {
+        (void)jnet_reactor_remove(st->reactor, conn->handle);
+    }
+    if (conn->fd != JNET_SOCKET_INVALID) {
+        jnet_socket_close(conn->fd);
+    }
+    free(conn->resp);
+    memset(conn, 0, sizeof(*conn));
+    conn->fd = JNET_SOCKET_INVALID;
+}
+
+static void sim_http_reply_raw(scenario_sim_conn *conn, int code,
+                               const char *reason, const char *type,
+                               const char *body, size_t len)
+{
+    int n;
+
+    conn->resp = (char *)malloc(SCENARIO_SIM_RESP_MAX);
+    if (conn->resp == NULL) {
+        return;
+    }
+    n = snprintf(conn->resp, SCENARIO_SIM_RESP_MAX,
+                 "HTTP/1.1 %d %s\r\n"
+                 "Content-Type: %s\r\n"
+                 "Content-Length: %zu\r\n"
+                 "Cache-Control: no-store\r\n"
+                 "Access-Control-Allow-Origin: *\r\n"
+                 "Connection: close\r\n"
+                 "\r\n",
+                 code, reason, type, len);
+    if (n < 0 || (size_t)n + len >= SCENARIO_SIM_RESP_MAX) {
+        free(conn->resp);
+        conn->resp = NULL;
+        return;
+    }
+    if (len != 0) {
+        memcpy(conn->resp + n, body, len);
+    }
+    conn->resp_len = (size_t)n + len;
+    conn->resp_off = 0;
+    conn->replied = 1;
+}
+
+static void sim_http_reply(scenario_sim_conn *conn, int code,
+                           const char *reason, const char *type,
+                           const char *body)
+{
+    sim_http_reply_raw(conn, code, reason, type, body, strlen(body));
+}
+
+static void sim_http_error(scenario_sim_conn *conn, int code,
+                           const char *reason, const char *message)
+{
+    char body[512];
+
+    snprintf(body, sizeof(body), "{\"ok\":false,\"error\":\"%s\"}", message);
+    sim_http_reply(conn, code, reason, "application/json; charset=utf-8",
+                   body);
+}
+
+static void sim_http_serve_live(scenario_state *st, scenario_sim_conn *conn)
+{
+    char *body = NULL;
+    size_t len = 0;
+
+    if (!sim_http_read_file(st->instances_file, &body, &len)) {
+        sim_http_reply(conn, 200, "OK", "application/json; charset=utf-8",
+                       "{\"ok\":true,\"version\":1,\"instances\":[]}\n");
+        return;
+    }
+    sim_http_reply_raw(conn, 200, "OK", "application/json; charset=utf-8",
+                       body, len);
+    free(body);
+}
+
+static void sim_http_serve_state(scenario_sim_conn *conn)
+{
+    sim_http_reply(
+        conn, 200, "OK", "application/json; charset=utf-8",
+        "{\"now\":0,\"speed_pct\":100,\"algo\":\"live\",\"crypto\":\"live\","
+        "\"params\":{\"tick_ms\":10,\"latency_ms\":0,\"loss_ppm\":0,"
+        "\"jitter_ms\":0,\"duplicate_ppm\":0},\"nodes\":[],\"links\":[],"
+        "\"stats\":{\"enqueued\":0,\"delivered\":0,\"dropped\":0,"
+        "\"duplicated\":0,\"queue_dropped\":0,\"parent_changes\":0,"
+        "\"lookup_started\":0,\"lookup_ok\":0,\"lookup_timeout\":0,"
+        "\"lookup_no_route\":0,\"nodes_without_parent\":0}}\n");
+}
+
+static void sim_http_serve_events(scenario_sim_conn *conn)
+{
+    sim_http_reply(conn, 200, "OK", "application/json; charset=utf-8",
+                   "{\"last\":0,\"events\":[]}\n");
+}
+
+static void sim_http_serve_static(scenario_state *st,
+                                  scenario_sim_conn *conn, const char *path)
+{
+    char clean[1024];
+    char file[1600];
+    const char *rel = path;
+    const char *query;
+    size_t rel_len;
+    char *body = NULL;
+    size_t len = 0;
+
+    query = strchr(path, '?');
+    rel_len = query != NULL ? (size_t)(query - path) : strlen(path);
+    if (rel_len == 1u && path[0] == '/') {
+        rel = "/index.html";
+        rel_len = strlen(rel);
+    }
+    if (strstr(path, "..") != NULL || rel_len >= sizeof(clean)) {
+        sim_http_error(conn, 400, "Bad Request", "bad path");
+        return;
+    }
+    memcpy(clean, rel[0] == '/' ? rel + 1 : rel,
+           rel[0] == '/' ? rel_len - 1u : rel_len);
+    clean[rel[0] == '/' ? rel_len - 1u : rel_len] = '\0';
+    snprintf(file, sizeof(file), "%s/%s", st->sim_web_root, clean);
+    if (!sim_http_read_file(file, &body, &len)) {
+        sim_http_error(conn, 404, "Not Found", "not found");
+        return;
+    }
+    sim_http_reply_raw(conn, 200, "OK", sim_http_mime_type(file), body, len);
+    free(body);
+}
+
+static void sim_http_dispatch(scenario_state *st, scenario_sim_conn *conn,
+                              const char *method, const char *path)
+{
+    if (strcmp(method, "OPTIONS") == 0) {
+        sim_http_reply(conn, 204, "No Content", "text/plain", "");
+        return;
+    }
+    if (strcmp(method, "GET") != 0) {
+        sim_http_error(conn, 405, "Method Not Allowed", "GET only");
+        return;
+    }
+    if (strcmp(path, "/api/live") == 0) {
+        sim_http_serve_live(st, conn);
+    } else if (strcmp(path, "/api/state") == 0) {
+        sim_http_serve_state(conn);
+    } else if (strcmp(path, "/api/events") == 0 ||
+               strncmp(path, "/api/events?", 12) == 0) {
+        sim_http_serve_events(conn);
+    } else if (strncmp(path, "/api/", 5) == 0) {
+        sim_http_error(conn, 404, "Not Found", "unknown endpoint");
+    } else {
+        sim_http_serve_static(st, conn, path);
+    }
+}
+
+static void sim_http_conn_read(scenario_state *st, scenario_sim_conn *conn)
+{
+    for (;;) {
+        size_t got = 0;
+        jnet_status status;
+        char *end;
+
+        if (conn->req_len >= sizeof(conn->req) - 1u) {
+            sim_http_error(conn, 413, "Payload Too Large",
+                           "request too large");
+            (void)jnet_reactor_update(st->reactor, conn->handle,
+                                      JNET_REACTOR_WRITE);
+            return;
+        }
+        status = jnet_socket_read(conn->fd, conn->req + conn->req_len,
+                                  sizeof(conn->req) - 1u - conn->req_len,
+                                  &got);
+        if (status == JNET_ERR_AGAIN) {
+            return;
+        }
+        if (status != JNET_OK || got == 0) {
+            sim_http_forget(st, conn);
+            return;
+        }
+        conn->req_len += got;
+        conn->req[conn->req_len] = '\0';
+        end = strstr(conn->req, "\r\n\r\n");
+        if (end == NULL) {
+            continue;
+        }
+        {
+            const char *a = strchr(conn->req, ' ');
+            const char *b = a != NULL ? strchr(a + 1, ' ') : NULL;
+            char method[16];
+            char path[512];
+            size_t len;
+
+            if (a == NULL || b == NULL) {
+                sim_http_error(conn, 400, "Bad Request", "bad request");
+            } else {
+                len = (size_t)(a - conn->req);
+                if (len == 0 || len >= sizeof(method)) {
+                    sim_http_error(conn, 400, "Bad Request", "bad method");
+                } else {
+                    memcpy(method, conn->req, len);
+                    method[len] = '\0';
+                    len = (size_t)(b - (a + 1));
+                    if (len == 0 || len >= sizeof(path)) {
+                        sim_http_error(conn, 400, "Bad Request",
+                                       "bad path");
+                    } else {
+                        memcpy(path, a + 1, len);
+                        path[len] = '\0';
+                        sim_http_dispatch(st, conn, method, path);
+                    }
+                }
+            }
+        }
+        (void)jnet_reactor_update(st->reactor, conn->handle,
+                                  JNET_REACTOR_WRITE);
+        return;
+    }
+}
+
+static void sim_http_conn_event(void *ctx, jnet_reactor_handle handle,
+                                int events)
+{
+    scenario_state *st = (scenario_state *)ctx;
+    scenario_sim_conn *conn = NULL;
+    size_t i;
+
+    (void)handle;
+    for (i = 0; i < SCENARIO_SIM_MAX_CONNS; ++i) {
+        if (st->sim_conns[i].fd != JNET_SOCKET_INVALID &&
+            st->sim_conns[i].handle == handle) {
+            conn = &st->sim_conns[i];
+            break;
+        }
+    }
+    if (conn == NULL) {
+        return;
+    }
+    if (events & JNET_REACTOR_ERROR) {
+        sim_http_forget(st, conn);
+        return;
+    }
+    if ((events & JNET_REACTOR_READ) && !conn->replied) {
+        sim_http_conn_read(st, conn);
+        if (conn->fd == JNET_SOCKET_INVALID) {
+            return;
+        }
+    }
+    if (conn->replied &&
+        ((events & JNET_REACTOR_WRITE) || conn->resp_off < conn->resp_len)) {
+        while (conn->resp_off < conn->resp_len) {
+            size_t written = 0;
+            jnet_status status = jnet_socket_write(
+                conn->fd, conn->resp + conn->resp_off,
+                conn->resp_len - conn->resp_off, &written);
+
+            if (status == JNET_ERR_AGAIN) {
+                return;
+            }
+            if (status != JNET_OK || written == 0) {
+                sim_http_forget(st, conn);
+                return;
+            }
+            conn->resp_off += written;
+        }
+        sim_http_forget(st, conn);
+    }
+}
+
+static void sim_http_accept(scenario_state *st)
+{
+    for (;;) {
+        jnet_socket client = JNET_SOCKET_INVALID;
+        scenario_sim_conn *slot = NULL;
+        size_t i;
+
+        if (jnet_socket_accept(st->sim_fd, &client) != JNET_OK) {
+            return;
+        }
+        if (jnet_socket_set_nonblock(client, 1) != JNET_OK) {
+            jnet_socket_close(client);
+            continue;
+        }
+        for (i = 0; i < SCENARIO_SIM_MAX_CONNS; ++i) {
+            if (st->sim_conns[i].fd == JNET_SOCKET_INVALID) {
+                slot = &st->sim_conns[i];
+                break;
+            }
+        }
+        if (slot == NULL) {
+            jnet_socket_close(client);
+            continue;
+        }
+        memset(slot, 0, sizeof(*slot));
+        slot->fd = client;
+        if (jnet_reactor_add(st->reactor, client, JNET_REACTOR_READ,
+                             sim_http_conn_event, st, &slot->handle) !=
+            JNET_OK) {
+            jnet_socket_close(client);
+            slot->fd = JNET_SOCKET_INVALID;
+        }
+    }
+}
+
+static void sim_http_listener_event(void *ctx, jnet_reactor_handle handle,
+                                    int events)
+{
+    scenario_state *st = (scenario_state *)ctx;
+
+    (void)handle;
+    if (events & JNET_REACTOR_ERROR) {
+        return;
+    }
+    if (events & JNET_REACTOR_READ) {
+        sim_http_accept(st);
+    }
+}
+
+static int scenario_start_sim(scenario_state *st, const char *listen,
+                              const char *web_root, char *err,
+                              size_t err_cap)
+{
+    char host[128] = "127.0.0.1";
+    uint16_t port = 7600;
+    uint16_t bound = 0;
+    jnet_socket fd;
+    jnet_reactor_handle handle = 0;
+    jnet_status status;
+    size_t i;
+
+    if (st->sim_enabled) {
+        snprintf(err, err_cap, "jnet.sim: simulation already started");
+        return 0;
+    }
+    if (listen != NULL && listen[0] != '\0') {
+        if (!jnet_json_parse_endpoint(listen, host, sizeof(host), &port) ||
+            port == 0) {
+            snprintf(err, err_cap, "jnet.sim: bad listen endpoint");
+            return 0;
+        }
+        if (strcmp(host, "127.0.0.1") != 0 &&
+            strcmp(host, "localhost") != 0 &&
+            strcmp(host, "::1") != 0) {
+            snprintf(err, err_cap, "jnet.sim: loopback listen only");
+            return 0;
+        }
+    }
+    snprintf(st->sim_web_root, sizeof(st->sim_web_root), "%s",
+             web_root != NULL && web_root[0] != '\0' ? web_root
+                                                      : "docs/sim");
+    fd = jnet_socket_create_tcp();
+    if (fd == JNET_SOCKET_INVALID) {
+        snprintf(err, err_cap, "jnet.sim: socket create failed");
+        return 0;
+    }
+    (void)jnet_socket_set_reuseaddr(fd, 1);
+    (void)jnet_socket_set_nonblock(fd, 1);
+    status = jnet_socket_bind_loopback(fd, port, &bound);
+    if (status == JNET_OK) {
+        status = jnet_socket_listen(fd, 16);
+    }
+    if (status == JNET_OK) {
+        status = jnet_reactor_add(st->reactor, fd, JNET_REACTOR_READ,
+                                  sim_http_listener_event, st, &handle);
+    }
+    if (status != JNET_OK) {
+        jnet_socket_close(fd);
+        snprintf(err, err_cap, "jnet.sim: listen on %s:%u failed",
+                 host, (unsigned)port);
+        return 0;
+    }
+    for (i = 0; i < SCENARIO_SIM_MAX_CONNS; ++i) {
+        st->sim_conns[i].fd = JNET_SOCKET_INVALID;
+    }
+    st->sim_fd = fd;
+    st->sim_handle = handle;
+    st->sim_port = bound;
+    st->sim_enabled = 1;
+    printf("[sim] live simulation http://127.0.0.1:%u (web_root=%s)\n",
+           (unsigned)bound, st->sim_web_root);
+    fflush(stdout);
+    return 1;
+}
+
+static int scenario_apply_sim_value(lua_State *L, int idx)
+{
+    scenario_state *st = g_state;
+    char listen[128] = "127.0.0.1:7600";
+    char web_root[SCENARIO_MAX_FILE] = "docs/sim";
+    char err[256];
+
+    idx = lua_absindex(L, idx);
+    if (lua_isnil(L, idx)) {
+        return 1;
+    }
+    if (lua_isboolean(L, idx)) {
+        if (!lua_toboolean(L, idx)) {
+            return 1;
+        }
+    } else if (lua_istable(L, idx)) {
+        int enabled = opt_bool(L, idx, "enabled", 1);
+
+        if (!enabled) {
+            return 1;
+        }
+        (void)opt_string(L, idx, "listen", listen, sizeof(listen));
+        (void)opt_string(L, idx, "web_root", web_root, sizeof(web_root));
+    } else {
+        return luaL_error(L, "jnet.sim: expected boolean or table");
+    }
+    if (!scenario_start_sim(st, listen, web_root, err, sizeof(err))) {
+        return luaL_error(L, "%s", err);
+    }
+    return 1;
+}
+
+static int l_sim(lua_State *L)
+{
+    if (lua_isnoneornil(L, 1) ||
+        (lua_isboolean(L, 1) && lua_toboolean(L, 1))) {
+        char err[256];
+
+        if (!scenario_start_sim(g_state, "127.0.0.1:7600", "docs/sim", err,
+                                sizeof(err))) {
+            return luaL_error(L, "%s", err);
+        }
+        lua_pushinteger(L, g_state->sim_port);
+        return 1;
+    }
+    if (lua_isboolean(L, 1) && !lua_toboolean(L, 1)) {
+        lua_pushinteger(L, 0);
+        return 1;
+    }
+    if (!lua_istable(L, 1)) {
+        return luaL_error(L, "jnet.sim: options must be a table");
+    }
+    (void)scenario_apply_sim_value(L, 1);
+    lua_pushinteger(L, g_state->sim_port);
+    return 1;
+}
+
 static void scenario_run_loop(scenario_state *st, int seconds)
 {
     jnet_time_ms start = scenario_now_ms();
 
-    if (st->instance_count == 0) {
+    if (st->instance_count == 0 && !st->sim_enabled) {
         return;
     }
     st->last_maps = 0;
@@ -1241,6 +1787,8 @@ static void scenario_register_lua(lua_State *L)
     lua_setfield(L, -2, "env");
     lua_pushcfunction(L, l_run);
     lua_setfield(L, -2, "run");
+    lua_pushcfunction(L, l_sim);
+    lua_setfield(L, -2, "sim");
     lua_pushstring(L, JNET_VERSION);
     lua_setfield(L, -2, "version");
     lua_setglobal(L, "jnet");
@@ -1313,6 +1861,11 @@ static int scenario_create_declarative(lua_State *L, int table)
     if (seconds >= 0) {
         g_state->default_seconds = seconds;
     }
+    lua_getfield(L, t, "sim");
+    if (!lua_isnil(L, -1) && !g_state->sim_enabled) {
+        (void)scenario_apply_sim_value(L, lua_gettop(L));
+    }
+    lua_pop(L, 1);
     lua_getfield(L, t, "instances");
     if (lua_istable(L, -1)) {
         (void)scenario_create_instances_table(L, lua_gettop(L));
@@ -1334,6 +1887,11 @@ static int scenario_create_declarative(lua_State *L, int table)
  */
 static void scenario_load_global_instances(lua_State *L)
 {
+    lua_getglobal(L, "sim");
+    if (!lua_isnil(L, -1) && !g_state->sim_enabled) {
+        (void)scenario_apply_sim_value(L, lua_gettop(L));
+    }
+    lua_pop(L, 1);
     lua_getglobal(L, "seconds");
     if (lua_isinteger(L, -1)) {
         lua_Integer value = lua_tointeger(L, -1);
@@ -1389,6 +1947,10 @@ int jnet_scenario_run(int argc, char **argv)
     int i;
 
     memset(&st, 0, sizeof(st));
+    st.sim_fd = JNET_SOCKET_INVALID;
+    for (i = 0; i < SCENARIO_SIM_MAX_CONNS; ++i) {
+        st.sim_conns[i].fd = JNET_SOCKET_INVALID;
+    }
     env_file = getenv("JNET_INSTANCES_FILE");
     snprintf(st.instances_file, sizeof(st.instances_file), "%s",
              env_file != NULL && env_file[0] != '\0'
@@ -1469,7 +2031,7 @@ int jnet_scenario_run(int argc, char **argv)
     st.L = NULL;
     g_state = NULL;
 
-    if (!st.ran && st.instance_count > 0) {
+    if (!st.ran && (st.instance_count > 0 || st.sim_enabled)) {
         int seconds = st.have_cli_seconds ? st.cli_seconds
                                           : st.default_seconds;
 

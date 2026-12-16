@@ -147,8 +147,15 @@ jnet tun --config examples/jnet-access.lua
 jnet -c examples/jnet-scenario.lua --seconds 30
 ```
 
-Сценарий пишет список инстансов с HTTP API в `jnet-instances.json`; отдельный
-процесс live-симуляции автоматически его подхватывает:
+Сценарий пишет список инстансов с HTTP API в `jnet-instances.json`, а
+live-симуляцию можно поднять прямо из Lua-сценария:
+
+```lua
+jnet.sim{ listen = "127.0.0.1:7600", web_root = "docs/sim" }
+-- или декларативно: return { sim = true, instances = { ... } }
+```
+
+Либо отдельным процессом — он также автоматически подхватывает реестр:
 
 ```sh
 jnet sim --web-root docs/sim

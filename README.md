@@ -168,8 +168,10 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
 curl -s http://127.0.0.1:7600/v1/status
 ```
 
-Live-визуализация запускается отдельно: `jnet sim` (или `jnet-sim`) и
-открыть `http://127.0.0.1:7600`; список инстансов из `jnet -c config.lua`
+Live-симуляция реальной сети запускается из Lua-сценария: `jnet.sim{ listen =
+"127.0.0.1:7600", web_root = "docs/sim" }` или `sim = true` в декларативном
+конфиге (либо отдельным `jnet sim` / `jnet-sim`) и открыть
+`http://127.0.0.1:7600`; список инстансов из `jnet -c config.lua`
 подхватывается автоматически через `jnet-instances.json`.
 
 Конфиг и сценарий запуска в Lua:

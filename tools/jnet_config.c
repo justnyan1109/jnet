@@ -1570,6 +1570,11 @@ void jnet_tool_config_write_default(FILE *out)
           "-- блок под другим именем и поменяйте identity/listen/socks/api.\n"
           "return {\n"
           "  seconds = 0, -- 0..31536000; 0 = до остановки процесса\n"
+          "  -- Live-симуляция реальной сети в этом же процессе (jnet -c):\n"
+          "  -- true — слушать 127.0.0.1:7600, статика из docs/sim;\n"
+          "  -- или таблица { listen = \"127.0.0.1:7600\", web_root = \"docs/sim\" }.\n"
+          "  -- В императивном сценарии: jnet.sim{...} или jnet.sim().\n"
+          "  sim = false,\n"
           "  instances = {\n"
           "    node1 = {\n",
           out);
@@ -1764,6 +1769,6 @@ void jnet_tool_config_write_default(FILE *out)
           "-- Можно использовать именованные instances (как выше) или массив\n"
           "-- `instances = { { ... }, { ... } }`; также поддерживаются глобальные\n"
           "-- присваивания `instances = { a = {...}, b = {...} }` или `a = {...}`,\n"
-          "-- либо императивный API jnet.identity/jnet.instance/jnet.run.\n",
+          "-- либо императивный API jnet.identity/jnet.instance/jnet.sim/jnet.run.\n",
           out);
 }

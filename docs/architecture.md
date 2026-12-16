@@ -162,7 +162,8 @@ Windows — IOCP. Есть readiness-fallback.
 - `jnet tun` — обычный TUN-узел;
 - `jnet stack` — userspace TCP/IP и SOCKS5 без root;
 - `jnet -c config.lua` — in-process Lua-сценарий: несколько инстансов
-  (node/netstack/SOCKS/API/discovery) через `libjnet`;
+  (node/netstack/SOCKS/API/discovery) через `libjnet`, опционально встроенная
+  live-симуляция (`jnet.sim{...}` / `sim = true`);
 - `jnet-sim` (`jnet sim`) — отдельная интерактивная/live-симуляция;
 - `jnet-socks` — старый SOCKS-путь.
 

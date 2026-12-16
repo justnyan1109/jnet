@@ -2,6 +2,10 @@
 -- Identities are generated on first run and saved next to the current dir.
 -- Use `classic = true` (or JNET_CRYPTO=classic) if ML-DSA-65 is unavailable.
 
+-- Start live simulation of these real nodes in the same process:
+-- open http://127.0.0.1:7600 while the scenario is running.
+jnet.sim{ listen = "127.0.0.1:7600", web_root = "docs/sim" }
+
 local a = jnet.instance{
   name = "a",
   identity = "scenario-a.id",

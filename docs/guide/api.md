@@ -70,18 +70,34 @@ curl -s -H 'Authorization: Bearer secret' \
 
 ## Live-симуляция `jnet-sim`
 
-Live-режим запускается отдельным процессом (`jnet sim` / `jnet-sim`), а не
-инстансами API. При запуске сценария `jnet -c config.lua` список инстансов
-с HTTP API автоматически пишется в `jnet-instances.json` (путь меняется
-`--instances-file PATH` или `JNET_INSTANCES_FILE`). `jnet-sim` читает этот
-список через `GET /api/live` и сам включает live-режим со всеми инстансами
-(их именами и токенами), без ручного ввода URL:
+Live-режим обслуживается отдельным HTTP-сервером, а не эндпоинтами API
+инстансов. Его можно поднять прямо из Lua-сценария `jnet -c` через
+`jnet.sim{...}` / `jnet.sim()` или полем `sim` в декларативном конфиге —
+тогда он работает в том же процессе и event loop:
+
+```lua
+-- scenario.lua
+jnet.sim{ listen = "127.0.0.1:7600", web_root = "docs/sim" }
+local a = jnet.instance{ name = "a", api = { http = "127.0.0.1:7615" }, ... }
+```
+
+Либо отдельным процессом (`jnet sim` / `jnet-sim`). При запуске сценария
+`jnet -c config.lua` список инстансов с HTTP API автоматически пишется в
+`jnet-instances.json` (путь меняется `--instances-file PATH` или
+`JNET_INSTANCES_FILE`). И встроенный сервер, и отдельный `jnet-sim` читают
+этот список через `GET /api/live` и сами включают live-режим со всеми
+инстансами (их именами и токенами), без ручного ввода URL:
 
 ```sh
-jnet -c examples/jnet-scenario.lua
-jnet sim --web-root docs/sim
+jnet -c examples/jnet-scenario.lua --seconds 0
+# если sim не включён в сценарии — рядом запустить:
+# jnet sim --web-root docs/sim
 # открыть http://127.0.0.1:7600
 ```
+
+В сценарии поле `sim` может быть `true` (loopback `127.0.0.1:7600`, статика
+из `docs/sim`) или таблицей `{ listen = "host:port", web_root = "dir" }`;
+подробности — в [scenario.md](scenario.md).
 
 Ручной режим по-прежнему доступен через query-параметр:
 
@@ -304,4 +320,5 @@ print(api.peers())
 Файл: [`../../bindings/python/jnet_api.py`](../../bindings/python/jnet_api.py).
 
 API отдаёт только JSON/метрики и команды; HTML-фронтенда (`jnet Access`) в
-нём нет. Для браузерной карты используйте отдельный `jnet-sim`.
+нём нет. Для браузерной карты используйте `jnet.sim{...}` в Lua-сценарии или
+отдельный `jnet-sim`.
