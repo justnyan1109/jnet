@@ -1,4 +1,31 @@
-# План 0.4: стабилизация, публичные пиры и Lua-эксперимент
+# План 0.4: стабилизация, публичные пиры и Lua-конфиг/сценарии
+
+## Статус 2026-12-16
+
+Сделано и смержено в `main`:
+
+- вендорен Lua 5.4.7; Lua-конфиг вместо JSON (песочница, `jnet.env`, лимит
+  инструкций, BOM);
+- `jnet config gen` / `jnet -genconf` генерирует аннотированный Lua-конфиг в
+  формате `return { instances = { node1 = { ... } } }` (поддержаны map,
+  массив, глобальные `a = {...}`/`instances = {...}`);
+- `jnet -c config.lua [--seconds N]` — in-process сценарий через `libjnet`:
+  `jnet.identity`, `jnet.instance`, методы `listen/connect/socks`, несколько
+  инстансов в одном процессе, общий event loop, SOCKS/API/discovery;
+- multi-netstack: один `lwip_init`, маршрутизация по source IPv6;
+- утилита `jnet` сама разбирает `instances` (первый инстанс) для
+  `jnet tun/stack --config`.
+
+Отклонено/убрано: отдельный `jnet-lua`-лаунчер и Lua-модули `rules/doctor`
+(высокоуровневые правила и запуск демонов остаются в C/CLI; Lua — конфиг и
+сценарий через libjnet).
+
+Дальше (актуальный порядок): P0-фиксы (`jnet config check --strict`,
+unknown-field warnings, `jnet_runtime`, `jnet grant` + e2e `jnet → LAN`),
+discovery v2, публичные пиры (`jnet-public-peers` + `src/peers`), затем
+opt-in Lua-хуки/плагины поверх C API без per-packet Lua.
+
+---
 
 План после ревизии проекта 2026-12-15. Делим работу на две части:
 
