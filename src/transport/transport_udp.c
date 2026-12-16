@@ -1638,6 +1638,25 @@ static int udp_conn_reconnecting(const jnet_transport_conn *conn)
     return state->outbound;
 }
 
+static jnet_status udp_conn_remote_addr(const jnet_transport_conn *conn,
+                                        char *ip, size_t ip_cap,
+                                        uint16_t *port)
+{
+    const udp_conn *state;
+
+    if (conn == NULL || conn->state == NULL || ip == NULL || ip_cap == 0 ||
+        port == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    state = (const udp_conn *)conn->state;
+    if (state->host[0] == '\0' || state->port == 0) {
+        return JNET_ERR_NOT_FOUND;
+    }
+    snprintf(ip, ip_cap, "%s", state->host);
+    *port = state->port;
+    return JNET_OK;
+}
+
 static const jnet_transport_ops udp_ops = {
     "udp",
     JNET_TRANSPORT_ABI_VERSION,
@@ -1655,7 +1674,8 @@ static const jnet_transport_ops udp_ops = {
     udp_conn_epoch,
     udp_conn_peer_key,
     udp_conn_stats,
-    udp_conn_reconnecting
+    udp_conn_reconnecting,
+    udp_conn_remote_addr
 };
 
 const jnet_transport_ops *jnet_transport_udp(void)

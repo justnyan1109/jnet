@@ -676,6 +676,10 @@ typedef struct jnet_node_peer_stats {
     jnet_time_ms last_rx_ms;
     jnet_transport_kind transport;
     jnet_transport_stats transport_stats;
+    /* Direct transport endpoint: numeric remote IP/port and direction. */
+    int inbound;
+    uint16_t remote_port;
+    char remote_ip[46];
 } jnet_node_peer_stats;
 
 /* Enumerate per-peer counters in the same order as jnet_node_list_peers().

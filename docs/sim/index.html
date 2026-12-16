@@ -179,6 +179,7 @@
   .node-dot.dead { background: var(--red); box-shadow: 0 0 8px rgba(255,107,138,.7); }
   .peer-meta, .peer-traffic { margin-top: 3px; color: var(--muted); font-family: var(--mono); font-size: 10px; }
   .peer-addr { margin-top: 3px; color: var(--cyan); font-family: var(--mono); font-size: 10px; overflow-wrap: anywhere; }
+  .peer-endpoint { margin-top: 3px; color: var(--text); font-family: var(--mono); font-size: 10px; overflow-wrap: anywhere; }
   .peer-traffic { color: var(--text); }
   .v6line { color: var(--cyan); }
   .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; }
@@ -503,6 +504,12 @@
   }
 
   const hexShort = (id) => (id || "").slice(0, 8);
+  function fmtEndpoint(p) {
+    if (!p || !p.remote_ip || !p.remote_port) return "—";
+    const ip = String(p.remote_ip).includes(":")
+      ? "[" + p.remote_ip + "]" : p.remote_ip;
+    return (p.inbound ? "← in " : "→ out ") + ip + ":" + p.remote_port;
+  }
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const lerp = (a, b, t) => a + (b - a) * t;
   const fmtPct = (ppm) => (ppm / 10000).toFixed(1) + "%";
@@ -815,6 +822,9 @@
       const addr = document.createElement("div");
       addr.className = "peer-addr";
       addr.textContent = p.ipv6 || "ipv6: —";
+      const endpoint = document.createElement("div");
+      endpoint.className = "peer-endpoint";
+      endpoint.textContent = `endpoint ${fmtEndpoint(p)}`;
       const meta = document.createElement("div");
       meta.className = "peer-meta";
       meta.textContent = `link ${p.link} · ${p.up ? "up" : "down"} · ` +
@@ -824,7 +834,7 @@
       traffic.className = "peer-traffic";
       traffic.textContent = `↑ ${fmtBytes(p.bytes_sent)}   ` +
         `↓ ${fmtBytes(p.bytes_received)}`;
-      row.append(head, addr, meta, traffic);
+      row.append(head, addr, endpoint, meta, traffic);
       box.appendChild(row);
     }
   }
@@ -1314,11 +1324,16 @@
     const v6line = document.createElement("div");
     v6line.className = "idline v6line";
     v6line.textContent = node.ipv6 || "ipv6: —";
+    const direct = state.live
+      ? (state.livePeers || []).find((p) => p.id === node.id) : null;
+    const endpointLine = direct
+      ? `<span>endpoint</span><b>${fmtEndpoint(direct)}</b>` : "";
     const kv = document.createElement("div");
     kv.className = "kv";
     kv.innerHTML = `<span>parent</span><b>${node.parent >= 0 ? "#" + node.parent : "root / none"}</b>
       <span>links</span><b>${degree}</b>
-      <span>role</span><b>${isRoot ? "root" : degree > 3 ? "backbone" : degree > 1 ? "relay" : "leaf"}</b>`;
+      <span>role</span><b>${isRoot ? "root" : degree > 3 ? "backbone" : degree > 1 ? "relay" : "leaf"}</b>
+      ${endpointLine}`;
     if (isRoot) {
       const badge = document.createElement("span");
       badge.className = "root-badge";

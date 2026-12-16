@@ -421,7 +421,14 @@ int main(void)
         CHECK(st.last_rx_ms != 0);
         CHECK(st.rtt_ms > 0);
         CHECK(st.epoch == 0); /* no rekey has run yet */
+        CHECK(st.inbound == 1);
+        CHECK(strcmp(st.remote_ip, "127.0.0.1") == 0);
+        CHECK(st.remote_port != 0);
         CHECK(jnet_node_peer_stats_get(node_a, 1, &st) == JNET_ERR_NOT_FOUND);
+        CHECK(jnet_node_peer_stats_get(node_b, 0, &st) == JNET_OK);
+        CHECK(st.inbound == 0);
+        CHECK(strcmp(st.remote_ip, "127.0.0.1") == 0);
+        CHECK(st.remote_port == port);
     }
 
     {

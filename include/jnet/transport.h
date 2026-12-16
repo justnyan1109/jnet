@@ -16,7 +16,7 @@
 extern "C" {
 #endif
 
-#define JNET_TRANSPORT_ABI_VERSION 5u
+#define JNET_TRANSPORT_ABI_VERSION 6u
 
 typedef struct jnet_transport_conn jnet_transport_conn;
 typedef struct jnet_transport_listener jnet_transport_listener;
@@ -131,6 +131,9 @@ struct jnet_transport_ops {
                        jnet_transport_stats *out);
     /* 1 when the handle stays alive and reconnects after a close. */
     int (*conn_reconnecting)(const jnet_transport_conn *conn);
+    /* Optional: numeric remote IP and port of the current connection. */
+    jnet_status (*conn_remote_addr)(const jnet_transport_conn *conn,
+                                    char *ip, size_t ip_cap, uint16_t *port);
 };
 
 JNET_API const jnet_transport_ops *jnet_transport_tcp(void);
@@ -178,6 +181,9 @@ JNET_API jnet_status jnet_transport_peer_key(const jnet_transport_conn *conn,
 JNET_API void jnet_transport_get_stats(const jnet_transport_conn *conn,
                                        jnet_transport_stats *out);
 JNET_API int jnet_transport_is_reconnecting(const jnet_transport_conn *conn);
+JNET_API jnet_status jnet_transport_remote_addr(const jnet_transport_conn *conn,
+                                                char *ip, size_t ip_cap,
+                                                uint16_t *port);
 
 #ifdef __cplusplus
 }

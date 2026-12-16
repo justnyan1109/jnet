@@ -354,6 +354,43 @@ jnet_status jnet_socket_accept(jnet_socket listener, jnet_socket *accepted)
     return JNET_OK;
 }
 
+jnet_status jnet_socket_remote_addr(jnet_socket socket_fd, char *ip,
+                                    size_t ip_cap, uint16_t *port)
+{
+    struct sockaddr_storage addr;
+    jnet_socklen_t len = sizeof(addr);
+
+    if (ip == NULL || ip_cap < 2u || port == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    memset(&addr, 0, sizeof(addr));
+    if (getpeername(JNET_OS_SOCKET(socket_fd), (struct sockaddr *)&addr,
+                    &len) != 0) {
+        return JNET_ERR_IO;
+    }
+    if (addr.ss_family == AF_INET) {
+        struct sockaddr_in *in = (struct sockaddr_in *)&addr;
+
+        if (inet_ntop(AF_INET, &in->sin_addr, ip,
+                      (socklen_t)ip_cap) == NULL) {
+            return JNET_ERR_IO;
+        }
+        *port = ntohs(in->sin_port);
+        return JNET_OK;
+    }
+    if (addr.ss_family == AF_INET6) {
+        struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)&addr;
+
+        if (inet_ntop(AF_INET6, &in6->sin6_addr, ip,
+                      (socklen_t)ip_cap) == NULL) {
+            return JNET_ERR_IO;
+        }
+        *port = ntohs(in6->sin6_port);
+        return JNET_OK;
+    }
+    return JNET_ERR_UNSUPPORTED;
+}
+
 jnet_status jnet_socket_read(jnet_socket socket_fd, void *data, size_t cap,
                              size_t *len)
 {

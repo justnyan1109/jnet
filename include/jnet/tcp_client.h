@@ -50,6 +50,11 @@ JNET_API uint16_t jnet_tcp_client_epoch(const jnet_tcp_client *client);
 JNET_API jnet_status jnet_tcp_client_peer_key(const jnet_tcp_client *client,
                                               uint8_t *sig_pk, size_t *sig_len,
                                               uint8_t *pq_pk, size_t *pq_len);
+/* Numeric remote address of the active connection, or the configured host
+ * and port while reconnecting. */
+JNET_API jnet_status jnet_tcp_client_remote_addr(const jnet_tcp_client *client,
+                                                 char *ip, size_t ip_cap,
+                                                 uint16_t *port);
 
 #ifdef __cplusplus
 }

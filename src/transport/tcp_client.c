@@ -1,5 +1,6 @@
 #include "jnet/tcp_client.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -395,4 +396,27 @@ jnet_status jnet_tcp_client_peer_key(const jnet_tcp_client *client,
     }
     return jnet_tcp_conn_peer_key(client->conn, sig_pk, sig_len, pq_pk,
                                   pq_len);
+}
+
+jnet_status jnet_tcp_client_remote_addr(const jnet_tcp_client *client,
+                                        char *ip, size_t ip_cap,
+                                        uint16_t *port)
+{
+    if (client == NULL || ip == NULL || ip_cap == 0 || port == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    if (client->conn != NULL) {
+        jnet_status status = jnet_tcp_conn_remote_addr(client->conn, ip,
+                                                       ip_cap, port);
+
+        if (status == JNET_OK) {
+            return status;
+        }
+    }
+    if (client->host[0] == '\0' || client->cfg.port == 0) {
+        return JNET_ERR_NOT_FOUND;
+    }
+    snprintf(ip, ip_cap, "%s", client->host);
+    *port = client->cfg.port;
+    return JNET_OK;
 }

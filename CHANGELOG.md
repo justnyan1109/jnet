@@ -23,7 +23,9 @@
   добавление пира и список пиров с трафиком в байтах (`B/KB/MB/GB`),
   состоянием соединения и alive/dead; в live-UI показываются IPv6-адреса
   своего узла, узлов карты и пиров, а alive/dead считается по состоянию
-  линка (`up`), а не по абсолютной метке `last_rx_ms`;
+  линка (`up`), а не по абсолютной метке `last_rx_ms`; `/v1/peers` отдаёт
+  `remote_ip`/`remote_port`/`inbound` реального endpoint прямого соединения
+  (и live-UI показывает его в списке пиров и inspector);
 - discovery: отправка beacon'ов на subnet-broadcast интерфейсов,
   `--no-discover`/`discovery = false`, примеры на Lua;
 - `JNET_HARDENING=ON`: stack protector, FORTIFY, RELRO/NOW, NX stack,

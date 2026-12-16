@@ -1819,6 +1819,46 @@ static int quic_conn_reconnecting(const jnet_transport_conn *pub)
     return conn != NULL && conn->outbound;
 }
 
+static jnet_status quic_conn_remote_addr(const jnet_transport_conn *pub,
+                                         char *ip, size_t ip_cap,
+                                         uint16_t *port)
+{
+    const quic_conn *conn;
+
+    if (pub == NULL || pub->state == NULL || ip == NULL || ip_cap == 0 ||
+        port == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    conn = (const quic_conn *)pub->state;
+    if (conn->remote_addr.ss_family == AF_INET) {
+        const struct sockaddr_in *in =
+            (const struct sockaddr_in *)&conn->remote_addr;
+
+        if (inet_ntop(AF_INET, &in->sin_addr, ip, (socklen_t)ip_cap) == NULL) {
+            return JNET_ERR_IO;
+        }
+        *port = ntohs(in->sin_port);
+        return JNET_OK;
+    }
+    if (conn->remote_addr.ss_family == AF_INET6) {
+        const struct sockaddr_in6 *in6 =
+            (const struct sockaddr_in6 *)&conn->remote_addr;
+
+        if (inet_ntop(AF_INET6, &in6->sin6_addr, ip,
+                      (socklen_t)ip_cap) == NULL) {
+            return JNET_ERR_IO;
+        }
+        *port = ntohs(in6->sin6_port);
+        return JNET_OK;
+    }
+    if (conn->host[0] != '\0' && conn->port != 0) {
+        snprintf(ip, ip_cap, "%s", conn->host);
+        *port = conn->port;
+        return JNET_OK;
+    }
+    return JNET_ERR_NOT_FOUND;
+}
+
 static void quic_conn_destroy_public(jnet_transport_conn *pub)
 {
     if (pub != NULL && pub->state != NULL) {
@@ -1844,6 +1884,7 @@ static const jnet_transport_ops quic_ops = {
     quic_conn_peer_key,
     quic_conn_stats,
     quic_conn_reconnecting,
+    quic_conn_remote_addr,
 };
 
 const jnet_transport_ops *jnet_transport_quic_ops(void)

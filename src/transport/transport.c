@@ -237,3 +237,17 @@ int jnet_transport_is_reconnecting(const jnet_transport_conn *conn)
     }
     return conn->ops->conn_reconnecting(conn);
 }
+
+jnet_status jnet_transport_remote_addr(const jnet_transport_conn *conn,
+                                       char *ip, size_t ip_cap,
+                                       uint16_t *port)
+{
+    if (conn == NULL || conn->ops == NULL || ip == NULL || ip_cap == 0 ||
+        port == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    if (conn->ops->conn_remote_addr == NULL) {
+        return JNET_ERR_UNSUPPORTED;
+    }
+    return conn->ops->conn_remote_addr(conn, ip, ip_cap, port);
+}

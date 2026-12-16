@@ -612,9 +612,21 @@ jnet_status jnet_node_peer_stats_get(const jnet_node *node, size_t index,
         out->rtt_ms = link->rtt_ms;
         out->last_rx_ms = link->last_rx_ms;
         out->transport = link->transport;
+        out->inbound = link->outbound ? 0 : 1;
         if (link->conn != NULL) {
             out->epoch = jnet_transport_epoch(link->conn);
             jnet_transport_get_stats(link->conn, &out->transport_stats);
+            if (jnet_transport_remote_addr(link->conn, out->remote_ip,
+                                           sizeof(out->remote_ip),
+                                           &out->remote_port) != JNET_OK) {
+                out->remote_ip[0] = '\0';
+                out->remote_port = 0;
+            }
+        }
+        if (out->remote_ip[0] == '\0' && link->host[0] != '\0') {
+            snprintf(out->remote_ip, sizeof(out->remote_ip), "%s",
+                     link->host);
+            out->remote_port = link->port;
         }
         return JNET_OK;
     }

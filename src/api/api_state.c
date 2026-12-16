@@ -89,6 +89,8 @@ static int api_peers(const jnet_api *api, char *body, size_t cap)
         if (!api_append(body, cap, &used,
                         "%s{\"id\":\"%s\",\"ipv6\":\"%s\",\"link\":%u,\"up\":%s,"
                         "\"epoch\":%u,\"transport\":\"%s\","
+                        "\"remote_ip\":\"%s\",\"remote_port\":%u,"
+                        "\"inbound\":%s,"
                         "\"bytes_sent\":%llu,\"bytes_received\":%llu,"
                         "\"rtt_ms\":%u,\"last_rx_ms\":%u,"
                         "\"datagrams_sent\":%llu,"
@@ -98,7 +100,9 @@ static int api_peers(const jnet_api *api, char *body, size_t cap)
                         "\"transport_dropped\":%llu,\"session\":%s}",
                         i == 0 ? "" : ",", id, ipv6, (unsigned)st.link,
                         st.up ? "true" : "false", (unsigned)st.epoch,
-                        api_transport_name(st.transport),
+                        api_transport_name(st.transport), st.remote_ip,
+                        (unsigned)st.remote_port,
+                        st.inbound ? "true" : "false",
                         (unsigned long long)st.bytes_sent,
                         (unsigned long long)st.bytes_received,
                         (unsigned)st.rtt_ms, (unsigned)st.last_rx_ms,

@@ -54,6 +54,11 @@ JNET_API jnet_status jnet_socket_recvfrom_addr(jnet_socket socket,
                                                uint16_t *port);
 JNET_API jnet_status jnet_socket_accept(jnet_socket listener,
                                         jnet_socket *accepted);
+/* Numeric remote address of a connected socket (IPv4 or IPv6). ip must hold
+ * at least 46 bytes for IPv6. */
+JNET_API jnet_status jnet_socket_remote_addr(jnet_socket socket,
+                                             char *ip, size_t ip_cap,
+                                             uint16_t *port);
 JNET_API jnet_status jnet_socket_read(jnet_socket socket, void *data, size_t cap,
                                       size_t *len);
 JNET_API jnet_status jnet_socket_write(jnet_socket socket, const void *data,

@@ -805,6 +805,15 @@ uint16_t jnet_tcp_conn_epoch(const jnet_tcp_conn *conn)
     return conn != NULL ? jnet_link_epoch(conn->link) : 0;
 }
 
+jnet_status jnet_tcp_conn_remote_addr(const jnet_tcp_conn *conn, char *ip,
+                                      size_t ip_cap, uint16_t *port)
+{
+    if (conn == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    return jnet_socket_remote_addr(conn->socket, ip, ip_cap, port);
+}
+
 jnet_status jnet_tcp_conn_peer_key(const jnet_tcp_conn *conn, uint8_t *sig_pk,
                                    size_t *sig_len, uint8_t *pq_pk,
                                    size_t *pq_len)

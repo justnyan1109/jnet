@@ -384,6 +384,25 @@ static int tcp_transport_reconnecting(const jnet_transport_conn *conn)
     return state->outbound;
 }
 
+static jnet_status tcp_transport_remote_addr(const jnet_transport_conn *conn,
+                                             char *ip, size_t ip_cap,
+                                             uint16_t *port)
+{
+    const tcp_transport_conn *state;
+
+    if (conn == NULL || conn->state == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    state = (const tcp_transport_conn *)conn->state;
+    if (state->client != NULL) {
+        return jnet_tcp_client_remote_addr(state->client, ip, ip_cap, port);
+    }
+    if (state->conn != NULL) {
+        return jnet_tcp_conn_remote_addr(state->conn, ip, ip_cap, port);
+    }
+    return JNET_ERR_NOT_FOUND;
+}
+
 static const jnet_transport_ops tcp_ops = {
     "tcp",
     JNET_TRANSPORT_ABI_VERSION,
@@ -401,7 +420,8 @@ static const jnet_transport_ops tcp_ops = {
     tcp_transport_epoch,
     tcp_transport_peer_key,
     tcp_transport_stats,
-    tcp_transport_reconnecting
+    tcp_transport_reconnecting,
+    tcp_transport_remote_addr
 };
 
 const jnet_transport_ops *jnet_transport_tcp(void)
