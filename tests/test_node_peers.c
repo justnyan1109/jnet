@@ -174,6 +174,22 @@ int main(void)
         CHECK(jnet_node_peer_count(node_b) == 1);
     }
 
+    /* Remove the direct link by peer id (both sides). */
+    {
+        jnet_time_ms end;
+
+        CHECK(jnet_node_remove_peer_id(node_b, jnet_node_local_id(node_a)) ==
+              JNET_OK);
+        CHECK(jnet_node_remove_peer_id(node_a, jnet_node_local_id(node_b)) ==
+              JNET_OK);
+        end = test_now_ms() + 600;
+        while (test_now_ms() < end) {
+            pump(node_a, node_b, reactor_a, reactor_b, 20);
+        }
+        CHECK(jnet_node_peer_count(node_a) == 0);
+        CHECK(jnet_node_peer_count(node_b) == 0);
+    }
+
     jnet_node_destroy(node_b);
     jnet_node_destroy(node_a);
     jnet_io_destroy(io_b);

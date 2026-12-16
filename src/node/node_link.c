@@ -557,6 +557,34 @@ jnet_status jnet_node_remove_peer(jnet_node *node, const char *host,
     return JNET_ERR_NOT_FOUND;
 }
 
+jnet_status jnet_node_remove_peer_id(jnet_node *node,
+                                     const jnet_node_id *peer)
+{
+    size_t i;
+
+    if (node == NULL || peer == NULL) {
+        return JNET_ERR_INVALID;
+    }
+    for (i = 0; i < JNET_NODE_MAX_LINKS; ++i) {
+        node_link *link = &node->links[i];
+
+        if (!link->used || !link->has_peer ||
+            !jnet_node_id_equal(&link->peer, peer)) {
+            continue;
+        }
+        {
+            jnet_transport_conn *conn = link->conn;
+
+            link->conn = NULL;
+            jnet_transport_conn_destroy(conn);
+        }
+        node_link_down(node, link, node_now(node));
+        node_link_release(link);
+        return JNET_OK;
+    }
+    return JNET_ERR_NOT_FOUND;
+}
+
 
 void node_close_duplicates(jnet_node *node)
 {

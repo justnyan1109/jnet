@@ -30,6 +30,9 @@
   на пира остаётся один активный link; узлы, известные только через gossip
   (`JNET_MAP_FLAG_KNOWN`), в live-UI помечаются `known` и не рисуются
   подключёнными к локальному узлу;
+- удаление пира из live-UI и API: `POST /v1/peers/remove` (`peer` или
+  `host`+`port`, опциональный `block` для inbound), кнопка `remove` в списке
+  пиров;
 - discovery: отправка beacon'ов на subnet-broadcast интерфейсов,
   `--no-discover`/`discovery = false`, примеры на Lua;
 - `JNET_HARDENING=ON`: stack protector, FORTIFY, RELRO/NOW, NX stack,

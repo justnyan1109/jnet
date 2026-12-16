@@ -29,6 +29,46 @@ void api_handle_post(jnet_api *api, api_conn *conn, const char *path,
             api_reply(conn, 400, "Bad Request",
                       "{\"ok\":false,\"error\":\"add peer failed\"}");
         }
+    } else if (strcmp(path, "/v1/peers/remove") == 0) {
+        int block = 0;
+        jnet_node_id id;
+        int have_id = 0;
+
+        if (jnet_json_get_string(request_body, "peer", host,
+                                 sizeof(host)) &&
+            api_parse_id(host, &id)) {
+            have_id = 1;
+        }
+        (void)jnet_json_get_bool(request_body, "block", &block);
+        if (have_id) {
+            if (block) {
+                status = jnet_node_block_peer(api->node, &id);
+                if (status == JNET_OK) {
+                    (void)jnet_node_remove_peer_id(api->node, &id);
+                }
+            } else {
+                status = jnet_node_remove_peer_id(api->node, &id);
+            }
+        } else if (!block &&
+                   jnet_json_get_string(request_body, "host", host,
+                                        sizeof(host)) &&
+                   jnet_json_get_uint64(request_body, "port", &port) &&
+                   port <= 65535u) {
+            status = jnet_node_remove_peer(api->node, host,
+                                           (uint16_t)port);
+        } else {
+            status = JNET_ERR_INVALID;
+        }
+        if (status == JNET_OK) {
+            snprintf(body, sizeof(body), "{\"ok\":true}\n");
+            ok = 1;
+        } else if (status == JNET_ERR_NOT_FOUND) {
+            api_reply(conn, 404, "Not Found",
+                      "{\"ok\":false,\"error\":\"no peer\"}");
+        } else {
+            api_reply(conn, 400, "Bad Request",
+                      "{\"ok\":false,\"error\":\"remove peer failed\"}");
+        }
     } else if (strcmp(path, "/v1/sessions/close") == 0 &&
                jnet_json_get_string(request_body, "peer", host,
                                     sizeof(host)) &&

@@ -345,6 +345,10 @@ JNET_API jnet_status jnet_node_add_peer(jnet_node *node, const char *host,
                                         uint16_t port);
 JNET_API jnet_status jnet_node_remove_peer(jnet_node *node, const char *host,
                                            uint16_t port);
+/* Drop the direct link to a known peer id (outbound or inbound). For an
+ * outbound link this also stops its reconnecting client. */
+JNET_API jnet_status jnet_node_remove_peer_id(jnet_node *node,
+                                              const jnet_node_id *peer);
 /* Send an application payload. By default it is queued until an E2E session
  * with dst is established, then sent as JSES ciphertext (relays cannot read
  * it). Returns JNET_ERR_FULL if the bounded E2E queue is full. Set
