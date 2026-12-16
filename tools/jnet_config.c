@@ -1461,6 +1461,7 @@ void jnet_tool_config_write_default(FILE *out)
     uint32_t max_keys;
     uint32_t lookup_ttl;
     uint32_t max_hops;
+    uint32_t lookup_timeout_ms;
     uint32_t cover_size;
 
     if (out == NULL) {
@@ -1473,113 +1474,233 @@ void jnet_tool_config_write_default(FILE *out)
     max_keys = n.max_keys != 0 ? n.max_keys : 16u;
     lookup_ttl = n.lookup_ttl != 0 ? n.lookup_ttl : 16u;
     max_hops = n.max_hops != 0 ? n.max_hops : 32u;
+    lookup_timeout_ms =
+        n.lookup_timeout_ms != 0 ? n.lookup_timeout_ms : 3000u;
     cover_size = n.cover_size != 0 ? n.cover_size : 512u;
 
-    fprintf(out,
-            "-- jnet configuration (Lua).\n"
-            "-- This file is evaluated in a sandbox: no os/io/debug/package.\n"
-            "-- It must return one table. Use jnet.env(\"NAME\") for env vars.\n"
-            "return {\n"
-            "  identity = \"node.id\",\n"
-            "  listen = 7500,\n"
-            "  peers = {},\n"
-            "  discovery = true,\n"
-            "  seconds = 0,\n"
-            "\n"
-            "  crypto = {\n"
-            "    mode = \"default\", -- default | classic | composed\n"
-            "    provider = \"auto\", -- auto | openssl | liboqs | libsodium | compose\n"
-            "    kem = \"auto\",\n"
-            "    aead = \"chacha20-poly1305\",\n"
-            "    hash = \"sha256\",\n"
-            "    kdf = \"hkdf-sha256\",\n"
-            "  },\n"
-            "\n"
-            "  tun = {\n"
-            "    name = \"jnet0\",\n"
-            "    mtu = 1280,\n"
-            "    install_routes = false,\n"
-            "    exit = \"\",\n"
-            "    exit_secret = \"\",\n"
-            "    exit_allow = {},\n"
-            "    exit_deny = {},\n"
-            "  },\n"
-            "\n"
-            "  socks = \"127.0.0.1:1080\",\n"
-            "  api = {\n"
-            "    http = \"\",\n"
-            "    unix = \"\",\n"
-            "    token = \"\",\n"
-            "  },\n"
-            "\n"
-            "  cover = {\n"
-            "    interval_ms = %llu,\n"
-            "    size = %u,\n"
-            "  },\n"
-            "  path_delay_max_ms = %llu,\n"
-            "\n"
-            "  keepalive_ms = %llu,\n"
-            "  rtt_interval_ms = %llu,\n"
-            "  announce_interval_ms = %llu,\n"
-            "  heartbeat_interval_ms = %llu,\n"
-            "  parent_timeout_ms = %llu,\n"
-            "  stream_idle_ms = %llu,\n"
-            "  lookup_timeout_ms = %llu,\n"
-            "  delivery_timeout_ms = %llu,\n"
-            "  idle_timeout_ms = %llu,\n"
-            "  handshake_timeout_ms = %llu,\n"
-            "  rekey_interval_ms = %llu,\n"
-            "\n"
-            "  rate_limit = {\n"
-            "    candidate_pps = %u,\n"
-            "    key_pps = %u,\n"
-            "    lookup_pps = %u,\n"
-            "    announce_pps = %u,\n"
-            "  },\n"
-            "\n"
-            "  max_links = %lu,\n"
-            "  max_streams = %lu,\n"
-            "  max_keys = %lu,\n"
-            "  key_ttl_ms = %llu,\n"
-            "  lookup_ttl = %lu,\n"
-            "  max_hops = %lu,\n"
-            "\n"
-            "  disable_bloom_data = false,\n"
-            "  disable_route_ack = false,\n"
-            "  auto_punch = false,\n"
-            "  disable_e2e = false,\n"
-            "  disable_sessions = false,\n"
-            "\n"
-            "  routing = \"%s\",\n"
-            "  transport = \"%s\",\n"
-            "\n"
-            "  control_token = \"\",\n"
-            "  blocklist_file = \"\",\n"
-            "  address = {\n"
-            "    prefix = \"\",\n"
-            "  },\n"
-            "  map = {},\n"
-            "  map4 = {},\n"
-            "}\n",
-            (unsigned long long)n.cover_interval_ms, (unsigned)cover_size,
-            (unsigned long long)n.path_delay_max_ms,
-            (unsigned long long)n.keepalive_ms,
-            (unsigned long long)n.rtt_interval_ms,
-            (unsigned long long)n.announce_interval_ms,
-            (unsigned long long)n.heartbeat_interval_ms,
-            (unsigned long long)n.parent_timeout_ms,
-            (unsigned long long)n.stream_idle_ms,
-            (unsigned long long)n.lookup_timeout_ms,
-            (unsigned long long)n.delivery_timeout_ms,
-            (unsigned long long)n.idle_timeout_ms,
-            (unsigned long long)n.handshake_timeout_ms,
-            (unsigned long long)n.rekey_interval_ms,
-            (unsigned)n.rate_limit_candidate_pps,
-            (unsigned)n.rate_limit_key_pps,
-            (unsigned)n.rate_limit_lookup_pps,
-            (unsigned)n.rate_limit_announce_pps, (unsigned long)max_links,
-            (unsigned long)max_streams, (unsigned long)max_keys,
-            (unsigned long long)n.key_ttl_ms, (unsigned long)lookup_ttl,
-            (unsigned long)max_hops, routing_name(n.routing),
-            transport_name(n.transport));
+    fputs("-- jnet configuration (Lua). Сгенерировано `jnet config gen` / `jnet -genconf`.\n"
+          "--\n"
+          "-- Использование:\n"
+          "--   jnet tun   --config config.lua [флаги]   TUN-узел (jnet-daemon)\n"
+          "--   jnet stack --config config.lua [флаги]   userspace TCP/IP + SOCKS5\n"
+          "--   jnet config check|show --config config.lua\n"
+          "--   jnet -c scenario.lua [--seconds N]        сценарий с несколькими\n"
+          "--                                               инстансами в одном процессе\n"
+          "--\n",
+          out);
+    fputs("-- Реализованные команды `jnet`:\n"
+          "--   tun | daemon | run, stack, socks, ctl, mesh, node, identity, route,\n"
+          "--   crypto, stun, config check|show|gen, -genconf, -c FILE, version, help.\n"
+          "--   `jnet help` печатает краткую справку по командам.\n"
+          "--\n"
+          "-- Все поля ниже необязательны: пропущенные поля получают значения по\n"
+          "-- умолчанию, которые здесь и указаны. Комментарии содержат допустимые\n"
+          "-- значения и диапазоны. Неизвестные поля игнорируются.\n"
+          "--\n"
+          "-- Файл исполняется в песочнице: доступны базовые функции Lua, string,\n"
+          "-- table, math, utf8 и jnet.env(\"NAME\"); os/io/package/debug/require/load*\n"
+          "-- заблокированы. Флаги командной строки имеют приоритет над файлом;\n"
+          "-- JNET_CRYPTO и JNET_CRYPTO_PROVIDER также имеют приоритет над crypto.*.\n",
+          out);
+    fputs("--\n"
+          "-- Для сценария `jnet -c` доступен императивный API (несколько инстансов,\n"
+          "-- in-process через libjnet):\n"
+          "--   local id = jnet.identity{ path = \"node.id\", classic = false }\n"
+          "--   local a = jnet.instance{ name = \"a\", identity = id, listen = 7500,\n"
+          "--                            socks = \"127.0.0.1:1080\" }\n"
+          "--   local port = a:listen(0)              -- 0 = ephemeral\n"
+          "--   a:connect(\"127.0.0.1\", port)\n"
+          "--   a:socks(\"127.0.0.1:1081\")             -- ещё один SOCKS на инстансе\n"
+          "--   jnet.run(0)                           -- 0 = до остановки процесса\n"
+          "-- Доп. поля jnet.instance: name, identity (userdata или путь), bind_any\n"
+          "-- (по умолчанию true), passphrase, classic. Поля этого конфига также\n"
+          "-- поддерживаются в таблице opts.\n"
+          "return {\n",
+          out);
+    fputs("  -- Путь к файлу identity. Если файла нет, он создаётся при первом старте;\n"
+          "-- для jnet tun/stack пароль берётся из JNET_PASSPHRASE (или встроенный\n"
+          "-- дефолт), формат файла — зашифрованный Argon2id+ChaCha20-Poly1305.\n"
+          "  identity = \"node.id\",\n"
+          "\n"
+          "  -- TCP-порт для входящих соседей: 0..65535; 0 = не слушать (в tun/stack).\n"
+          "-- В сценарии ephemeral-порт включается методом inst:listen(0).\n"
+          "  listen = 7500,\n"
+          "\n"
+          "  -- Начальные соседи. Элементы: \"host:port\" или { host = \"...\", port = 7500 }.\n"
+          "-- Максимум 16 пиров.\n"
+          "  peers = {},\n"
+          "\n"
+          "  -- LAN discovery (UDP-маячок на порту 7602): true | false.\n"
+          "-- В шаблоне включён; отключается discovery = false или --no-discover.\n"
+          "  discovery = true,\n"
+          "\n"
+          "  -- Время работы в секундах: 0..31536000; 0 = до остановки процесса.\n"
+          "  seconds = 0,\n"
+          "\n",
+          out);
+    fputs("  -- Криптография. Все поля строковые:\n"
+          "  crypto = {\n"
+          "    -- default (PQ-first) | classic | composed (JNET_CRYPTO имеет приоритет)\n"
+          "    mode = \"default\",\n"
+          "    -- auto | openssl | liboqs | libsodium | compose\n"
+          "    -- (доступность зависит от сборки; JNET_CRYPTO_PROVIDER имеет приоритет)\n"
+          "    provider = \"auto\",\n"
+          "    -- auto | x25519 | mlkem768 | mlkem1024 | hybrid_x25519_mlkem768\n"
+          "    -- | composed_x25519_mlkem768 (auto = гибрид с fallback на composed)\n"
+          "    kem = \"auto\",\n"
+          "    -- auto | chacha20-poly1305 | aes256-gcm\n"
+          "    aead = \"chacha20-poly1305\",\n"
+          "    -- auto | sha256 | sha512 | sha3-256\n"
+          "    hash = \"sha256\",\n"
+          "    -- auto | hkdf-sha256 | hkdf-sha512\n"
+          "    kdf = \"hkdf-sha256\",\n"
+          "  },\n"
+          "\n",
+          out);
+    fputs("  -- TUN-настройки (использует jnet tun):\n"
+          "  tun = {\n"
+          "    -- имя интерфейса (строка, обычно до 15 символов)\n"
+          "    name = \"jnet0\",\n",
+          out);
+    fprintf(out, "    -- MTU: 1280..%u\n", (unsigned)JNET_SESSION_MAX_PAYLOAD);
+    fputs("    mtu = 1280,\n"
+          "    -- true | false: установить маршрут overlay-префикса на TUN\n"
+          "    install_routes = false,\n"
+          "    -- node id exit-узла для IPv4: 64 hex-символа или \"\" (выключено)\n"
+          "    exit = \"\",\n"
+          "    -- общий секрет с exit (строка); задайте длинный случайный\n"
+          "    exit_secret = \"\",\n"
+          "    -- списки node id (64 hex): кому можно/нельзя через exit; deny > allow\n"
+          "    exit_allow = {},\n"
+          "    exit_deny = {},\n"
+          "  },\n"
+          "\n",
+          out);
+    fputs("  -- Локальный SOCKS5 для jnet stack (и сценариев): \"host:port\" или \"\".\n"
+          "  socks = \"127.0.0.1:1080\",\n"
+          "  -- Локальный HTTP/Unix API (только loopback для HTTP):\n"
+          "  api = {\n"
+          "    -- \"127.0.0.1:7600\" / \"localhost:7600\" / \"[::1]:7600\" или \"\"\n"
+          "    http = \"\",\n"
+          "    -- путь Unix-сокета (POSIX) или \"\"\n"
+          "    unix = \"\",\n"
+          "    -- Bearer-токен для Authorization или \"\"\n"
+          "    token = \"\",\n"
+          "  },\n"
+          "\n",
+          out);
+    fputs("  -- Cover-трафик (opt-in): interval_ms 0..4294967295; 0 = выключено.\n"
+          "  cover = {\n",
+          out);
+    fprintf(out, "    interval_ms = %llu,\n",
+            (unsigned long long)n.cover_interval_ms);
+    fprintf(out, "    -- размер cover-пакета: 1..4096, по умолчанию 512\n"
+                 "    size = %u,\n"
+                 "  },\n"
+                 "  -- Случайная задержка relay-хопа: 0..4294967295 мс; 0 = выключено.\n"
+                 "  path_delay_max_ms = %llu,\n"
+                 "\n",
+            (unsigned)cover_size, (unsigned long long)n.path_delay_max_ms);
+    fputs("  -- Таймеры в миллисекундах (0..4294967295):\n"
+          "  -- keepalive линка\n",
+          out);
+    fprintf(out, "  keepalive_ms = %llu,\n",
+            (unsigned long long)n.keepalive_ms);
+    fputs("  -- период RTT-проб; 0 = выключить\n", out);
+    fprintf(out, "  rtt_interval_ms = %llu,\n",
+            (unsigned long long)n.rtt_interval_ms);
+    fputs("  -- полный announce (изменения анонсируются сразу)\n", out);
+    fprintf(out, "  announce_interval_ms = %llu,\n",
+            (unsigned long long)n.announce_interval_ms);
+    fputs("  -- лёгкий heartbeat без Bloom; 0 = выключить\n", out);
+    fprintf(out, "  heartbeat_interval_ms = %llu,\n",
+            (unsigned long long)n.heartbeat_interval_ms);
+    fputs("  -- таймаут parent при отсутствии announce/heartbeat\n", out);
+    fprintf(out, "  parent_timeout_ms = %llu,\n",
+            (unsigned long long)n.parent_timeout_ms);
+    fputs("  -- закрыть idle-поток; 0 = не закрывать\n", out);
+    fprintf(out, "  stream_idle_ms = %llu,\n",
+            (unsigned long long)n.stream_idle_ms);
+    fputs("  -- таймаут поиска пути\n", out);
+    fprintf(out, "  lookup_timeout_ms = %llu,\n",
+            (unsigned long long)lookup_timeout_ms);
+    fputs("  -- таймаут receipt для tracked channel\n", out);
+    fprintf(out, "  delivery_timeout_ms = %llu,\n",
+            (unsigned long long)n.delivery_timeout_ms);
+    fputs("  -- idle timeout линка; 0 = выключить\n", out);
+    fprintf(out, "  idle_timeout_ms = %llu,\n",
+            (unsigned long long)n.idle_timeout_ms);
+    fputs("  -- таймаут handshake\n", out);
+    fprintf(out, "  handshake_timeout_ms = %llu,\n",
+            (unsigned long long)n.handshake_timeout_ms);
+    fputs("  -- период rekey\n", out);
+    fprintf(out, "  rekey_interval_ms = %llu,\n\n",
+            (unsigned long long)n.rekey_interval_ms);
+    fputs("  -- Мягкие rate limit'ы (0..65535 пакетов/с; 0 = выключено):\n"
+          "  rate_limit = {\n"
+          "    -- входящие NAT candidates\n",
+          out);
+    fprintf(out, "    candidate_pps = %u,\n",
+            (unsigned)n.rate_limit_candidate_pps);
+    fputs("    -- входящие key-записи\n", out);
+    fprintf(out, "    key_pps = %u,\n", (unsigned)n.rate_limit_key_pps);
+    fputs("    -- lookup-кадры Ironwood на линк\n", out);
+    fprintf(out, "    lookup_pps = %u,\n",
+            (unsigned)n.rate_limit_lookup_pps);
+    fputs("    -- announce-кадры Ironwood на линк\n", out);
+    fprintf(out, "    announce_pps = %u,\n  },\n\n",
+            (unsigned)n.rate_limit_announce_pps);
+    fprintf(out, "  -- Максимум direct-линков: 1..%lu\n"
+                 "  max_links = %lu,\n",
+            (unsigned long)JNET_NODE_MAX_LINKS, (unsigned long)max_links);
+    fputs("  -- Максимум одновременных потоков: 1..64 (MCU-профиль: 8)\n", out);
+    fprintf(out, "  max_streams = %lu,\n", (unsigned long)max_streams);
+    fputs("  -- Размер key cache: 1..64\n", out);
+    fprintf(out, "  max_keys = %lu,\n", (unsigned long)max_keys);
+    fputs("  -- TTL записи key cache, мс: 0..4294967295\n", out);
+    fprintf(out, "  key_ttl_ms = %llu,\n",
+            (unsigned long long)n.key_ttl_ms);
+    fputs("  -- TTL lookup: 1..255\n", out);
+    fprintf(out, "  lookup_ttl = %lu,\n", (unsigned long)lookup_ttl);
+    fputs("  -- Максимум hop'ов: 1..255\n", out);
+    fprintf(out, "  max_hops = %lu,\n\n", (unsigned long)max_hops);
+    fputs("  -- Флаги (true | false):\n"
+          "  -- отключить Bloom-подсказки\n"
+          "  disable_bloom_data = false,\n"
+          "  -- не ждать route-level DATA_ACK\n"
+          "  disable_route_ack = false,\n"
+          "  -- автоматически punch'ить по входящему candidate\n"
+          "  auto_punch = false,\n"
+          "  -- raw payload без E2E-сессий\n"
+          "  disable_e2e = false,\n"
+          "  -- не создавать E2E-сессии\n"
+          "  disable_sessions = false,\n"
+          "\n"
+          "  -- Маршрутизация: \"ironwood\" | \"tree_dht\" | \"tree_flood\"\n"
+          "-- (legacy alias: \"tree\" = \"tree_dht\")\n",
+          out);
+    fprintf(out, "  routing = \"%s\",\n", routing_name(n.routing));
+    fputs("  -- Транспорт: \"tcp\" | \"udp\" | \"quic\"\n"
+          "-- (quic доступен только если проект собран с ngtcp2)\n",
+          out);
+    fprintf(out, "  transport = \"%s\",\n\n", transport_name(n.transport));
+    fputs("  -- Токен служебного JCTL-канала или \"\"\n"
+          "  control_token = \"\",\n"
+          "  -- Путь к файлу persistent blocklist/revocations или \"\"\n"
+          "  blocklist_file = \"\",\n"
+          "  -- Overlay IPv6-префикс: \"<ipv6>/<bits>\" (1..128) или \"\"\n"
+          "-- (\"\" = встроенный 600::/7)\n"
+          "  address = {\n"
+          "    prefix = \"\",\n"
+          "  },\n"
+          "  -- Статические привязки: \"<IPv6>=<64-hex-node-id>\"\n"
+          "  map = {},\n"
+          "  -- \"<IPv4>=<64-hex-node-id>\"\n"
+          "  map4 = {},\n"
+          "}\n"
+          "\n"
+          "-- Для сценария `jnet -c` верните эту таблицу (один инстанс), либо\n"
+          "-- { seconds = N, instances = { { ... }, { ... } } }, либо используйте\n"
+          "-- императивный API jnet.identity/jnet.instance/jnet.run (см. выше).\n",
+          out);
 }
