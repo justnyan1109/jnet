@@ -29,6 +29,35 @@ sudo ./build-linux/jnet tun --listen 7500 --tun jnet0
 - проверить наличие `wintun.dll` рядом с `jnet.exe`;
 - попробовать имя интерфейса `jnet`.
 
+## Ошибка конфига (`config: ...`)
+
+Конфиг теперь Lua, а не JSON:
+
+```sh
+jnet config check --config /etc/jnet/jnet.lua
+```
+
+Типичные ошибки:
+
+- старый `.json`-файл — переведите на Lua (`jnet config gen` даёт образец);
+- в песочнице нет `os`, `io`, `package`, `debug`, `require`, `load*`;
+  для env используйте `jnet.env("NAME")`;
+- в `instances` проверьте поля первого инстанса; для полной проверки
+  нескольких инстансов запустите `jnet -c config.lua --seconds 1`;
+- discovery включается `discovery = true`/`--discover`, выключается
+  `discovery = false`/`--no-discover`.
+
+## Live-симуляция не видит инстансы
+
+- `jnet -c config.lua` пишет `jnet-instances.json` в текущий каталог (или
+  путь из `--instances-file` / `JNET_INSTANCES_FILE`);
+- в инстансах должен быть настроен HTTP API (`api = { http =
+  "127.0.0.1:PORT" }`) — только такие попадают в реестр;
+- `jnet sim --instances-file PATH` должен запускаться из того же каталога или
+  с тем же путём;
+- `GET /` у API инстанса теперь 404: HTML-фронтенда у API нет, live-карта —
+  отдельный процесс `jnet-sim`.
+
 ## Нет соседей
 
 Проверьте:
@@ -77,8 +106,11 @@ curl -v http://127.0.0.1:7600/v1/health
 
 - процесс запущен с `--api-http`;
 - порт не занят;
-- если задан токен — передан `Authorization: Bearer ...`;
-- Unix socket существует и доступен.
+- если задан токен — передан `Authorization: Bearer ...` (токен требуется для
+  всех endpoint'ов, включая `/`);
+- Unix socket существует и доступен;
+- `GET /` возвращает 404/401 по замыслу — HTML-фронтенда у API нет,
+  используйте `/v1/*` и отдельный `jnet sim`.
 
 ## Windows: `wintun.dll` не найден
 

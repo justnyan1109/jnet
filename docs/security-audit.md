@@ -22,7 +22,7 @@
 - транспорты TCP/UDP/QUIC;
 - identity-файл и Argon2id;
 - локальный HTTP/Unix API;
-- парсеры конфига, wire, route, JSON;
+- парсеры Lua-конфига (sandbox), wire, route, JSON API;
 - rate limits и bounded queues.
 
 ## Что не входит
@@ -95,8 +95,9 @@ PQ-стойким за счёт сессии.
 | Ironwood wire | `src/route/ironwood/iw_wire.c` | bounds, varint limits, fuzz |
 | UDP datagrams | `src/transport/transport_udp.c` | bounds, reassembly slots, SACK |
 | QUIC | `src/transport/transport_quic.c` | ngtcp2, TLS 1.3 |
-| JSON config | `src/util/json.c` | depth/size limits, fuzz |
-| HTTP API | `src/api/api.c` | loopback, token, size limits |
+| JSON parser (API/requests) | `src/util/json.c` | depth/size limits, fuzz |
+| Lua-конфиг/сценарий | `tools/jnet_config.c`, `tools/jnet_scenario.c` | sandbox без os/io/package/debug, лимит инструкций/размера, BOM |
+| HTTP API | `src/api/api.c` | loopback, token, CORS allowlist, size limits |
 | identity file | `src/session/identity_file.c` | Argon2id, atomic write |
 | node ingress | `jnet_node_*_input()` | explicit experimental API |
 

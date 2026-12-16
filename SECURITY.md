@@ -32,7 +32,7 @@ repository instead of a regular issue.
 - TCP/UDP/QUIC transports;
 - identity file and Argon2id handling;
 - local HTTP/Unix API and token checks;
-- config/JSON/wire parsers;
+- config (Lua sandbox)/JSON API/wire parsers;
 - rate limits and queue bound handling;
 - release hardening and dependency packaging.
 

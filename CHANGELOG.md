@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Lua-конфиг вместо JSON: вендорен Lua 5.4.7, песочница без
+  `os/io/package/debug/require/load*`, `jnet.env`, лимит инструкций, BOM;
+- `jnet config gen` / `jnet -genconf` — аннотированный шаблон с дефолтами,
+  диапазонами, командами и форматом `instances`; `jnet tun/stack --config`
+  понимают `instances` (берут первый инстанс);
+- `jnet -c config.lua [--seconds N]` — in-process сценарий через `libjnet`:
+  `jnet.identity`, `jnet.instance`, несколько инстансов, SOCKS/API/discovery,
+  методы `listen/connect/socks`, общий event loop;
+- multi-netstack для lwIP: один `lwip_init`, маршрутизация по source IPv6;
+  `JNET_BUILD_NETSTACK=ON` по умолчанию;
+- API очищен от встроенного HTML-фронтенда (`/`/`/ui` — 404, токен нужен для
+  всех endpoint'ов);
+- live-симуляция `jnet sim` отделена: `jnet -c` пишет реестр
+  `jnet-instances.json`, `jnet-sim` читает его через `/api/live` и сам
+  включает live-режим; в UI добавлены добавление пира и список пиров с
+  трафиком в байтах (`B/KB/MB/GB`), состоянием соединения и alive/dead;
+- discovery: отправка beacon'ов на subnet-broadcast интерфейсов,
+  `--no-discover`/`discovery = false`, примеры на Lua;
 - `JNET_HARDENING=ON`: stack protector, FORTIFY, RELRO/NOW, NX stack,
   MSVC `/GS` и CFG; release workflow собирает с ним;
 - API-токен сравнивается constant-time, CORS разрешает только loopback и

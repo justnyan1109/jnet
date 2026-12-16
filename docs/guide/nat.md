@@ -18,7 +18,7 @@ jnet строит прямые линки между узлами. Он не з�
 
 ## UDP
 
-UDP-транспорт (`"transport": "udp"`) работает как reliable message-транспорт
+UDP-транспорт (`transport = "udp"`) работает как reliable message-транспорт
 поверх UDP:
 
 - исходящий узел создаёт NAT-mapping и шлёт HELLO;

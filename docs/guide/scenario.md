@@ -8,12 +8,14 @@
 jnet -c scenario.lua
 jnet -c scenario.lua --seconds 30
 jnet --scenario scenario.lua --seconds 0
+jnet -c scenario.lua --instances-file /tmp/live.json
 ```
 
-`jnet -c` также пишет список инстансов с HTTP API в `jnet-instances.json`
-(или путь из `--instances-file PATH` / `JNET_INSTANCES_FILE`); отдельный
-процесс `jnet sim` / `jnet-sim` читает его и автоматически открывает live-карту
-всех инстансов. Сами инстансы симуляцию не запускают.
+`jnet -c` также пишет список инстансов с HTTP API (`api.http`) в
+`jnet-instances.json` (или путь из `--instances-file PATH` /
+`JNET_INSTANCES_FILE`); отдельный процесс `jnet sim` / `jnet-sim` читает его и
+автоматически открывает live-карту всех инстансов. Сами инстансы симуляцию не
+запускают; инстансы без `api.http` в реестр не попадают.
 
 Сценарий не запускает внешние бинарники (`jnet-daemon`, `jnet-stack` и т.д.):
 он создаёт узлы, identity, SOCKS-прокси и API в одном процессе и обслуживает
@@ -54,6 +56,9 @@ print(id:hex(), id:node(), id:ipv6(), id:path())
 - `bind_any` — слушать на всех интерфейсах (по умолчанию `true`; для
   loopback-сценариев ставьте `false`).
 
+Поле `tun` принимается для совместимости схемы, но TUN сценарий пока не
+создаёт (для TUN используйте `jnet tun`/`jnet-daemon`).
+
 ```lua
 local node = jnet.instance{
   name = "client",
@@ -76,7 +81,7 @@ local node = jnet.instance{
   пира;
 - `node:socks("host:port")` или `node:socks("host", port)` — поднять ещё один
   SOCKS5-прокси на userspace-netstack этого инстанса (netstack создаётся
-  лениво и общий для прокси одного инстанса; для работы нужна сборка с
+  лениво и общий для прокси одного инстанса; netstack собирается по умолчанию,
   `-DJNET_BUILD_NETSTACK=ON`);
 - `node:id()`, `node:node()`, `node:ipv6()`, `node:name()`.
 

@@ -85,13 +85,16 @@ jnet не является готовым мессенджером, VPN или �
 - SACK, congestion control, RTT/RTO и pacing для потоков;
 - TCP, reliable UDP и QUIC через общий `jnet_transport_ops`;
 - подтверждения доставки;
-- JSON-конфиг, `jnet config gen` / `jnet -genconf` и локальный HTTP/Unix API;
+- Lua-конфиг (песочница, `jnet config gen` / `jnet -genconf`) и локальный
+  HTTP/Unix API без HTML-фронтенда;
+- `jnet -c scenario.lua` — несколько инстансов/сервисов in-process через
+  `libjnet` (identity, SOCKS, API, discovery, общий event loop);
 - локальный поиск пиров в LAN по UDP-маячку (`--discover`);
 - `/v1/routes`, `/v1/streams`, транспортные и потоковые метрики;
-- отдельная live-симуляция `jnet-sim` (API без HTML-фронтенда);
-- интерактивная карта `jnet-sim` с пакетами и live-параметрами;
+- отдельная live-симуляция `jnet sim`/`jnet-sim` с авто-подхватом списка
+  инстансов, добавлением пиров и трафиком в байтах;
 - exit-узел с allow/deny-списками и общим секретом;
-- `jnet`, `jnet-stack`, `jnet-socks`, `jnet-mesh`;
+- `jnet`, `jnet-stack`, `jnet-sim`, `jnet-attach`, `jnet-socks`, `jnet-mesh`;
 - `jnet stun` для discovery внешнего адреса;
 - Python-клиент локального API.
 
@@ -103,7 +106,8 @@ jnet не является готовым мессенджером, VPN или �
 ### Зависимости
 
 `third_party/lwip`, `third_party/wintun` и `third_party/ironwood` — это
-git-сабмодули. Клонируйте репозиторий рекурсивно:
+git-сабмодули; Lua 5.4.7 вендорен в `third_party/lua`. Клонируйте репозиторий
+рекурсивно:
 
 ```sh
 git clone --recursive <repo> jnet
@@ -167,6 +171,14 @@ curl -s http://127.0.0.1:7600/v1/status
 Live-визуализация запускается отдельно: `jnet sim` (или `jnet-sim`) и
 открыть `http://127.0.0.1:7600`; список инстансов из `jnet -c config.lua`
 подхватывается автоматически через `jnet-instances.json`.
+
+Конфиг и сценарий запуска в Lua:
+
+```sh
+./build-linux/jnet config gen /tmp/jnet.lua   # полный шаблон с комментариями
+./build-linux/jnet config check --config /tmp/jnet.lua
+./build-linux/jnet -c examples/jnet-scenario.lua --seconds 30
+```
 
 ## Использование как библиотеки
 
@@ -243,28 +255,32 @@ size_t count = jnet_app_map_snapshot(app, map, 64);
 
 | Программа | Назначение |
 |---|---|
-| `jnet` | универсальный CLI: `tun`, `stack`, `socks`, `ctl`, `identity`, `route` |
+| `jnet` | универсальный CLI: `tun`, `stack`, `sim`, `socks`, `ctl`, `identity`, `route`, `-c scenario.lua` |
 | `jnet-stack` | userspace TCP/IP + SOCKS5 без root |
 | `jnetctl` | клиент локального API |
+| `jnet-sim` | интерактивная/live-визуализация маршрутизации |
+| `jnet-attach` | companion gateway для classic/ESP attachment |
 | `jnet-mesh` | демонстрационная mesh-сеть |
 | `jnet-node` | минимальный пример узла |
 | `jnet-socks` | SOCKS-путь для совместимости |
-| `jnet-sim` | интерактивная HTML-лаборатория маршрутизации |
 
 ## Документация
 
 - [`docs/guide/getting-started.md`](docs/guide/getting-started.md) — запуск;
 - [`docs/guide/concepts.md`](docs/guide/concepts.md) — устройство сети;
 - [`docs/guide/c-api.md`](docs/guide/c-api.md) — API для приложений;
-- [`docs/guide/configuration.md`](docs/guide/configuration.md) — JSON-конфиг;
-- [`docs/guide/api.md`](docs/guide/api.md) — HTTP/Unix API и метрики;
+- [`docs/guide/configuration.md`](docs/guide/configuration.md) — Lua-конфиг;
+- [`docs/guide/scenario.md`](docs/guide/scenario.md) — Lua-сценарий `jnet -c`
+  и несколько инстансов;
+- [`docs/guide/api.md`](docs/guide/api.md) — HTTP/Unix API, метрики и live-симуляция;
+- [`docs/sim/README.md`](docs/sim/README.md) — `jnet-sim` и live-режим;
 - [`docs/guide/exit.md`](docs/guide/exit.md) — exit-узлы;
 - [`docs/guide/privacy.md`](docs/guide/privacy.md) — что защищено, что видно;
 - [`docs/guide/troubleshooting.md`](docs/guide/troubleshooting.md) — диагностика;
 - [`docs/guide/development.md`](docs/guide/development.md) — сборка и тесты;
 - [`docs/architecture.md`](docs/architecture.md) — слои и компоненты;
 - [`docs/security.md`](docs/security.md) — модель угроз и ограничения;
-- [`docs/plan.md`](docs/plan.md) — план развития.
+- [`docs/plan-0.4.md`](docs/plan-0.4.md) — актуальный план развития.
 
 ## Ограничения
 
@@ -283,9 +299,10 @@ size_t count = jnet_app_map_snapshot(app, map, 64);
 - Linux x86_64;
 - Windows x86_64.
 
-В каждом архиве — `jnet`, `jnet-daemon`, `jnet-stack`, `jnetctl`,
-`jnet-mesh`, `jnet-node`, `jnet-socks`, примеры, документация и лицензии.
-Windows-архив не содержит `wintun.dll`: её нужно скачать с wintun.net.
+В каждом архиве — `jnet`, `jnet-daemon`, `jnet-stack`, `jnet-sim`, `jnet-attach`,
+`jnetctl`, `jnet-mesh`, `jnet-node`, `jnet-socks`, примеры, документация и
+лицензии. Windows-архив не содержит `wintun.dll`: её нужно скачать с
+wintun.net.
 
 ## Лицензия
 
@@ -299,4 +316,5 @@ jnet распространяется по GNU Lesser General Public License v3.
 - `src/route/ironwood/` и `third_party/ironwood/` — MPL-2.0;
 - `third_party/lwip/` — лицензия lwIP;
 - `third_party/wintun/` — GPLv2/MIT для исходников; `wintun.dll` с
-  wintun.net распространяется по отдельной лицензии.
+  wintun.net распространяется по отдельной лицензии;
+- `third_party/lua/` — Lua 5.4.7, MIT.

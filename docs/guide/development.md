@@ -3,7 +3,9 @@
 ## Сборка
 
 Репозиторий использует git-сабмодули `third_party/lwip`,
-`third_party/wintun` и `third_party/ironwood`. После клонирования:
+`third_party/wintun` и `third_party/ironwood`. Lua 5.4.7 вендорен в
+`third_party/lua` (не сабмодуль), Ed25519 ref10 — в `third_party/ed25519`.
+После клонирования:
 
 ```sh
 git submodule update --init --recursive
@@ -20,7 +22,8 @@ Windows:
 ```powershell
 $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build
+cmake --build build -j
+cmake --build build --target jnet-cli jnet-tun jnet-stack jnet-sim jnetctl jnet-attach
 ctest --test-dir build --output-on-failure
 ```
 
@@ -41,7 +44,9 @@ cmake --build build-full -j4
 ctest --test-dir build-full --output-on-failure
 ```
 
-Быстрый набор содержит 50 тестов, полный — 62.
+Быстрый набор содержит 69 тестов. Полный набор (`-DJNET_BUILD_ALL_TESTS=ON`)
+добавляет тяжёлые интеграционные и simulation-тесты (`sim_*`, `node_idle`,
+`node_multihop_full`, `tcp_parity` и др.).
 
 Основные группы:
 
@@ -74,8 +79,10 @@ cmake --build build-rel --target check-full
 - `fuzz_link` — линк;
 - `fuzz_ironwood` — Ironwood;
 - `fuzz_session` — сессии;
-- `fuzz_json` — JSON-конфиг;
-- `fuzz_node_channel` — channel/path/stream/receipt.
+- `fuzz_json` — JSON-парсер (API/запросы/JSON-ответы);
+- `fuzz_node_channel` — channel/path/stream/receipt;
+- `fuzz_ack` — ACK/SACK bookkeeping;
+- `fuzz_stun` — STUN-парсер.
 
 Сборка:
 
@@ -100,16 +107,22 @@ src/jnet/            ядро: статусы, маршрут, крипто-ре
 src/route/           Ironwood
 src/session/         PFS-сессии
 src/link/            шифрование линка
-src/transport/       TCP
+src/transport/       TCP/UDP/QUIC
+src/discovery/       LAN discovery (UDP-маячок)
+src/attach/          JATTACH, grants, relay
+src/exit/            JEXIT
 src/node/            узел и его API
+src/api/             локальный HTTP/Unix API (без HTML-фронтенда)
 src/reactor/         reactor
 src/io/              completion backends
 src/tun/             TUN
 src/netstack/        lwIP + SOCKS
-tools/               программы
+src/sim/             модель маршрутизации
+tools/               программы + jnet_config/jnet_scenario (Lua)
 tests/               тесты
 fuzz/                fuzz-цели
 docs/                документация
+third_party/lua/     вендоренный Lua 5.4.7
 ```
 
 ## Стиль

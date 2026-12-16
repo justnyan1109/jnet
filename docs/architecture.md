@@ -161,9 +161,13 @@ Windows — IOCP. Есть readiness-fallback.
 
 - `jnet tun` — обычный TUN-узел;
 - `jnet stack` — userspace TCP/IP и SOCKS5 без root;
+- `jnet -c config.lua` — in-process Lua-сценарий: несколько инстансов
+  (node/netstack/SOCKS/API/discovery) через `libjnet`;
+- `jnet-sim` (`jnet sim`) — отдельная интерактивная/live-симуляция;
 - `jnet-socks` — старый SOCKS-путь.
 
-Библиотеке они не нужны.
+Локальный HTTP/Unix API отдаёт только JSON/метрики/POST-команды, без
+встроенного HTML-фронтенда. Библиотеке инструменты не нужны.
 
 ## Потоки и время
 

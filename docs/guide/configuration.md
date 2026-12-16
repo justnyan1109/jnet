@@ -1,11 +1,15 @@
 # Lua-конфиг
 
-`jnet tun` и `jnet stack` читают один Lua-файл, который выполняется в песочнице
-и возвращает таблицу настроек:
+`jnet tun` и `jnet stack` читают Lua-файл, который выполняется в песочнице
+и возвращает таблицу настроек. Тот же файл может быть сценарием для
+`jnet -c` (см. [scenario.md](scenario.md)); сгенерированный `jnet config gen`
+файл уже имеет формат `instances` и подходит для обоих режимов (tun/stack
+берут первый инстанс):
 
 ```sh
 jnet tun --config /etc/jnet/jnet.lua
 jnet stack --config /etc/jnet/jnet.lua
+jnet -c /etc/jnet/jnet.lua --seconds 0
 ```
 
 В конфиге доступны базовые функции Lua, `string`, `table`, `math`, `utf8` и
@@ -14,11 +18,11 @@ jnet stack --config /etc/jnet/jnet.lua
 ограничено по числу инструкций. Можно использовать локальные переменные,
 вычисления, функции и `string.format`.
 
-Флаги командной строки имеют приоритет над файлом. Для запуска нескольких
-узлов/сервисов в одном процессе через `libjnet` см.
-[Lua-сценарий запуска](scenario.md) (`jnet -c config.lua`).
+Флаги командной строки имеют приоритет над файлом. Для нескольких
+инстансов/сервисов в одном процессе используйте `instances` в `jnet -c`
+(динамические порты, методы `:connect()`/`:socks()` и т.д.).
 
-## Полный пример
+## Плоский пример
 
 ```lua
 local exit_enabled = false
@@ -110,21 +114,39 @@ return {
 
 | Поле | Тип | По умолчанию | Что делает |
 |---|---|---|---|
-| `tun.name` | строка | `jnet` / `jnet%d` | имя TUN-интерфейса |
-| `tun.mtu` | число | `1280` | MTU, допустимо `1280..JNET_SESSION_MAX_PAYLOAD` |
+| `tun.name` | строка | `jnet0` | имя TUN-интерфейса |
+| `tun.mtu` | число | `1280` | MTU, допустимо `1280..65000` (`JNET_SESSION_MAX_PAYLOAD`) |
 | `tun.install_routes` | bool | `false` | после открытия TUN добавить `600::/7 dev <tun>` через `ip` |
-| `tun.exit` | hex | нет | node id exit-узла для IPv4 |
-| `tun.exit_secret` | строка | нет | общий секрет с exit |
+| `tun.exit` | hex | `""` | node id exit-узла для IPv4 (64 hex) |
+| `tun.exit_secret` | строка | `""` | общий секрет с exit |
 | `tun.exit_allow` | массив hex | пусто | разрешённые клиенты exit |
 | `tun.exit_deny` | массив hex | пусто | запрещённые клиенты exit; приоритет выше allow |
 
-`tun.*` использует только `jnet tun`. `jnet stack` TUN не создаёт.
+`tun.*` использует только `jnet tun`. `jnet stack` TUN не создаёт; сценарий
+`jnet -c` принимает поле `tun` в таблице инстанса, но TUN в нём пока не
+поднимает.
 
 ### SOCKS
 
 | Поле | Тип | По умолчанию | Что делает |
 |---|---|---|---|
-| `socks` | `host:port` | нет | локальный SOCKS5 для `jnet stack` |
+| `socks` | `host:port` или `""` | нет | локальный SOCKS5 для `jnet stack` и сценариев (`jnet -c`) |
+
+### Криптография
+
+Все поля строковые; подробности и приоритет `JNET_CRYPTO`/`JNET_CRYPTO_PROVIDER`
+см. в разделе «Генерация конфига» ниже. `crypto.mode = "classic"` влияет на
+генерацию **новой** identity; у существующего identity-файла остаётся его
+собственный `sig_alg`/`pq_sig_alg`.
+
+| Поле | Допустимые значения | По умолчанию |
+|---|---|---|
+| `crypto.mode` | `default`, `classic`, `composed` | `default` |
+| `crypto.provider` | `auto`, `openssl`, `liboqs`, `libsodium`, `compose` | `auto` |
+| `crypto.kem` | `auto`, `x25519`, `mlkem768`, `mlkem1024`, `hybrid_x25519_mlkem768`, `composed_x25519_mlkem768` | `auto` |
+| `crypto.aead` | `auto`, `chacha20-poly1305`, `aes256-gcm` | `chacha20-poly1305` |
+| `crypto.hash` | `auto`, `sha256`, `sha512`, `sha3-256` | `sha256` |
+| `crypto.kdf` | `auto`, `hkdf-sha256`, `hkdf-sha512` | `hkdf-sha256` |
 
 ### Приватность
 
@@ -158,9 +180,9 @@ Cover-трафик и задержка — **opt-in**. По умолчанию �
 | `idle_timeout_ms` | `0` | idle timeout линка |
 | `handshake_timeout_ms` | `10000` | таймаут handshake |
 | `rekey_interval_ms` | `3600000` | период rekey |
-| `max_links` | `16` | максимум direct-линков |
-| `lookup_ttl` | внутренний | TTL lookup |
-| `max_hops` | внутренний | максимум hop'ов |
+| `max_links` | `64` (MCU: `8`) | максимум direct-линков, 1..64 |
+| `lookup_ttl` | `16` | TTL lookup, 1..255 |
+| `max_hops` | `32` | максимум hop'ов, 1..255 |
 
 ### Routing и служебные флаги
 
@@ -197,8 +219,11 @@ Cover-трафик и задержка — **opt-in**. По умолчанию �
 | `api.unix` | путь | нет | Unix socket API (POSIX) |
 | `api.token` | строка | пусто | токен `Authorization: Bearer ...` |
 
-API слушает только loopback. Если задан `api.token`, клиент должен передать его
-явно или через `JNET_API_TOKEN`.
+API слушает только loopback и отдаёт только JSON/метрики/POST-команды — без
+встроенного HTML-фронтенда. Если задан `api.token`, клиент должен передать
+его явно или через `JNET_API_TOKEN` для любого запроса (даже `/` теперь 401
+без токена и 404 с токеном). Live-визуализация запускается отдельным
+процессом `jnet sim`/`jnet-sim`.
 
 ## Пароль от ключей
 
@@ -334,6 +359,14 @@ jnet config gen /etc/jnet/jnet.lua --force
 `identity`/`listen`/`socks`/`api`. `jnet tun`/`jnet stack --config` с таким
 файлом берут первый инстанс.
 
+`jnet -c config.lua` выполняет сценарий и (если у инстансов задан `api.http`)
+пишет их список в `jnet-instances.json` для `jnet-sim`; см.
+[scenario.md](scenario.md).
+
+Поддерживаемые формы `instances`: именованная map (`node1 = {...}`), массив
+(`instances = { { name = "x", ... }, ... }`), а также глобальные присваивания
+`instances = {...}` или `a = {...}; b = {...}` (без `return`).
+
 LAN discovery (UDP-маячок, порт 7602) включён в шаблоне (`discovery = true`)
 и отключается через `discovery = false` в конфиге или флагом
 `--no-discover` (он переопределяет конфиг). Без `--discover`/`discovery = true`
@@ -364,8 +397,8 @@ jnet config check --config /etc/jnet/jnet.lua
 jnet config show --config /etc/jnet/jnet.lua
 ```
 
-`check` только валидирует файл. `show` печатает нормализованные значения без
-секретов в виде JSON для машинной обработки.
+`check` валидирует загруженные поля и Lua-синтаксис. `show` печатает
+нормализованные значения без секретов в виде JSON для машинной обработки.
 
 ```sh
 jnet tun --config /etc/jnet/jnet.lua --seconds 1

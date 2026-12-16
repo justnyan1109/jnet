@@ -13,9 +13,9 @@ quic — QUIC v1 через ngtcp2 (если собран)
 
 Выбор:
 
-```json
-{
-  "transport": "quic"
+```lua
+return {
+  transport = "quic", -- tcp | udp | quic
 }
 ```
 

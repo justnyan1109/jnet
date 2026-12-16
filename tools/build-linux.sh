@@ -10,9 +10,10 @@ cmake -S . -B build-linux -G Ninja \
 
 cmake --build build-linux -j"${JNET_JOBS:-8}"
 cmake --build build-linux --target \
-  jnet-tun jnet-cli jnet-stack jnetctl jnet-mesh jnet-node jnet-socks \
+  jnet-tun jnet-cli jnet-stack jnetctl jnet-mesh jnet-node jnet-attach \
+  jnet-socks jnet-sim \
   -j"${JNET_JOBS:-8}"
 
 ctest --test-dir build-linux --output-on-failure -j"${JNET_JOBS:-4}"
 
-echo "binaries: build-linux/{jnet,jnet-stack,jnetctl,...}"
+echo "binaries: build-linux/{jnet,jnet-daemon,jnet-stack,jnet-sim,jnetctl,...}"

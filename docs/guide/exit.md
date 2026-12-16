@@ -12,11 +12,13 @@ jnet tun --connect exit.example:7500 --tun jnet0 \
 
 В конфиге:
 
-```json
-"tun": {
-  "name": "jnet0",
-  "mtu": 65000,
-  "exit": "<exit-node-id>"
+```lua
+return {
+  tun = {
+    name = "jnet0",
+    mtu = 65000,
+    exit = "<exit-node-id>",
+  },
 }
 ```
 
@@ -83,11 +85,13 @@ jnet tun --connect exit.example:7500 --tun jnet0 \
 
 В конфиге:
 
-```json
-"tun": {
-  "exit_secret": "long-random-secret",
-  "exit_allow": ["<client-id>"],
-  "exit_deny": []
+```lua
+return {
+  tun = {
+    exit_secret = "long-random-secret",
+    exit_allow = { "<client-id>" },
+    exit_deny = {},
+  },
 }
 ```
 

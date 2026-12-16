@@ -65,7 +65,7 @@ cmake -S . -B build-prof -G Ninja \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build-prof -j4 --target jnet-daemon
 
-perf record -g ./build-prof/jnet-daemon --config /tmp/jnet.json
+perf record -g ./build-prof/jnet-daemon --config /tmp/jnet.lua
 perf report
 ```
 

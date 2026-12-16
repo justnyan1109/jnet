@@ -24,10 +24,13 @@ git submodule update --init --recursive
 build-linux/jnet
 build-linux/jnet-daemon
 build-linux/jnet-stack
+build-linux/jnet-sim
 build-linux/jnetctl
+build-linux/jnet-attach
 ```
 
-`build-linux/` можно удалить и пересобрать в любой момент.
+`build-linux/` можно удалить и пересобрать в любой момент. Lua 5.4.7
+вендорен в `third_party/lua`; отдельная установка Lua не нужна.
 
 ### Windows
 
@@ -36,7 +39,8 @@ build-linux/jnetctl
 ```powershell
 $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build
+cmake --build build -j
+cmake --build build --target jnet-cli jnet-tun jnet-stack jnet-sim jnetctl jnet-attach
 ```
 
 Для TUN на Windows нужен [Wintun](https://www.wintun.net/) и запуск от
@@ -75,6 +79,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
 {"ok":true,"role":"stack","node_id":"...","peers":0,"sessions":0,"uptime_s":3}
 ```
 
+API отдаёт только JSON/метрики и POST-команды, без HTML-фронтенда.
 Live-визуализация запускается отдельно: `jnet sim` (или `jnet-sim`), затем
 открыть `http://127.0.0.1:7600`; список live-инстансов подхватывается из
 `jnet-instances.json` автоматически.
@@ -114,7 +119,15 @@ jnetctl --http 127.0.0.1:7600 peers
 jnetctl --http 127.0.0.1:7601 peers
 ```
 
-## 5. Если нужен файл конфигурации
+## 5. Файл конфига и генерация
+
+```sh
+jnet config gen /tmp/jnet.lua
+jnet config check --config /tmp/jnet.lua
+```
+
+Сгенерированный Lua-конфиг уже содержит `instances` и комментарии со всеми
+полями/значениями/диапазонами. Плоские примеры:
 
 ```sh
 jnet tun --config examples/jnet-tun.lua
@@ -122,9 +135,31 @@ jnet stack --config examples/jnet-stack.lua
 jnet tun --config examples/jnet-access.lua
 ```
 
-Подробно: [configuration.md](configuration.md).
+`jnet tun`/`jnet stack --config` понимают и плоский формат, и `instances`
+(будет взят первый инстанс). Подробности:
+[configuration.md](configuration.md).
 
-## 6. Проверить сборку
+## 6. Lua-сценарий и live-симуляция
+
+Несколько узлов/сервисов (SOCKS/API) в одном процессе через `libjnet`:
+
+```sh
+jnet -c examples/jnet-scenario.lua --seconds 30
+```
+
+Сценарий пишет список инстансов с HTTP API в `jnet-instances.json`; отдельный
+процесс live-симуляции автоматически его подхватывает:
+
+```sh
+jnet sim --web-root docs/sim
+# открыть http://127.0.0.1:7600
+```
+
+В live-режиме можно добавлять пиров, смотреть трафик в байтах и список
+пиров. Подробности: [scenario.md](scenario.md),
+[../sim/README.md](../sim/README.md).
+
+## 7. Проверить сборку
 
 ```sh
 ctest --test-dir build-linux --output-on-failure

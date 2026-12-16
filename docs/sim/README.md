@@ -77,6 +77,7 @@ Crypto-профиль в симуляции меняет **задержку и o
 ## API
 
 ```text
+GET  /api/live          # список live-инстансов из jnet-instances.json
 GET  /api/state
 GET  /api/events?since=N
 POST /api/node          {"algo":"ironwood"}
@@ -88,13 +89,19 @@ POST /api/send          {"from":0,"to":1,"payload":"hello"}
 POST /api/ping          {"from":0,"to":1}
 POST /api/params        {"loss_ppm":0,"jitter_ms":0,"speed_pct":100}
 POST /api/reset         {"nodes":6,"algo":"ironwood","crypto":"hybrid"}
+POST /api/recompute
 POST /api/converge
 ```
 
 ## Ограничения
 
 - это модель маршрутизации, а не реальный UDP/TCP;
-- live API показывает карту и direct-линки, но не пакеты: у узла пока нет
-  публичного кольцевого буфера packet-событий;
-- в live-режиме нельзя менять loss/latency/speed/crypto/routing;
+- в live-режиме карта строится по первому live-инстансу, события и список
+  пиров собираются со всех live-инстансов;
+- live API показывает карту и direct-линки; packet-события узла доступны
+  через `/v1/events` (link up/down, send/deliver/lookup).
+- в live-режиме нельзя менять loss/latency/speed/map, но можно добавлять
+  пиров выбранному инстансу;
+- верхние счётчики live-режима показывают трафик в байтах (`traffic` и
+  `delivered`), а не число пакетов;
 - события хранятся в кольцевом буфере на 4096 записей.

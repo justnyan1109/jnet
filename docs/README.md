@@ -10,14 +10,17 @@
 3. [C API](guide/c-api.md) — использовать jnet в приложении.
 4. [Приложение-мессенджер](guide/messenger.md) — каналы, сессии, карта,
    потоки и явные пути.
-5. [Конфиг](guide/configuration.md) — JSON-файл.
-6. [API и метрики](guide/api.md) — HTTP/Unix API, `jnetctl`.
-7. [Exit-узлы](guide/exit.md) — доступ в интернет и списки доступа.
-8. [Приватность](guide/privacy.md) — что скрыто, что видно.
-9. [Если что-то не работает](guide/troubleshooting.md).
-10. [Разработка](guide/development.md) — тесты, fuzz, сборка.
+5. [Lua-конфиг](guide/configuration.md) — поля, значения, генерация.
+6. [Lua-сценарий запуска](guide/scenario.md) — `jnet -c`, несколько
+   инстансов in-process, `instances`, SOCKS/API.
+7. [API и метрики](guide/api.md) — HTTP/Unix API, `jnetctl`, live-симуляция.
+8. [Exit-узлы](guide/exit.md) — доступ в интернет и списки доступа.
+9. [Приватность](guide/privacy.md) — что скрыто, что видно.
+10. [Если что-то не работает](guide/troubleshooting.md).
+11. [Разработка](guide/development.md) — тесты, fuzz, сборка.
+12. [jnet-sim](sim/README.md) — интерактивная и live-симуляция.
 
-## Устройство
+## Устройство и история
 
 - [architecture.md](architecture.md) — слои, маршрутизация, сессии, API.
 - [security.md](security.md) — криптография, модель угроз, ограничения.
@@ -30,8 +33,9 @@
 - [performance-audit-2026-12-14.md](performance-audit-2026-12-14.md) — замеры
   idle-трафика, per-message overhead, памяти и маршрутизации.
 - [../SECURITY.md](../SECURITY.md) — как сообщать об уязвимостях.
-- [plan.md](plan.md) — согласованный план развития и границы работ.
-- [plan-0.3.md](plan-0.3.md) — план 0.3.x: трафик, безопасность, NAT.
+- [plan-0.4.md](plan-0.4.md) — актуальный план развития.
+- [plan.md](plan.md) — архив плана 0.2.x.
+- [plan-0.3.md](plan-0.3.md) — архив плана 0.3.x: трафик, безопасность, NAT.
 - [test-audit-2026-12-14.md](test-audit-2026-12-14.md) — инвентарь тестов,
   дубли, дыры и флейки.
 - [architecture-audit-2026-12-14.md](architecture-audit-2026-12-14.md) —

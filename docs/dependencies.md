@@ -25,14 +25,15 @@ CI-образом и release workflow, а не lock-файлом.
 QUIC не является жёсткой зависимостью: при отсутствии ngtcp2 сборка
 продолжается без QUIC, если `JNET_QUIC` не равен `ON`.
 
-## Vendored submodules
+## Vendored/third_party
 
-| Submodule | Назначение | Лицензия |
+| Компонент | Назначение | Лицензия |
 |---|---|---|
-| `third_party/lwip` | userspace netstack | BSD-3-Clause |
-| `third_party/ironwood` | reference routing | LGPL-3.0 |
-| `third_party/wintun` | Windows TUN | GPL-2.0 + prebuilt license |
+| `third_party/lwip` | userspace netstack (submodule) | BSD-3-Clause |
+| `third_party/ironwood` | reference routing (submodule) | LGPL-3.0 |
+| `third_party/wintun` | Windows TUN (submodule) | GPL-2.0 + prebuilt license |
 | `third_party/ed25519` | Ed25519 ref10 для mbedTLS/ESP | zlib |
+| `third_party/lua` | Lua 5.4.7 (вендорен) | MIT |
 
 `wintun.dll` не входит в релизный архив: пользователь скачивает его с
 официального сайта. Это указано в `WINTUN.txt` пакета.
