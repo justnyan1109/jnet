@@ -7,6 +7,7 @@
 | Программа | Назначение |
 |---|---|
 | `jnet` | универсальный CLI: `tun`, `stack`, `socks`, `ctl`, `identity`, `route` |
+| `jnet-lua` | экспериментальный Lua-лаунчер (config/rules/doctor, запуск демонов) |
 | `jnet-stack` | userspace TCP/IP + SOCKS5 без root |
 | `jnetctl` | клиент локального HTTP/Unix API |
 | `jnet-mesh` | демонстрационная mesh-сеть |
@@ -15,12 +16,17 @@
 | `jnet-attach` | companion-peer gateway для classic/ESP attachment |
 
 ```sh
-jnet tun --config examples/jnet-tun.lua
-jnet stack --config examples/jnet-stack.lua
-jnet ctl status
-jnet identity --id /var/lib/jnet/node.id
-jnet route install --tun jnet0
+jnet-lua config gen jnet.lua
+jnet-lua config check --config jnet.lua
+jnet-lua rules plan --config jnet.lua
+jnet-lua doctor --config jnet.lua
+jnet-lua tun --config jnet.lua
+jnet-lua stack --config jnet.lua
+jnet-lua ctl status
 ```
+
+Документация по лаунчеру, Lua-конфигу и `system`-правилам:
+[`docs/guide/lua.md`](../docs/guide/lua.md).
 
 ## jnet-node demo
 
@@ -55,7 +61,7 @@ jnet-attach --listen 7500 --attach-listen 7610 \
 - `--allow-tcp` разрешает ESP просить локальные TCP-targets (lab-only,
   без ACL).
 
-## jnet tun / jnet stack: JSON config и API
+## jnet tun / jnet stack: Lua config и API
 
 `jnet tun` и `jnet stack` принимают `--config PATH` (см.
 `docs/guide/configuration.md`) и умеют поднять локальный HTTP/Unix JSON API:
@@ -91,5 +97,5 @@ build/jnetctl --unix /run/jnet.sock --token secret peers
 build/jnetctl --http 127.0.0.1:7600 --token secret add-peer 203.0.113.10:7500
 ```
 
-`seconds: 0` в JSON-конфиге означает «работать до остановки»; это удобно для
+`seconds = 0` в Lua-конфиге означает «работать до остановки»; это удобно для
 сервиса, а не для короткого теста.

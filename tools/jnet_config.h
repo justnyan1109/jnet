@@ -5,6 +5,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include <lua.h>
+
 #include <jnet/node.h>
 
 #define JNET_TOOL_MAX_PEERS 16
@@ -157,6 +159,12 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
 /* Apply supported settings to a node config. */
 void jnet_tool_config_apply_node(const jnet_tool_config *cfg,
                                  jnet_node_config *node_cfg);
+/* Evaluate a Lua config file and copy the returned table into dst's stack.
+ * Returns 1 on success (table pushed), 0 on error (nothing pushed). */
+int jnet_tool_config_eval(const char *path, lua_State *dst, char *err,
+                          size_t err_cap);
+/* Print normalized config as JSON (no secrets). */
+void jnet_tool_config_print_json(const jnet_tool_config *cfg, FILE *out);
 /* Apply process-wide crypto selector settings (JNET_CRYPTO and
  * JNET_CRYPTO_PROVIDER) when they are not already set in the environment. */
 void jnet_tool_config_apply_env(const jnet_tool_config *cfg);

@@ -518,12 +518,55 @@ static int parse_routing(const char *text, int *out)
     return 1;
 }
 
-int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
-                          size_t err_cap)
+static lua_State *open_config_state(const char *path, char *err,
+                                    size_t err_cap)
 {
     char *src = NULL;
     size_t src_len = 0;
-    lua_State *L = NULL;
+    size_t off = 0;
+    lua_State *L;
+
+    if (!read_file(path, &src, &src_len, err, err_cap)) {
+        return NULL;
+    }
+    L = luaL_newstate();
+    if (L == NULL) {
+        free(src);
+        config_error(err, err_cap, "out of memory");
+        return NULL;
+    }
+    *(size_t *)lua_getextraspace(L) = 0;
+    open_sandbox(L);
+    lua_sethook(L, config_hook, LUA_MASKCOUNT, (int)CONFIG_HOOK_STEP);
+    if (src_len >= 3u && (unsigned char)src[0] == 0xefu &&
+        (unsigned char)src[1] == 0xbbu && (unsigned char)src[2] == 0xbfu) {
+        off = 3u;
+    }
+    if (luaL_loadbufferx(L, src + off, src_len - off, path, "t") != LUA_OK) {
+        config_error(err, err_cap, lua_tostring(L, -1));
+        lua_close(L);
+        free(src);
+        return NULL;
+    }
+    free(src);
+    if (lua_pcall(L, 0, 1, 0) != LUA_OK) {
+        config_error(err, err_cap, lua_tostring(L, -1));
+        lua_close(L);
+        return NULL;
+    }
+    lua_sethook(L, NULL, 0, 0);
+    if (!lua_istable(L, -1)) {
+        config_error(err, err_cap, "config must return a table");
+        lua_close(L);
+        return NULL;
+    }
+    return L;
+}
+
+int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
+                          size_t err_cap)
+{
+    lua_State *L;
     int root;
     int ok = 0;
     int rc;
@@ -533,40 +576,9 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
         config_error(err, err_cap, "no config path");
         return 0;
     }
-    if (!read_file(path, &src, &src_len, err, err_cap)) {
-        return 0;
-    }
-    L = luaL_newstate();
+    L = open_config_state(path, err, err_cap);
     if (L == NULL) {
-        free(src);
-        config_error(err, err_cap, "out of memory");
         return 0;
-    }
-    *(size_t *)lua_getextraspace(L) = 0;
-    open_sandbox(L);
-    lua_sethook(L, config_hook, LUA_MASKCOUNT, (int)CONFIG_HOOK_STEP);
-    {
-        size_t off = 0;
-
-        if (src_len >= 3u && (unsigned char)src[0] == 0xefu &&
-            (unsigned char)src[1] == 0xbbu &&
-            (unsigned char)src[2] == 0xbfu) {
-            off = 3u;
-        }
-        if (luaL_loadbufferx(L, src + off, src_len - off, path, "t") !=
-            LUA_OK) {
-            config_error(err, err_cap, lua_tostring(L, -1));
-            goto done;
-        }
-    }
-    if (lua_pcall(L, 0, 1, 0) != LUA_OK) {
-        config_error(err, err_cap, lua_tostring(L, -1));
-        goto done;
-    }
-    lua_sethook(L, NULL, 0, 0);
-    if (!lua_istable(L, -1)) {
-        config_error(err, err_cap, "config must return a table");
-        goto done;
     }
     root = lua_absindex(L, -1);
 
@@ -1067,7 +1079,6 @@ int jnet_tool_config_load(const char *path, jnet_tool_config *cfg, char *err,
     ok = 1;
 done:
     lua_close(L);
-    free(src);
     return ok;
 }
 
@@ -1203,6 +1214,210 @@ void jnet_tool_config_apply_env(const jnet_tool_config *cfg)
         strcmp(cfg->crypto_provider, "auto") != 0) {
         set_env_if_unset("JNET_CRYPTO_PROVIDER", cfg->crypto_provider);
     }
+}
+
+#define CONFIG_EVAL_MAX_DEPTH 16
+
+static int copy_value(lua_State *src, int idx, lua_State *dst, int depth,
+                      char *err, size_t err_cap)
+{
+    int type;
+    int abs_idx = lua_absindex(src, idx);
+
+    type = lua_type(src, abs_idx);
+    switch (type) {
+    case LUA_TNIL:
+        lua_pushnil(dst);
+        return 1;
+    case LUA_TBOOLEAN:
+        lua_pushboolean(dst, lua_toboolean(src, abs_idx));
+        return 1;
+    case LUA_TNUMBER:
+        if (lua_isinteger(src, abs_idx)) {
+            lua_pushinteger(dst, lua_tointeger(src, abs_idx));
+        } else {
+            lua_pushnumber(dst, lua_tonumber(src, abs_idx));
+        }
+        return 1;
+    case LUA_TSTRING: {
+        size_t len;
+        const char *s = lua_tolstring(src, abs_idx, &len);
+
+        lua_pushlstring(dst, s, len);
+        return 1;
+    }
+    case LUA_TTABLE: {
+        int base = lua_gettop(dst);
+        int table_idx;
+
+        if (depth >= CONFIG_EVAL_MAX_DEPTH) {
+            config_error(err, err_cap, "config table too deep");
+            return 0;
+        }
+        lua_newtable(dst);
+        table_idx = lua_gettop(dst);
+        lua_pushnil(src);
+        while (lua_next(src, abs_idx) != 0) {
+            if (!copy_value(src, lua_gettop(src) - 1, dst, depth + 1, err,
+                            err_cap)) {
+                lua_pop(src, 2);
+                lua_settop(dst, base);
+                return 0;
+            }
+            if (!copy_value(src, lua_gettop(src), dst, depth + 1, err,
+                            err_cap)) {
+                lua_pop(src, 2);
+                lua_settop(dst, base);
+                return 0;
+            }
+            lua_settable(dst, table_idx);
+            lua_pop(src, 1);
+        }
+        return 1;
+    }
+    default:
+        config_error(err, err_cap, "config contains non-data value");
+        return 0;
+    }
+}
+
+int jnet_tool_config_eval(const char *path, lua_State *dst, char *err,
+                          size_t err_cap)
+{
+    lua_State *src;
+    int top;
+    int ok;
+
+    if (path == NULL || dst == NULL) {
+        config_error(err, err_cap, "no config path");
+        return 0;
+    }
+    src = open_config_state(path, err, err_cap);
+    if (src == NULL) {
+        return 0;
+    }
+    top = lua_gettop(dst);
+    ok = copy_value(src, lua_gettop(src), dst, 0, err, err_cap);
+    lua_close(src);
+    if (!ok) {
+        lua_settop(dst, top);
+    }
+    return ok;
+}
+
+static void print_json_string(const char *s, FILE *out)
+{
+    const unsigned char *p = (const unsigned char *)(s != NULL ? s : "");
+
+    fputc('"', out);
+    while (*p != '\0') {
+        unsigned char c = *p++;
+
+        switch (c) {
+        case '"':
+            fputs("\\\"", out);
+            break;
+        case '\\':
+            fputs("\\\\", out);
+            break;
+        case '\b':
+            fputs("\\b", out);
+            break;
+        case '\f':
+            fputs("\\f", out);
+            break;
+        case '\n':
+            fputs("\\n", out);
+            break;
+        case '\r':
+            fputs("\\r", out);
+            break;
+        case '\t':
+            fputs("\\t", out);
+            break;
+        default:
+            if (c < 0x20u) {
+                fprintf(out, "\\u%04x", (unsigned)c);
+            } else {
+                fputc((int)c, out);
+            }
+            break;
+        }
+    }
+    fputc('"', out);
+}
+
+void jnet_tool_config_print_json(const jnet_tool_config *cfg, FILE *out)
+{
+    size_t i;
+
+    if (cfg == NULL || out == NULL) {
+        return;
+    }
+    fprintf(out, "{\"ok\":true,\"identity\":");
+    if (cfg->have_identity) {
+        print_json_string(cfg->identity, out);
+    } else {
+        fputs("null", out);
+    }
+    fprintf(out, ",\"listen\":%u,\"seconds\":%d,\"peers\":[",
+            (unsigned)(cfg->have_listen ? cfg->listen_port : 0), cfg->seconds);
+    for (i = 0; i < cfg->peer_count; ++i) {
+        char peer[320];
+
+        snprintf(peer, sizeof(peer), "%s:%u", cfg->peers[i].host,
+                 (unsigned)cfg->peers[i].port);
+        if (i != 0) {
+            fputc(',', out);
+        }
+        print_json_string(peer, out);
+    }
+    fputs("],\"crypto\":{\"mode\":", out);
+    print_json_string(cfg->have_crypto_mode ? cfg->crypto_mode : "default",
+                      out);
+    fputs(",\"provider\":", out);
+    print_json_string(cfg->have_crypto_provider ? cfg->crypto_provider
+                                                : "auto",
+                      out);
+    fputs(",\"kem\":", out);
+    print_json_string(cfg->have_crypto_kem ? cfg->crypto_kem : "auto", out);
+    fputs(",\"aead\":", out);
+    print_json_string(cfg->have_crypto_aead ? cfg->crypto_aead
+                                            : "chacha20-poly1305",
+                      out);
+    fputs(",\"hash\":", out);
+    print_json_string(cfg->have_crypto_hash ? cfg->crypto_hash : "sha256",
+                      out);
+    fputs(",\"kdf\":", out);
+    print_json_string(cfg->have_crypto_kdf ? cfg->crypto_kdf : "hkdf-sha256",
+                      out);
+    fputs("},\"tun\":{\"name\":", out);
+    if (cfg->have_tun_name) {
+        print_json_string(cfg->tun_name, out);
+    } else {
+        fputs("null", out);
+    }
+    fprintf(out,
+            ",\"mtu\":%u,\"install_routes\":%s},\"cover\":{"
+            "\"interval_ms\":%u,\"size\":%u},"
+            "\"path_delay_max_ms\":%u,"
+            "\"keepalive_ms\":%u,\"rtt_interval_ms\":%u,"
+            "\"announce_interval_ms\":%u,\"heartbeat_interval_ms\":%u,"
+            "\"parent_timeout_ms\":%u,\"max_streams\":%u,\"max_keys\":%u,"
+            "\"key_ttl_ms\":%u,\"routing\":%d,\"transport\":\"%s\","
+            "\"auto_punch\":%s,\"blocklist_file\":",
+            (unsigned)cfg->mtu, cfg->install_routes ? "true" : "false",
+            cfg->cover_interval_ms, (unsigned)cfg->cover_size,
+            cfg->path_delay_max_ms, cfg->keepalive_ms, cfg->rtt_interval_ms,
+            cfg->announce_interval_ms, cfg->heartbeat_interval_ms,
+            cfg->parent_timeout_ms, (unsigned)cfg->max_streams,
+            (unsigned)cfg->max_keys, cfg->key_ttl_ms, cfg->routing,
+            cfg->transport == JNET_TRANSPORT_UDP
+                ? "udp"
+                : (cfg->transport == JNET_TRANSPORT_QUIC ? "quic" : "tcp"),
+            cfg->auto_punch ? "true" : "false");
+    print_json_string(cfg->blocklist_file, out);
+    fputs("}\n", out);
 }
 
 static const char *routing_name(int routing)

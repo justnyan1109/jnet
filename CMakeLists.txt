@@ -786,18 +786,27 @@ if(JNET_BUILD_TOOLS)
         endif()
     endif()
 
-    add_executable(jnet-lua EXCLUDE_FROM_ALL tools/jnet-lua.c)
+    add_executable(jnet-lua EXCLUDE_FROM_ALL tools/jnet-lua.c
+        tools/jnet_config.c)
     set_target_properties(jnet-lua PROPERTIES OUTPUT_NAME jnet-lua)
     target_compile_definitions(jnet-lua PRIVATE
         JNET_VERSION="${PROJECT_VERSION}"
         JNET_LUA_SCRIPT_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/tools/lua/jnet.lua")
     target_link_libraries(jnet-lua PRIVATE jnet lua54)
+    add_custom_target(jnet-lua-scripts ALL
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:jnet-lua>/lua"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/lua"
+            "$<TARGET_FILE_DIR:jnet-lua>/lua"
+    )
+    add_dependencies(jnet-lua jnet-lua-scripts)
     add_custom_command(TARGET jnet-lua POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory
             "$<TARGET_FILE_DIR:jnet-lua>/lua"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/lua/jnet.lua"
-            "$<TARGET_FILE_DIR:jnet-lua>/lua/jnet.lua"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/lua"
+            "$<TARGET_FILE_DIR:jnet-lua>/lua"
     )
     if(NOT MSVC)
         target_compile_options(jnet-lua PRIVATE

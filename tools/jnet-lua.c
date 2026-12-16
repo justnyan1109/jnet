@@ -11,6 +11,8 @@
 #include <lua.h>
 #include <lualib.h>
 
+#include "jnet_config.h"
+
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -110,26 +112,68 @@ static int find_script(void)
     return 0;
 }
 
-static const char *resolve_program(const char *prog, char *out, size_t cap)
+static int find_program(const char *prog, char *out, size_t cap)
 {
     char candidate[8192];
     char prog_part[256];
+    const char *path_env;
+    char delim;
+#ifdef _WIN32
+    const char *suffix = strstr(prog, ".exe") != NULL ? "" : ".exe";
+    delim = ';';
+#else
+    const char *suffix = "";
+    delim = ':';
+#endif
 
     if (strchr(prog, '/') != NULL || strchr(prog, '\\') != NULL) {
-        return prog;
+        if (file_exists(prog)) {
+            snprintf(out, cap, "%s", prog);
+            return 1;
+        }
+        return 0;
     }
     if (strlen(prog) >= sizeof(prog_part)) {
-        return prog;
+        return 0;
     }
     memcpy(prog_part, prog, strlen(prog) + 1u);
-#ifdef _WIN32
     snprintf(candidate, sizeof(candidate), "%s/%s%s", g_bindir, prog_part,
-             strstr(prog_part, ".exe") != NULL ? "" : ".exe");
-#else
-    snprintf(candidate, sizeof(candidate), "%s/%s", g_bindir, prog_part);
-#endif
+             suffix);
     if (file_exists(candidate)) {
         snprintf(out, cap, "%s", candidate);
+        return 1;
+    }
+    path_env = getenv("PATH");
+    if (path_env == NULL) {
+        return 0;
+    }
+    while (*path_env != '\0') {
+        const char *end = strchr(path_env, delim);
+        size_t len = end != NULL ? (size_t)(end - path_env)
+                                 : strlen(path_env);
+        char dir[4096];
+
+        if (len > 0 && len < sizeof(dir)) {
+            memcpy(dir, path_env, len);
+            dir[len] = '\0';
+            snprintf(candidate, sizeof(candidate), "%s/%s%s", dir,
+                     prog_part, suffix);
+            if (file_exists(candidate)) {
+                snprintf(out, cap, "%s", candidate);
+                return 1;
+            }
+        }
+        if (end == NULL) {
+            break;
+        }
+        path_env = end + 1;
+    }
+    return 0;
+}
+
+static const char *resolve_program(const char *prog, char *out, size_t cap)
+{
+    if (find_program(prog, out, cap)) {
         return out;
     }
     return prog;
@@ -162,6 +206,112 @@ static int l_jnet_bindir(lua_State *L)
 static int l_jnet_script_path(lua_State *L)
 {
     lua_pushstring(L, g_script);
+    return 1;
+}
+
+static int l_jnet_which(lua_State *L)
+{
+    char path[8192];
+    const char *name = luaL_checkstring(L, 1);
+
+    if (find_program(name, path, sizeof(path))) {
+        lua_pushstring(L, path);
+        return 1;
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
+static int l_config_check(lua_State *L)
+{
+    const char *path = luaL_checkstring(L, 1);
+    jnet_tool_config cfg;
+    char err[256];
+
+    jnet_tool_config_init(&cfg);
+    if (jnet_tool_config_load(path, &cfg, err, sizeof(err))) {
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+    lua_pushnil(L);
+    lua_pushstring(L, err);
+    return 2;
+}
+
+static int l_config_show(lua_State *L)
+{
+    const char *path = luaL_checkstring(L, 1);
+    jnet_tool_config cfg;
+    char err[256];
+
+    jnet_tool_config_init(&cfg);
+    if (!jnet_tool_config_load(path, &cfg, err, sizeof(err))) {
+        lua_pushnil(L);
+        lua_pushstring(L, err);
+        return 2;
+    }
+    jnet_tool_config_print_json(&cfg, stdout);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int l_config_gen(lua_State *L)
+{
+    const char *path;
+    int force;
+    FILE *fp;
+    char err[512];
+
+    if (lua_isnoneornil(L, 1)) {
+        path = "-";
+    } else {
+        path = luaL_checkstring(L, 1);
+    }
+    force = lua_toboolean(L, 2);
+    if (strcmp(path, "-") == 0) {
+        jnet_tool_config_write_default(stdout);
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+    if (!force) {
+        fp = fopen(path, "rb");
+        if (fp != NULL) {
+            fclose(fp);
+            snprintf(err, sizeof(err), "%s exists (use --force to overwrite)",
+                     path);
+            lua_pushnil(L);
+            lua_pushstring(L, err);
+            return 2;
+        }
+    }
+    fp = fopen(path, "wb");
+    if (fp == NULL) {
+        snprintf(err, sizeof(err), "cannot write %s", path);
+        lua_pushnil(L);
+        lua_pushstring(L, err);
+        return 2;
+    }
+    jnet_tool_config_write_default(fp);
+    if (fclose(fp) != 0) {
+        snprintf(err, sizeof(err), "cannot write %s", path);
+        lua_pushnil(L);
+        lua_pushstring(L, err);
+        return 2;
+    }
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int l_config_eval(lua_State *L)
+{
+    const char *path = luaL_checkstring(L, 1);
+    char err[256];
+
+    if (!jnet_tool_config_eval(path, L, err, sizeof(err))) {
+        lua_pushnil(L);
+        lua_pushstring(L, err);
+        return 2;
+    }
     return 1;
 }
 
@@ -249,6 +399,18 @@ static void register_jnet(lua_State *L)
     lua_setfield(L, -2, "bindir");
     lua_pushcfunction(L, l_jnet_script_path);
     lua_setfield(L, -2, "script_path");
+    lua_pushcfunction(L, l_jnet_which);
+    lua_setfield(L, -2, "which");
+    lua_newtable(L);
+    lua_pushcfunction(L, l_config_check);
+    lua_setfield(L, -2, "check");
+    lua_pushcfunction(L, l_config_show);
+    lua_setfield(L, -2, "show");
+    lua_pushcfunction(L, l_config_gen);
+    lua_setfield(L, -2, "gen");
+    lua_pushcfunction(L, l_config_eval);
+    lua_setfield(L, -2, "eval");
+    lua_setfield(L, -2, "config");
     lua_pushcfunction(L, l_jnet_exec);
     lua_setfield(L, -2, "exec");
     lua_setglobal(L, "jnet");
