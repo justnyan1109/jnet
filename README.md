@@ -126,7 +126,8 @@ git submodule update --init --recursive
 
 ```sh
 sudo apt update
-sudo apt install build-essential cmake ninja-build libssl-dev pkg-config
+sudo apt install build-essential cmake ninja-build libssl-dev pkg-config \
+  libngtcp2-dev libngtcp2-crypto-ossl-dev
 ./tools/build-linux.sh
 ```
 
