@@ -83,8 +83,8 @@ jobs:
           cp third_party/lua/LICENSE "dist/${NAME}/licenses/lua.txt"
           cp third_party/ed25519/LICENSE.txt "dist/${NAME}/licenses/ed25519.txt"
           cp third_party/lwip/COPYING "dist/${NAME}/licenses/lwip.txt"
-          cp third_party/ironwood/LICENSE "dist/${NAME}/licenses/ironwood.txt"
-          cp third_party/ironwood/COPYRIGHT "dist/${NAME}/licenses/ironwood-copyright.txt"
+          cp src/route/ironwood/LICENSE "dist/${NAME}/licenses/ironwood.txt"
+          cp src/route/ironwood/COPYRIGHT "dist/${NAME}/licenses/ironwood-copyright.txt"
           cp third_party/wintun/COPYING "dist/${NAME}/licenses/wintun.txt"
           cp third_party/wintun/prebuilt-binaries-license.txt \
              "dist/${NAME}/licenses/wintun-binaries.txt"
@@ -184,8 +184,8 @@ jobs:
           cp third_party/lua/LICENSE "dist/${NAME}/licenses/lua.txt"
           cp third_party/ed25519/LICENSE.txt "dist/${NAME}/licenses/ed25519.txt"
           cp third_party/lwip/COPYING "dist/${NAME}/licenses/lwip.txt"
-          cp third_party/ironwood/LICENSE "dist/${NAME}/licenses/ironwood.txt"
-          cp third_party/ironwood/COPYRIGHT "dist/${NAME}/licenses/ironwood-copyright.txt"
+          cp src/route/ironwood/LICENSE "dist/${NAME}/licenses/ironwood.txt"
+          cp src/route/ironwood/COPYRIGHT "dist/${NAME}/licenses/ironwood-copyright.txt"
           cp third_party/wintun/COPYING "dist/${NAME}/licenses/wintun.txt"
           cp third_party/wintun/prebuilt-binaries-license.txt \
              "dist/${NAME}/licenses/wintun-binaries.txt"

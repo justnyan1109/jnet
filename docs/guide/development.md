@@ -2,10 +2,9 @@
 
 ## Сборка
 
-Репозиторий использует git-сабмодули `third_party/lwip`,
-`third_party/wintun` и `third_party/ironwood`. Lua 5.4.7 вендорен в
-`third_party/lua` (не сабмодуль), Ed25519 ref10 — в `third_party/ed25519`.
-После клонирования:
+Репозиторий использует git-сабмодули `third_party/lwip` и
+`third_party/wintun`. Lua 5.4.7 вендорен в `third_party/lua` (не сабмодуль),
+Ed25519 ref10 — в `third_party/ed25519`. После клонирования:
 
 ```sh
 git submodule update --init --recursive
@@ -15,7 +14,14 @@ git submodule update --init --recursive
 ./tools/build-linux.sh
 ```
 
-Скрипт собирает `build-linux` и запускает тесты.
+Скрипт собирает основной `build-linux/jnet` со всеми транспортами
+(TCP/UDP/QUIC/TLS), TUN и netstack. По умолчанию тесты и дополнительные
+утилиты не собираются; для них:
+
+```sh
+JNET_BUILD_TESTS=ON ./tools/build-linux.sh   # тесты + ctest
+JNET_BUILD_EXTRAS=1 ./tools/build-linux.sh   # jnet-daemon, jnet-stack, jnetctl, ...
+```
 
 Windows:
 

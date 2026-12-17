@@ -206,7 +206,7 @@ static void usage(const char *prog)
         "          [--api-token TOKEN]\n"
         "          [--cover-ms N] [--cover-size N]\n"
         "          [--path-delay-ms N]\n"
-        "          [--transport tcp|udp|quic] [--routing ironwood|tree_dht|tree_flood]\n"
+        "          [--transport tcp|udp|quic|tls] [--routing ironwood|tree_dht|tree_flood]\n"
         "          [--blocklist PATH] [--auto-punch]\n"
         "          [--discover|--no-discover]\n"
         "          [--stun-server HOST:PORT]\n"

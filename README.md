@@ -107,9 +107,8 @@ jnet не является готовым мессенджером, VPN или �
 
 ### Зависимости
 
-`third_party/lwip`, `third_party/wintun` и `third_party/ironwood` — это
-git-сабмодули; Lua 5.4.7 вендорен в `third_party/lua`. Клонируйте репозиторий
-рекурсивно:
+`third_party/lwip` и `third_party/wintun` — это git-сабмодули; Lua 5.4.7
+вендорен в `third_party/lua`. Клонируйте репозиторий рекурсивно:
 
 ```sh
 git clone --recursive <repo> jnet
@@ -131,8 +130,16 @@ sudo apt install build-essential cmake ninja-build libssl-dev pkg-config \
 ./tools/build-linux.sh
 ```
 
-Готовые программы появятся в `build-linux/`. Каталог можно удалить и
-пересобрать в любой момент.
+Готовый `jnet` появится в `build-linux/` (TCP/UDP/QUIC/TLS, TUN и
+userspace netstack). По умолчанию скрипт собирает только основной бинарник,
+без тестов и лишних утилит:
+
+```sh
+JNET_BUILD_TESTS=ON ./tools/build-linux.sh   # плюс тесты и ctest
+JNET_BUILD_EXTRAS=1 ./tools/build-linux.sh   # плюс jnet-daemon, jnet-stack, jnetctl, ...
+```
+
+Каталог `build-linux` можно удалить и пересобрать в любой момент.
 
 ### Windows
 
@@ -157,19 +164,22 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
 
 ## Быстрый старт
 
-`jnet-stack` поднимает userspace TCP/IP и локальный SOCKS5 без root:
+`jnet tun` поднимает TUN-узел (нужен root или `CAP_NET_ADMIN`):
 
 ```sh
-./build-linux/jnet-stack --listen 7500 --id /tmp/jnet.id \
-  --api-http 127.0.0.1:7600 --seconds 0
+sudo ./build-linux/jnet tun --listen 7500 --tun jnet0 --mtu 65000 \
+  --id /tmp/jnet.id --api-http 127.0.0.1:7600 --api-token change-me
 ```
 
 Проверка:
 
 ```sh
-./build-linux/jnetctl --http 127.0.0.1:7600 status
+./build-linux/jnet ctl --http 127.0.0.1:7600 --token change-me status
 curl -s http://127.0.0.1:7600/v1/status
 ```
+
+`jnet stack` (userspace TCP/IP и локальный SOCKS5 без root) и остальные
+утилиты доступны в сборке с `JNET_BUILD_EXTRAS=1`.
 
 Live-симуляция реальной сети запускается из Lua-сценария: `jnet.sim{ listen =
 "127.0.0.1:7600", web_root = "docs/sim" }` или `sim = true` в декларативном
@@ -318,7 +328,7 @@ jnet распространяется по GNU Lesser General Public License v3.
 
 Сторонние компоненты сохраняют свои лицензии:
 
-- `src/route/ironwood/` и `third_party/ironwood/` — MPL-2.0;
+- `src/route/ironwood/` — MPL-2.0 (текст лицензии и copyright в каталоге);
 - `third_party/lwip/` — лицензия lwIP;
 - `third_party/wintun/` — GPLv2/MIT для исходников; `wintun.dll` с
   wintun.net распространяется по отдельной лицензии;

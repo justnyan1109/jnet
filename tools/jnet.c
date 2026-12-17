@@ -17,6 +17,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+int jnet_tun_main(int argc, char **argv);
+
 #ifdef _WIN32
 #include <process.h>
 #include <io.h>
@@ -40,14 +42,14 @@ static void usage(const char *prog)
         "usage: %s COMMAND [ARGS...]\n"
         "\n"
         "commands:\n"
-        "  tun | daemon   run the TUN node (jnet-daemon)\n"
+        "  tun | daemon   run the TUN node (built in)\n"
         "  run            alias for tun\n"
-        "  stack          run the userspace TCP/IP and SOCKS5 node\n"
-        "  socks          run the SOCKS tool\n"
-        "  ctl            run the local API client\n"
-        "  sim            run standalone simulator/live UI (jnet-sim)\n"
-        "  mesh           run the demo mesh tool\n"
-        "  node           run the minimal node example\n"
+        "  stack          run the userspace TCP/IP and SOCKS5 node (extra build)\n"
+        "  socks          run the SOCKS tool (extra build)\n"
+        "  ctl            run the local API client (extra build)\n"
+        "  sim            run standalone simulator/live UI (extra build)\n"
+        "  mesh           run the demo mesh tool (extra build)\n"
+        "  node           run the minimal node example (extra build)\n"
         "  identity       create or show an identity file\n"
         "  route          install/remove the overlay route\n"
         "  crypto         run crypto provider self-tests\n"
@@ -116,6 +118,23 @@ static int run_child(const char *argv0, const char *name, char **args,
     fprintf(stderr, "cannot run %s\n", exe);
     return 127;
 #endif
+}
+
+static int run_embedded_tun(char *argv0, char **args, int arg_count)
+{
+    char *child[JNET_MAX_ARGS + 2];
+    int i;
+
+    if (arg_count < 0 || arg_count > JNET_MAX_ARGS) {
+        fprintf(stderr, "too many arguments\n");
+        return 2;
+    }
+    child[0] = argv0;
+    for (i = 0; i < arg_count; ++i) {
+        child[i + 1] = args[i];
+    }
+    child[arg_count + 1] = NULL;
+    return jnet_tun_main(arg_count + 1, child);
 }
 
 static int file_exists(const char *path)
@@ -482,7 +501,7 @@ int main(int argc, char **argv)
     }
     if (strcmp(command, "tun") == 0 || strcmp(command, "daemon") == 0 ||
         strcmp(command, "run") == 0) {
-        return run_child(argv[0], "jnet-daemon", &argv[2], argc - 2);
+        return run_embedded_tun(argv[0], &argv[2], argc - 2);
     }
     if (strcmp(command, "stack") == 0) {
         return run_child(argv[0], "jnet-stack", &argv[2], argc - 2);

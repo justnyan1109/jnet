@@ -8,6 +8,11 @@
   файловым сертификатом, HTTP-заглушкой для active probing и
   переподключением исходящих линков; сборка `JNET_TLS=AUTO|ON|OFF`,
   CLI/конфиг `transport = "tls"` и тесты `test_tls`.
+- build: удалён неиспользуемый Go-сабмодуль `third_party/ironwood` (C-порт
+  `src/route/ironwood/` остаётся под MPL-2.0); `tools/build-linux.sh` по
+  умолчанию собирает только основной `jnet` со всеми транспортами, тесты и
+  дополнительные утилиты включаются через `JNET_BUILD_TESTS=ON` и
+  `JNET_BUILD_EXTRAS=1`.
 
 ## 0.3.4 — 2026-12-16
 

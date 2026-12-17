@@ -153,8 +153,7 @@ cmake -S . -B build -G Ninja -DJNET_WINTUN_DLL=C:\path\to\wintun.dll
 ctest --test-dir build-linux -R 'node_stream' --output-on-failure
 ```
 
-Если CMake не находит `third_party/lwip`, `third_party/wintun` или
-`third_party/ironwood`:
+Если CMake не находит `third_party/lwip` или `third_party/wintun`:
 
 ```sh
 git submodule update --init --recursive

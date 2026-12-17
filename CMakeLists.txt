@@ -800,6 +800,7 @@ if(JNET_BUILD_TOOLS)
         tools/jnet_config.c
         tools/jnet_scenario.c
         tools/jnet_scenario_tun.c
+        tools/jnet_tun_embed.c
         tools/jnet_tun_plane.c)
     set_target_properties(jnet-cli PROPERTIES OUTPUT_NAME jnet)
     target_compile_definitions(jnet-cli PRIVATE JNET_VERSION="${PROJECT_VERSION}")
