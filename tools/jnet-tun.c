@@ -492,6 +492,8 @@ int main(int argc, char **argv)
                 transport = JNET_TRANSPORT_UDP;
             } else if (strcmp(value, "quic") == 0 && jnet_transport_has_quic()) {
                 transport = JNET_TRANSPORT_QUIC;
+            } else if (strcmp(value, "tls") == 0 && jnet_transport_has_tls()) {
+                transport = JNET_TRANSPORT_TLS;
             } else {
                 fprintf(stderr, "bad --transport\n");
                 return 2;

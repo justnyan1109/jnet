@@ -327,6 +327,8 @@ int main(void)
           jnet_transport_udp());
     CHECK(jnet_transport_ops_for(JNET_TRANSPORT_QUIC) ==
           (jnet_transport_has_quic() ? jnet_transport_quic() : NULL));
+    CHECK(jnet_transport_ops_for(JNET_TRANSPORT_TLS) ==
+          (jnet_transport_has_tls() ? jnet_transport_tls() : NULL));
     CHECK(jnet_transport_register(&mock_quic) == JNET_OK);
     CHECK(jnet_transport_ops_for(JNET_TRANSPORT_QUIC) == &mock_quic);
     CHECK(jnet_transport_register(&mock_quic) == JNET_ERR_EXISTS);
@@ -335,6 +337,9 @@ int main(void)
           (jnet_transport_has_quic() ? jnet_transport_quic() : NULL));
     CHECK(jnet_transport_default() == jnet_transport_tcp());
     CHECK(run_case(jnet_transport_tcp()) == 0);
+    if (jnet_transport_has_tls()) {
+        CHECK(run_case(jnet_transport_tls()) == 0);
+    }
     set_test_env("JNET_UDP_LOSS_PPM", "50000");
     set_test_env("JNET_UDP_DUP_PPM", "50000");
     set_test_env("JNET_UDP_REORDER_PPM", "1000000");

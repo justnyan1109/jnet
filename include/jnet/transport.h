@@ -25,7 +25,8 @@ typedef struct jnet_transport_ops jnet_transport_ops;
 typedef enum jnet_transport_kind {
     JNET_TRANSPORT_TCP = 0,
     JNET_TRANSPORT_UDP,
-    JNET_TRANSPORT_QUIC
+    JNET_TRANSPORT_QUIC,
+    JNET_TRANSPORT_TLS
 } jnet_transport_kind;
 
 typedef void (*jnet_transport_msg_cb)(void *ctx, const jnet_node_id *peer,
@@ -143,6 +144,12 @@ JNET_API const jnet_transport_ops *jnet_transport_udp(void);
 JNET_API const jnet_transport_ops *jnet_transport_quic(void);
 /* 1 when this build includes the built-in QUIC provider. */
 JNET_API int jnet_transport_has_quic(void);
+/* TLS 1.3 outer transport carrying jnet link frames (OpenSSL); NULL when
+ * the provider is not built.  Configure with JNET_TLS_SNI, JNET_TLS_ALPN,
+ * JNET_TLS_CERT, JNET_TLS_KEY and JNET_TLS_FALLBACK environment variables. */
+JNET_API const jnet_transport_ops *jnet_transport_tls(void);
+/* 1 when this build includes the built-in TLS outer transport. */
+JNET_API int jnet_transport_has_tls(void);
 JNET_API const jnet_transport_ops *jnet_transport_default(void);
 JNET_API const jnet_transport_ops *
 jnet_transport_ops_for(jnet_transport_kind kind);

@@ -1050,6 +1050,9 @@ int jnet_tool_config_from_lua(lua_State *L, int root, jnet_tool_config *cfg,
             } else if (strcmp(transport, "quic") == 0 &&
                        jnet_transport_has_quic()) {
                 cfg->transport = JNET_TRANSPORT_QUIC;
+            } else if (strcmp(transport, "tls") == 0 &&
+                       jnet_transport_has_tls()) {
+                cfg->transport = JNET_TRANSPORT_TLS;
             } else {
                 config_error(err, err_cap, "unknown transport");
                 goto done;
@@ -1579,7 +1582,10 @@ void jnet_tool_config_print_json(const jnet_tool_config *cfg, FILE *out)
             (unsigned)cfg->max_keys, cfg->key_ttl_ms, cfg->routing,
             cfg->transport == JNET_TRANSPORT_UDP
                 ? "udp"
-                : (cfg->transport == JNET_TRANSPORT_QUIC ? "quic" : "tcp"),
+                : (cfg->transport == JNET_TRANSPORT_QUIC
+                       ? "quic"
+                       : (cfg->transport == JNET_TRANSPORT_TLS ? "tls"
+                                                               : "tcp")),
             cfg->auto_punch ? "true" : "false");
     print_json_string(cfg->blocklist_file, out);
     fputs("}\n", out);
@@ -1610,6 +1616,8 @@ static const char *transport_name(int transport)
         return "udp";
     case JNET_TRANSPORT_QUIC:
         return "quic";
+    case JNET_TRANSPORT_TLS:
+        return "tls";
     case JNET_TRANSPORT_TCP:
     default:
         return "tcp";

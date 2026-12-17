@@ -55,7 +55,8 @@ jnet не является готовым мессенджером, VPN или �
 ### Модульные провайдеры и транспорт
 
 - криптопровайдеры: OpenSSL, liboqs, libsodium;
-- `jnet_transport_ops`: TCP по умолчанию, reliable UDP и QUIC как опции;
+- `jnet_transport_ops`: TCP по умолчанию, reliable UDP, QUIC и TLS 1.3
+  outer transport как опции;
 - TCP через `poll`, IOCP или `io_uring`;
 - аллокатор и event loop задаются приложением;
 - TUN и userspace TCP/IP — опциональные инструменты, а не обязательная
@@ -83,7 +84,8 @@ jnet не является готовым мессенджером, VPN или �
 - сквозные сессии с PFS, ratchet, replay window и rekey;
 - каналы и надёжные потоки через несколько промежуточных узлов;
 - SACK, congestion control, RTT/RTO и pacing для потоков;
-- TCP, reliable UDP и QUIC через общий `jnet_transport_ops`;
+- TCP, reliable UDP, QUIC и TLS 1.3 outer transport через общий
+  `jnet_transport_ops`;
 - подтверждения доставки;
 - Lua-конфиг (песочница, `jnet config gen` / `jnet -genconf`) и локальный
   HTTP/Unix API без HTML-фронтенда;

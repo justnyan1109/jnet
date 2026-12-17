@@ -60,6 +60,7 @@ const char *api_transport_name(jnet_transport_kind kind)
     switch (kind) {
     case JNET_TRANSPORT_UDP:  return "udp";
     case JNET_TRANSPORT_QUIC: return "quic";
+    case JNET_TRANSPORT_TLS:  return "tls";
     case JNET_TRANSPORT_TCP:
     default:                  return "tcp";
     }

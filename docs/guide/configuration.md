@@ -195,7 +195,7 @@ Cover-трафик и задержка — **opt-in**. По умолчанию �
 | `routing` | `ironwood` | основной backend |
 | `routing` | `tree_dht` | эталонное дерево + DHT |
 | `routing` | `tree_flood` | эталонное дерево + flood |
-| `transport` | `tcp` | `tcp`, `udp` или `quic` (если собран с ngtcp2) |
+| `transport` | `tcp` | `tcp`, `udp`, `quic` (если собран с ngtcp2) или `tls` (если собран TLS 1.3 outer transport) |
 | `disable_bloom_data` | bool | отключить Bloom-подсказки |
 | `disable_route_ack` | bool | не ждать route-level ACK |
 | `disable_e2e` | bool | raw payload без E2E |
@@ -342,7 +342,7 @@ jnet stack --listen 7500 --transport udp \
   --stun-server stun.cloudflare.com:3478
 ```
 
-Поддерживаются `--transport tcp|udp|quic`,
+Поддерживаются `--transport tcp|udp|quic|tls`,
 `--routing ironwood|tree_dht|tree_flood`, `--blocklist PATH`, `--auto-punch`
 и `--stun-server HOST:PORT`. STUN печатает `external=IP:PORT` для
 UDP-listener'а.
@@ -385,7 +385,7 @@ broadcast без `--discover`.
 
 Маршрутизация и криптография тоже задаются в конфиге:
 - `routing`: `ironwood` (по умолчанию), `tree_dht`, `tree_flood`;
-- `transport`: `tcp` (по умолчанию), `udp`, `quic`;
+- `transport`: `tcp` (по умолчанию), `udp`, `quic`, `tls`;
 - `crypto.mode`: `default` (PQ-first), `classic`, `composed`;
 - `crypto.provider`: `auto` (по умолчанию), `openssl`, `liboqs`, `libsodium`,
   `compose`;

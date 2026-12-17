@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- transport: отдельный TLS 1.3 outer transport (`JNET_TRANSPORT_TLS`,
+  `jnet_transport_tls()`, `jnet_transport_has_tls()`) на OpenSSL с
+  memory-BIO неблокирующим I/O, настраиваемыми SNI/ALPN, эфемерным или
+  файловым сертификатом, HTTP-заглушкой для active probing и
+  переподключением исходящих линков; сборка `JNET_TLS=AUTO|ON|OFF`,
+  CLI/конфиг `transport = "tls"` и тесты `test_tls`.
+
 ## 0.3.4 — 2026-12-16
 
 - TUN: общий data plane вынесен в `tools/jnet_tun_plane.c/.h` для `jnet-tun`

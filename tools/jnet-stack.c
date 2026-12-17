@@ -165,7 +165,7 @@ static void usage(const char *prog)
         "          [--api-token TOKEN]\n"
         "          [--cover-ms N] [--cover-size N]\n"
         "          [--path-delay-ms N]\n"
-        "          [--transport tcp|udp|quic] [--routing ironwood|tree_dht|tree_flood]\n"
+        "          [--transport tcp|udp|quic|tls] [--routing ironwood|tree_dht|tree_flood]\n"
         "          [--blocklist PATH] [--auto-punch]\n"
         "          [--discover|--no-discover]\n"
         "          [--stun-server HOST:PORT]\n",
@@ -346,6 +346,8 @@ int main(int argc, char **argv)
                 transport = JNET_TRANSPORT_UDP;
             } else if (strcmp(value, "quic") == 0 && jnet_transport_has_quic()) {
                 transport = JNET_TRANSPORT_QUIC;
+            } else if (strcmp(value, "tls") == 0 && jnet_transport_has_tls()) {
+                transport = JNET_TRANSPORT_TLS;
             } else {
                 fprintf(stderr, "bad --transport\n");
                 return 2;

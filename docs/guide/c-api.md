@@ -325,6 +325,19 @@ jnet_transport_register(my_quic_ops);
 
 и имеет приоритет над встроенным. TCP и UDP переопределить нельзя.
 
+TLS 1.3 outer transport доступен отдельным провайдером:
+
+```c
+const jnet_transport_ops *ops = jnet_transport_tls();
+int built = jnet_transport_has_tls();
+```
+
+Он собирается при наличии OpenSSL с `libssl` (`JNET_TLS=AUTO`) и несёт
+кадры `jnet_link` внутри TLS 1.3; снаружи трафик выглядит как обычный TLS.
+SNI, ALPN и сертификат задаются переменными `JNET_TLS_SNI`,
+`JNET_TLS_ALPN`, `JNET_TLS_CERT`, `JNET_TLS_KEY`, `JNET_TLS_FALLBACK`
+(подробнее — [transport.md](transport.md)).
+
 ## Custom transports
 
 Если приложение само владеет сокетами или шифрованием, расшифрованные

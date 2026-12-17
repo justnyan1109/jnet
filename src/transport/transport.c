@@ -69,6 +69,20 @@ int jnet_transport_has_quic(void)
     return jnet_transport_quic() != NULL;
 }
 
+const jnet_transport_ops *jnet_transport_tls(void)
+{
+#ifdef JNET_HAVE_TLS
+    return jnet_transport_tls_ops();
+#else
+    return NULL;
+#endif
+}
+
+int jnet_transport_has_tls(void)
+{
+    return jnet_transport_tls() != NULL;
+}
+
 const jnet_transport_ops *jnet_transport_ops_for(jnet_transport_kind kind)
 {
     size_t i;
@@ -89,6 +103,9 @@ const jnet_transport_ops *jnet_transport_ops_for(jnet_transport_kind kind)
     }
     if (kind == JNET_TRANSPORT_QUIC) {
         return jnet_transport_quic();
+    }
+    if (kind == JNET_TRANSPORT_TLS) {
+        return jnet_transport_tls();
     }
     return NULL;
 }

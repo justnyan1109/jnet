@@ -9,21 +9,75 @@ jnet не привязан к TCP на уровне узла. Прямые ли�
 tcp  — дефолт
 udp  — reliable message-транспорт с фрагментацией и ACK
 quic — QUIC v1 через ngtcp2 (если собран)
+tls  — TLS 1.3 outer transport через OpenSSL (если собран)
 ```
 
 Выбор:
 
 ```lua
 return {
-  transport = "quic", -- tcp | udp | quic
+  transport = "tls", -- tcp | udp | quic | tls
 }
 ```
 
 или:
 
 ```sh
-jnet stack --transport quic
+jnet stack --transport tls
 ```
+
+## TLS outer transport
+
+TLS-провайдер (`JNET_TLS=AUTO` по умолчанию) собирается, когда доступен
+OpenSSL с `libssl`. Это отдельный модуль `src/transport/transport_tls.c`;
+существующий TCP-транспорт остаётся по умолчанию и не меняется.
+
+Что делает провайдер:
+
+- поднимает настоящий TLS 1.3 поверх TCP (OpenSSL), поэтому пассивный DPI
+  видит обычный TLS ClientHello/ServerHello и зашифрованные application data
+  вместо сигнатуры `JN` и PQ handshake в открытом виде;
+- переносит кадры `jnet_link` внутри TLS; link handshake по-прежнему
+  выполняется поверх TLS и аутентифицирует peer по PQ-ключам end-to-end;
+- на клиенте отправляет настраиваемый SNI и ALPN, по умолчанию
+  `www.cloudflare.com` и `h2,http/1.1`;
+- на сервере после TLS handshake отличает jnet-клиент (первый байт `JN`)
+  от обычного HTTP-клиента; для второго отдаёт заглушку и закрывает
+  соединение, не создавая jnet-линк (HTTP/1.1 200 для negotiated
+  `http/1.1`, пустые SETTINGS + GOAWAY для negotiated `h2`);
+- переподключается после разрыва исходящего линка и поддерживает keepalive,
+  idle/handshake timeout, rekey и несколько одновременных входящих линков.
+
+Настройка через окружение (читается при создании listener/подключения):
+
+| Переменная | По умолчанию | Назначение |
+|---|---|---|
+| `JNET_TLS_SNI` | `www.cloudflare.com` | SNI в ClientHello и CN эфемерного сертификата |
+| `JNET_TLS_ALPN` | `h2,http/1.1` | список ALPN через запятую |
+| `JNET_TLS_CERT` | нет | путь к PEM-сертификату сервера |
+| `JNET_TLS_KEY` | нет | путь к PEM-ключу сервера |
+| `JNET_TLS_FALLBACK` | `1` | отдавать HTTP-заглушку не-jnet TLS-клиентам (`0` — закрывать) |
+
+Если `JNET_TLS_CERT`/`JNET_TLS_KEY` не заданы, listener генерирует
+эфемерный самоподписанный ECDSA P-256 сертификат. Для защиты от active
+probing имеет смысл указать настоящий сертификат/ключ для домена из SNI и
+держать на том же порту обычный сайт-заглушку.
+
+```c
+jnet_transport_has_tls();   /* 1, если TLS-провайдер собран */
+jnet_transport_tls();       /* ops или NULL */
+```
+
+Ограничения:
+
+- TLS защищает только TCP-линки этого провайдера; UDP-транспорт, LAN
+  discovery (`JNETDISC`) и QUIC-провайдер он не маскирует;
+- X.509-сертификат peer'а не проверяется: аутентификация делается jnet link
+  handshake внутри TLS (как и в QUIC-адаптере);
+- link handshake выполняется внутри TLS, поэтому handshake тяжелее, чем у
+  голого TCP, на один TLS handshake;
+- провайдер не заменяет прикладной HTTPS-сервер: заглушка отвечает только
+  на первый HTTP-запрос после TLS и закрывает соединение.
 
 ## Сборка QUIC
 
