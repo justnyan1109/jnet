@@ -166,6 +166,33 @@ jnet sim --web-root docs/sim
 пиров. Подробности: [scenario.md](scenario.md),
 [../sim/README.md](../sim/README.md).
 
+## 6.1. Старые IPv4-only игры через jnet
+
+jnet TUN работает с IPv6-overlay, поэтому IPv4-only игре нужен локальный
+TCP/UDP мост. Готовый скрипт: `tools/jnet-portbridge.py` (без зависимостей,
+кроме Python 3).
+
+IPv4-клиент → хост в jnet (клиент игры подключается к `127.0.0.1:25565`):
+
+```sh
+python3 tools/jnet-portbridge.py \
+  --listen 127.0.0.1:25565 \
+  --target [79f:bc18:e166:4bb:e2eb:ff95:6013:ba00]:11109 \
+  --proto both
+```
+
+IPv4-only сервер на `127.0.0.1:1109` → доступен на `jnet0` этого узла:
+
+```sh
+python3 tools/jnet-portbridge.py \
+  --listen [79f:bc18:e166:4bb:e2eb:ff95:6013:ba00]:11109 \
+  --target 127.0.0.1:1109 \
+  --proto both
+```
+
+`--proto` можно ограничить до `tcp` или `udp`. Для нескольких портов
+запускается несколько экземпляров.
+
 ## 7. Проверить сборку
 
 ```sh

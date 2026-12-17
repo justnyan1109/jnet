@@ -12,7 +12,9 @@
   `src/route/ironwood/` остаётся под MPL-2.0); `tools/build-linux.sh` по
   умолчанию собирает только основной `jnet` со всеми транспортами, тесты и
   дополнительные утилиты включаются через `JNET_BUILD_TESTS=ON` и
-  `JNET_BUILD_EXTRAS=1`.
+  `JNET_BUILD_EXTRAS=1`;
+- tools: `tools/jnet-portbridge.py` — TCP/UDP мост IPv4↔IPv6 для старых
+  IPv4-only игр поверх jnet (v4-клиент → jnet-хост и jnet-хост → v4-сервер).
 
 ## 0.3.4 — 2026-12-16
 

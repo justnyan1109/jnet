@@ -278,6 +278,7 @@ size_t count = jnet_app_map_snapshot(app, map, 64);
 | `jnet-mesh` | демонстрационная mesh-сеть |
 | `jnet-node` | минимальный пример узла |
 | `jnet-socks` | SOCKS-путь для совместимости |
+| `tools/jnet-portbridge.py` | TCP/UDP мост IPv4↔IPv6 для старых игр поверх jnet |
 
 ## Документация
 
